@@ -101,6 +101,13 @@ func (d *D5Next) d5Request(what string, do func() error) error {
 	return nil
 }
 
+// D5NextConnected reports whether a D5 Next is on the USB bus (whether or not it can be
+// opened).
+func D5NextConnected() bool {
+	_, err := usbNode(d5nVID, d5nPID)
+	return err == nil
+}
+
 // OpenD5Next opens the D5 Next's HID interface. Uses Enumerate+OpenPath rather than
 // Open(vid,pid,"") — go-hid treats an empty-string serial as a filter (not NULL), so the
 // vararg Open fails to match. The pump exposes one HID interface (its vendor interface isn't

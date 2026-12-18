@@ -79,9 +79,11 @@ type Server struct {
 // builds set it from the tag: -ldflags "-X aquapx/internal/service.pluginVersion=1.2.3".
 var pluginVersion = "0.1.0"
 
-// deviceWait is how long the first ListDevices waits for the D5 Next to open (the plugin
-// starts listening before the device is ready).
-const deviceWait = 30 * time.Second
+// deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
+// open yet (the plugin starts listening before the device is ready). CoolerControl gives each
+// plugin call 8 poll intervals (8 s at the default 1 s) and removes a plugin whose ListDevices
+// runs past that, so this stays well under it (issue #10). Without a D5 Next it doesn't wait.
+const deviceWait = 3 * time.Second
 
 // loop is a running Blend or System Load goroutine.
 type loop struct {
@@ -194,6 +196,23 @@ func (s *Server) getHFN() *aqua.HighFlowNext {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.hfn
+}
+
+// NoD5Next tells ListDevices not to wait for the D5 Next: it isn't connected, or opening it
+// was given up.
+func (s *Server) NoD5Next() {
+	s.gaveUpD5Once.Do(func() { close(s.gaveUpD5) })
+}
+
+// D5NextListed reports whether ListDevices has already answered without the D5 Next, so a D5
+// Next that opens later won't show in CoolerControl until coolercontrold restarts.
+func (s *Server) D5NextListed() bool {
+	select {
+	case <-s.gaveUpD5:
+		return true
+	default:
+		return false
+	}
 }
 
 // waitDev waits (once, for at most d) for the D5 Next to open, and returns it or nil.
