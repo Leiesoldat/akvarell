@@ -1,8 +1,12 @@
 package aqua
 
 import (
+	"encoding/json"
 	"fmt"
+	"log"
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 
 	ghid "github.com/sstallion/go-hid"
@@ -161,21 +165,79 @@ func (f *HighFlowNext) setColor(r, g, b byte, save bool) error {
 	if err != nil {
 		return err
 	}
-	if err := hfnApplyColor(cfg, r, g, b); err != nil {
+	pattern := hfnColorPattern(cfg, HFNPatternPath())
+	if err := hfnApplyColor(cfg, r, g, b, pattern); err != nil {
 		return err
 	}
 	return f.writeConfigSave(cfg, save)
 }
 
+// HFNPatternPath is where the High Flow Next's spinner pattern is kept (see
+// hfnColorPattern), shared by the plugin and the CLI, next to the Farbwerk's state.
+func HFNPatternPath() string {
+	return filepath.Join(filepath.Dir(FarbwerkStatePath()), "highflownext-pattern.json")
+}
+
+// hfnColorPattern returns the spinner's brightness pattern: each color record's brightness as
+// a fraction of the brightest. It's kept outside the device (issue #14): a dark color rounds
+// the dim records to 0 on the device, and black zeroes them all, so a pattern read back
+// afterwards would have lost the contrast for good (and the save report stores that on the
+// High Flow Next). So it's read from the device once, while its records still have
+// contrast, saved at path, and used for every color from then on. With no saved pattern and
+// no contrast on the device (every record alike), every record gets the full color.
+func hfnColorPattern(cfg []byte, path string) []float64 {
+	n := len(colorEntries())
+	if b, err := os.ReadFile(path); err == nil {
+		var p []float64
+		if json.Unmarshal(b, &p) == nil && len(p) == n {
+			return p
+		}
+		log.Printf("High Flow Next: spinner pattern %s doesn't match this device; reading it again", path)
+	}
+	p, ok := hfnPatternOf(cfg)
+	if !ok {
+		flat := make([]float64, n)
+		for i := range flat {
+			flat[i] = 1
+		}
+		log.Printf("High Flow Next: its color records have no brightness contrast to keep (the spinner may need restoring in aquasuite)")
+		return flat
+	}
+	if b, err := json.Marshal(p); err == nil {
+		if err := saveFile(path, b); err != nil {
+			log.Printf("High Flow Next: couldn't save the spinner pattern to %s: %v", path, err)
+		}
+	}
+	return p
+}
+
+// hfnPatternOf reads the brightness pattern from cfg's color records; ok is false when they
+// have no contrast (all equal, or all 0).
+func hfnPatternOf(cfg []byte) ([]float64, bool) {
+	entries := colorEntries()
+	var peak, low byte = 0, 255
+	for _, i := range entries {
+		peak = max(peak, cfg[i+3])
+		low = min(low, cfg[i+3])
+	}
+	if peak == 0 || peak == low {
+		return nil, false
+	}
+	p := make([]float64, len(entries))
+	for k, i := range entries {
+		p[k] = float64(cfg[i+3]) / float64(peak)
+	}
+	return p, true
+}
+
 // hfnApplyColor writes an RGB color into every color record of cfg.
 //
 // The spinner is rendered by brightness CONTRAST between records (dim background entries vs
-// bright highlight entries), so the records keep their brightness ratios: the brightest record
-// gets the color's value and the others are scaled with it. Scaling from the brightest record
-// rather than from each record's current value keeps repeated writes from compounding (a 50%
-// color followed by white is full brightness again). After black (every record 0) there are
-// no ratios left, so the next color sets every record to the same value.
-func hfnApplyColor(cfg []byte, r, g, b byte) error {
+// bright highlight entries), so the records keep their brightness ratios: record k gets the
+// color's value times pattern[k] (its brightness relative to the brightest, see
+// hfnColorPattern). The pattern is kept outside the device, so dark colors and black don't
+// wear it away.
+func hfnApplyColor(cfg []byte, r, g, b byte, pattern []float64) error {
 	h, s, v := rgbToHSV(r, g, b)
 	hue := uint16(math.Round(h/360*hueFull)) % hueFull
 	sat := byte(math.Round(s * 255))
@@ -183,21 +245,14 @@ func hfnApplyColor(cfg []byte, r, g, b byte) error {
 	if len(entries) == 0 {
 		return fmt.Errorf("no color records found (unexpected layout)")
 	}
-	var peak byte
-	for _, i := range entries {
-		if cfg[i+3] > peak {
-			peak = cfg[i+3]
-		}
+	if len(pattern) != len(entries) {
+		return fmt.Errorf("spinner pattern has %d records, the device %d", len(pattern), len(entries))
 	}
-	for _, i := range entries {
+	for k, i := range entries {
 		cfg[i] = byte(hue >> 8)
 		cfg[i+1] = byte(hue)
 		cfg[i+2] = sat
-		rel := 1.0
-		if peak > 0 {
-			rel = float64(cfg[i+3]) / float64(peak)
-		}
-		cfg[i+3] = byte(math.Round(255 * v * rel))
+		cfg[i+3] = byte(math.Round(255 * v * math.Min(math.Max(pattern[k], 0), 1)))
 	}
 	return nil
 }

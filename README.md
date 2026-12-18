@@ -26,6 +26,13 @@ aquasuite.
 Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 `aquacomputer_d5next` driver; aquapx only adds lighting.
 
+> **High Flow Next: not tested on hardware.** The developer doesn't have a High Flow Next at
+> the moment, so its support is written from captures and code review only. That includes
+> the fix for [#14](https://github.com/Leiesoldat/aquafarbwerk/issues/14) (a dark color or
+> black removed the flow spinner for good): it passes its unit tests, but it can't be
+> confirmed until it's demonstrated on a real High Flow Next. If you have one, please report
+> how it behaves.
+
 ## Install
 
 ### From a release (no compiling)
@@ -351,7 +358,11 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 - **High Flow Next**: report 682 bytes, eight LED-group blocks of six color records
   (hue, saturation, value). The effect itself isn't decoded, so the device keeps running its
   flow-indicator effect in the chosen color; the records keep their relative brightness, which
-  is what draws the spinner. Decoded live on hardware.
+  is what draws the spinner. aquapx reads that brightness pattern once, while the records
+  still have contrast, keeps it in `highflownext-pattern.json` in the plugin directory and
+  colors every record from it, so a dark color or black can't wear it away (#14; not yet
+  tested on hardware). A High Flow Next whose records were already flattened (by aquapx 1.0
+  after black) needs its spinner restored in aquasuite once.
 - **Farbwerk**: report 237 bytes, four 48-byte output blocks; software sensors in output
   report `0x04`. Unlike the others it doesn't always answer config reads and refuses writes
   that come too fast, so aquapx keeps the last config it read from or wrote to the Farbwerk
