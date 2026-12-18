@@ -150,6 +150,9 @@ direction, extra colors, data source and range, ...) use the [settings window](#
 
 ### D5 Next
 
+> **Known issue in 1.0:** D5 Next lighting changes can undo a pump or fan setting made in
+> CoolerControl; see [Safety](#safety) for what to do until 1.1.
+
 Two lighting channels, **Pump** (the pump's LED ring) and **RGBpx LED** (the RGBpx output
 header), plus a **D5 Next Brightness** channel.
 
@@ -390,6 +393,23 @@ are overwritten by the next aquapx write. If there's no copy yet (the first writ
 install), it starts from a built-in config captured from one Farbwerk, so that write also gives
 the other outputs that config's settings; the plugin log says when this happens. Set every
 output once after installing.
+
+**Known issue in 1.0: D5 Next lighting changes can undo a pump or fan setting**
+([#12](https://github.com/Leiesoldat/aquafarbwerk/issues/12), fixed for 1.1). The D5 Next's
+config also holds its pump and fan settings, which CoolerControl writes through the kernel
+driver or liquidctl. When the pump refuses an aquapx write because one of those was writing
+at the same moment, aquapx 1.0 resends the config it read before, which puts the previous
+pump or fan duty back and saves it until CoolerControl sets it again. Until 1.1:
+
+- If you don't control the D5 Next's pump or fans from CoolerControl, you can disable the
+  D5 Next device there (the one from the kernel driver or liquidctl, not "Aquacomputer D5
+  Next (RGB)", which is aquapx's). CoolerControl then stops writing its config, and aquapx's
+  effects keep working; CoolerControl no longer shows the D5 Next's sensors, and the pump runs
+  on the settings saved on it.
+- If you do control them from CoolerControl: avoid System Load on the pump ring and the RGBpx
+  LED (it writes the config whenever the GPU switches between idle and busy), keep the D5
+  Next Brightness channel at a fixed value, and check the pump duty after changing the D5
+  Next's lighting.
 
 ## License
 
