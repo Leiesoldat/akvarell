@@ -18,7 +18,6 @@ package aqua
 // (fwSolidSensor, fed a constant by the plugin), which needed that feed to keep running.
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -26,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -127,10 +125,10 @@ type Farbwerk struct {
 	dev fwDevice
 	mu  sync.Mutex // serializes feature/output report traffic on the handle
 
-	// ConfigPath overrides FarbwerkConfigPath (tests). Source is where the last config read
-	// came from: "device", "saved" or "template".
-	ConfigPath string
+	// Source is where the last config came from: "device", or "session" (the last config read
+	// from or written to this Farbwerk since it was opened, when a read failed).
 	Source     string
+	known      []byte    // the last config read from or written to this Farbwerk since it was opened
 	readFails  int       // consecutive failed readConfig calls; at fwMaxReadFails the device isn't asked for fwReadRetryAfter
 	readGaveUp time.Time // when readFails reached fwMaxReadFails
 	lastSensor time.Time // when the last software sensor report was sent
@@ -178,9 +176,12 @@ func (f *Farbwerk) Close() error {
 // readConfig returns the current config. The original Farbwerk sometimes stalls GET_FEATURE
 // 0x03 ("broken pipe"), most likely while it is still handling the once-a-second software
 // sensor report, and aquasuite never reads it at all. So a read is retried a few times; if it
-// still fails, the copy saved after every write (FarbwerkConfigPath) is used, or the built-in
-// template the first time (fwTemplateHex). After fwMaxReadFails failed calls in a row the
-// device isn't asked for fwReadRetryAfter (it may need a USB reset meanwhile).
+// still fails, the last config read from or written to this Farbwerk since it was opened is
+// used. Without one there is nothing to change safely, so it returns an error and the change
+// isn't written (issue #11: falling back to a template or a copy from an earlier run replaced
+// the other outputs' settings, and aquasuite's changes since). After fwMaxReadFails failed
+// calls in a row the device isn't asked for fwReadRetryAfter (it may need a USB reset
+// meanwhile).
 func (f *Farbwerk) readConfig() ([]byte, error) {
 	if f.readFails >= fwMaxReadFails && time.Since(f.readGaveUp) >= fwReadRetryAfter {
 		f.readFails = 0 // try the device again: it may have been reset
@@ -200,6 +201,7 @@ func (f *Farbwerk) readConfig() ([]byte, error) {
 			if err == nil && n == fwLen && fwCRCOK(buf) {
 				f.readFails = 0
 				f.Source = "device"
+				f.known = append([]byte(nil), buf...)
 				return buf, nil
 			}
 			if err == nil {
@@ -208,50 +210,20 @@ func (f *Farbwerk) readConfig() ([]byte, error) {
 			lastErr = err
 		}
 		f.readFails++
-		log.Printf("farbwerk: config read failed %d times (%v); using the saved copy", fwReadTries, lastErr)
+		if f.known == nil {
+			return nil, fmt.Errorf("farbwerk config read failed %d times (%v), and none was read from it since it was opened; not writing (try again)", fwReadTries, lastErr)
+		}
+		log.Printf("farbwerk: config read failed %d times (%v); using the last config read from or written to it", fwReadTries, lastErr)
 		if f.readFails == fwMaxReadFails {
 			f.readGaveUp = time.Now()
-			log.Printf("farbwerk: config reads keep failing; using the saved copy for %v before asking again", fwReadRetryAfter)
+			log.Printf("farbwerk: config reads keep failing; using the last known config for %v before asking again", fwReadRetryAfter)
 		}
 	}
-	return fwStoredConfig(f.configPath(), &f.Source)
-}
-
-// fwStoredConfig loads the saved config copy, or the template when there is none (or it's
-// damaged). src is set to "saved" or "template".
-func fwStoredConfig(path string, src *string) ([]byte, error) {
-	if path != "" {
-		if b, err := os.ReadFile(path); err == nil {
-			if cfg, err := hex.DecodeString(strings.TrimSpace(string(b))); err == nil && len(cfg) == fwLen && fwCRCOK(cfg) {
-				*src = "saved"
-				return cfg, nil
-			}
-			log.Printf("farbwerk: saved config %s is damaged; using the template", path)
-		}
+	if f.known == nil {
+		return nil, fmt.Errorf("farbwerk config reads keep failing, and none was read from it since it was opened; not writing (try again in %v)", fwReadRetryAfter-time.Since(f.readGaveUp).Round(time.Second))
 	}
-	cfg, err := hex.DecodeString(fwTemplateHex)
-	if err != nil || len(cfg) != fwLen || !fwCRCOK(cfg) {
-		return nil, fmt.Errorf("built-in Farbwerk template is invalid")
-	}
-	*src = "template"
-	// The template is one captured Farbwerk's whole config: every setting of this unit that
-	// the write doesn't change (other outputs' modes, ranges, strip types) becomes the
-	// template's.
-	log.Printf("farbwerk: no saved config copy; starting from the built-in template, so this write also sets the other outputs to the template's settings")
-	return cfg, nil
-}
-
-func (f *Farbwerk) configPath() string {
-	if f.ConfigPath != "" {
-		return f.ConfigPath
-	}
-	return FarbwerkConfigPath()
-}
-
-// FarbwerkConfigPath is where the last written Farbwerk config is kept (shared by the plugin
-// and the CLI), next to the "All off" levels.
-func FarbwerkConfigPath() string {
-	return filepath.Join(filepath.Dir(FarbwerkStatePath()), "farbwerk-config.hex")
+	f.Source = "session"
+	return append([]byte(nil), f.known...), nil
 }
 
 func (f *Farbwerk) writeConfig(cfg []byte) error {
@@ -278,11 +250,7 @@ func (f *Farbwerk) writeConfig(cfg []byte) error {
 	if err != nil {
 		return fmt.Errorf("set report 0x03 (refused %d times): %w", fwWriteTries, err)
 	}
-	if p := f.configPath(); p != "" {
-		if err := saveFile(p, []byte(hex.EncodeToString(cfg)+"\n")); err != nil {
-			log.Printf("farbwerk: couldn't save config copy to %s: %v", p, err)
-		}
-	}
+	f.known = append([]byte(nil), cfg...)
 	_, err = f.dev.Write(fwSaveReport)
 	f.lastSave = time.Now()
 	if err != nil {

@@ -354,8 +354,8 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
   is what draws the spinner. Decoded live on hardware.
 - **Farbwerk**: report 237 bytes, four 48-byte output blocks; software sensors in output
   report `0x04`. Unlike the others it doesn't always answer config reads and refuses writes
-  that come too fast, so aquapx keeps a copy of the last written config
-  (`farbwerk-config.hex`), merges changes arriving together into one write, and waits at least
+  that come too fast, so aquapx keeps the last config it read from or wrote to the Farbwerk
+  since it opened it, merges changes arriving together into one write, and waits at least
   a second after each save.
 
 ## Troubleshooting
@@ -408,12 +408,10 @@ and go beyond lighting.
 
 Writes change only decoded lighting bytes of the config, so pump and fan settings are left
 as they were. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
-read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from its copy
-of the last config it wrote (`farbwerk-config.hex`), so changes made in aquasuite since then
-are overwritten by the next aquapx write. If there's no copy yet (the first write on a new
-install), it starts from a built-in config captured from one Farbwerk, so that write also gives
-the other outputs that config's settings; the plugin log says when this happens. Set every
-output once after installing.
+read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from the last
+config it read from or wrote to that Farbwerk since the plugin opened it. If it has none yet,
+the change is refused (the plugin log and CoolerControl's log say so) and the next one tries
+the read again, so aquapx never writes over settings it hasn't read.
 
 ## License
 

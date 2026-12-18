@@ -308,32 +308,44 @@ func TestFarbwerkAllOnConsumesSnapshot(t *testing.T) {
 	}
 }
 
-// Without a device read, the config comes from the saved copy, else the template; a damaged
-// copy falls back to the template.
-func TestFarbwerkStoredConfig(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "farbwerk-config.hex")
-	var src string
-	tpl, err := fwStoredConfig(path, &src)
-	if err != nil || src != "template" {
-		t.Fatalf("no saved copy: src=%q err=%v", src, err)
+// Issue #11: when the config can't be read and none was read from or written to this
+// Farbwerk since it was opened, a change is refused: no config write, no save report.
+func TestFarbwerkNoWriteWithoutRead(t *testing.T) {
+	fastFWTiming(t)
+	f, d := newFakeFW(t)
+	d.failGet = true
+	if err := f.Apply(4, "static", &[3]byte{0, 0, 255}, nil); err == nil {
+		t.Fatal("Apply wrote without a config read from the device")
 	}
-	o4, _ := fwBlock(4)
-	if tpl[o4+fwOffStrip] != 0 {
-		t.Errorf("template output 4 strip type = %d, want 0 (Green/Red/Blue)", tpl[o4+fwOffStrip])
+	if len(d.writes) != 0 || len(d.saves) != 0 {
+		t.Errorf("sent %d config writes and %d saves, want none", len(d.writes), len(d.saves))
 	}
-	_ = fwApply(tpl, 4, "static", &[3]byte{0, 0, 255}, nil)
-	fwFixCRC(tpl)
-	if err := saveFile(path, []byte(hex.EncodeToString(tpl)+"\n")); err != nil {
+}
+
+// Once a config was read from this Farbwerk, a later failed read uses that copy (with the
+// plugin's own writes since), not anything older.
+func TestFarbwerkSessionCopy(t *testing.T) {
+	fastFWTiming(t)
+	f, d := newFakeFW(t)
+	if err := f.Apply(4, "static", &[3]byte{0, 0, 255}, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := fwStoredConfig(path, &src)
-	if err != nil || src != "saved" || string(got) != string(tpl) {
-		t.Errorf("saved copy not returned: src=%q err=%v", src, err)
+	want := append([]byte(nil), d.cfg...)
+	d.failGet = true
+	if err := f.Apply(3, "static", &[3]byte{255, 0, 0}, nil); err != nil {
+		t.Fatalf("Apply with a session copy: %v", err)
 	}
-	_ = os.WriteFile(path, []byte("00ff"), 0o644)
-	if _, err := fwStoredConfig(path, &src); err != nil || src != "template" {
-		t.Errorf("damaged copy: src=%q err=%v", src, err)
+	if f.Source != "session" {
+		t.Errorf("source %q, want session", f.Source)
+	}
+	got := d.writes[len(d.writes)-1]
+	o4, _ := fwBlock(4)
+	o3, _ := fwBlock(3)
+	if string(got[o4:o4+fwBlockLen]) != string(want[o4:o4+fwBlockLen]) {
+		t.Error("output 4's block changed: the write didn't start from the session copy")
+	}
+	if string(got[o3:o3+fwBlockLen]) == string(want[o3:o3+fwBlockLen]) {
+		t.Error("output 3 wasn't changed")
 	}
 }
 
@@ -378,6 +390,7 @@ func TestFarbwerkTempModesTwoColors(t *testing.T) {
 // fakeFW is a Farbwerk stand-in: it refuses the first `refuse` config writes with a broken
 // pipe and records writes and saves.
 type fakeFW struct {
+	failGet bool // config reads fail with a broken pipe
 	mu      sync.Mutex
 	cfg     []byte
 	refuse  int
@@ -389,6 +402,9 @@ type fakeFW struct {
 func (d *fakeFW) GetFeatureReport(p []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.failGet {
+		return 0, syscall.EPIPE
+	}
 	return copy(p, d.cfg), nil
 }
 
@@ -426,7 +442,7 @@ func fastFWTiming(t *testing.T) {
 func newFakeFW(t *testing.T) (*Farbwerk, *fakeFW) {
 	fx, _ := loadFW(t)
 	d := &fakeFW{cfg: fwCopy(fx["options2-7"])}
-	return &Farbwerk{dev: d, ConfigPath: filepath.Join(t.TempDir(), "cfg.hex")}, d
+	return &Farbwerk{dev: d}, d
 }
 
 // CoolerControl re-applying every channel at once (All + 4 outputs) becomes one config write
