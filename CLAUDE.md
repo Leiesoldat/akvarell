@@ -52,3 +52,4 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.
 - 2.0: rename the plugin and add features beyond RGB.
+- 2.0: consider rewriting the settings window from Qt6 to Floem (Rust).
