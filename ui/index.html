@@ -1353,10 +1353,26 @@ for (const [key, label] of RESET_DEVICES) {
   const b = document.createElement('button');
   b.className = 'danger small';
   b.textContent = label;
-  b.title = `Reset the ${label}'s USB connection`;
+  b.title = `Reset the ${label}'s USB connection (click twice)`;
+  // Confirmed inside the page: CoolerControl's sandboxed plugin frame blocks confirm() (it
+  // returns false at once), so the button asks for a second click within 5 seconds (#13).
+  let armed = null;
+  const disarm = () => {
+    clearTimeout(armed);
+    armed = null;
+    b.textContent = label;
+  };
   b.onclick = async () => {
-    if (!confirm(`Reset the ${label}'s USB connection?\n\nUse this when it stops responding. It drops off USB ` +
-                 'for a moment and comes back; its lighting may flicker.')) return;
+    if (!armed) {
+      resetButtons.forEach(x => { if (x !== b && x.disarm) x.disarm(); });
+      b.textContent = `Click again to reset`;
+      resetNote.style.color = '';
+      resetNote.textContent = `Reset the ${label}'s USB connection? Use this when it stops responding. ` +
+        'It drops off USB for a moment and comes back; its lighting may flicker. Click again within 5 seconds.';
+      armed = setTimeout(() => { disarm(); resetNote.textContent = ''; }, 5000);
+      return;
+    }
+    disarm();
     const at = Date.now();
     const cfg = JSON.parse(JSON.stringify(config));
     cfg.usb_reset = { device: key, at };
@@ -1385,6 +1401,7 @@ for (const [key, label] of RESET_DEVICES) {
     }
     resetButtons.forEach(x => { x.disabled = false; });
   };
+  b.disarm = disarm;
   resetButtons.push(b);
   document.getElementById('reset-buttons').appendChild(b);
 }
