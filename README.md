@@ -407,7 +407,15 @@ and go beyond lighting.
 ## Safety
 
 Writes change only decoded lighting bytes of the config, so pump and fan settings are left
-as they were. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
+as they were. The D5 Next's config also holds its pump and fan settings, which CoolerControl
+writes through the kernel driver or liquidctl. When the pump refuses a write because one of
+those was writing at the same moment, aquapx reads the config again and redoes only its own
+change, so a duty CoolerControl just set isn't undone. A write that lands in the few
+milliseconds between another program's read and write can still be lost without an error;
+fixing that needs a lock shared between programs, which CoolerControl is looking at. Until
+then, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
+example, avoid System Load on its outputs and keep D5 Next Brightness at a fixed value), and
+check the pump duty after changing its lighting. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
 read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from the last
 config it read from or wrote to that Farbwerk since the plugin opened it. If it has none yet,
 the change is refused (the plugin log and CoolerControl's log say so) and the next one tries
