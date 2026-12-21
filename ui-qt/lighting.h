@@ -1967,8 +1967,8 @@ private:
 
     // rangeTurn is how fast Bar graph's / Color gradient's LEDs move round the strip, in LEDs a
     // second: aquasuite turns them left to right (Reverse rotation: right to left), already
-    // quick at Rotation 15 (checked 2026-12-21). Two LEDs a second per step; one looked about a
-    // third of aquasuite's speed (compare again).
+    // quick at Rotation 15 (checked 2026-12-21). Three LEDs a second per step (15 = 45 LEDs a
+    // second, as the user judged aquasuite's speed).
     double rangeTurn(const ModeInfo &m) const
     {
         if (m.name != QLatin1String("bargraph") && m.name != QLatin1String("colorgradient"))
@@ -1977,7 +1977,7 @@ private:
         for (const FxSetting &st : m.fx.settings)
             if (st.key == QLatin1String("rotation"))
                 rot = fxValues_.value(st.key).toInt(st.def);
-        return 2.0 * (fxOn(m, QStringLiteral("reverse_rotation")) ? -rot : rot);
+        return 3.0 * (fxOn(m, QStringLiteral("reverse_rotation")) ? -rot : rot);
     }
 
     // updateFxBar redraws the drawn range bar from the current settings and reading.
