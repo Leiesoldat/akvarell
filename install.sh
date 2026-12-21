@@ -72,7 +72,10 @@ if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; then
 fi
 
 # Restarting coolercontrold also restarts the plugin's service (cc-plugin-aquapx), which
-# loads the new binary. Don't restart the plugin separately afterwards: coolercontrold
+# loads the new binary. CoolerControl's plugin Rescan (5.1.2+) can't do this for aquapx: it
+# re-reads manifests and registers new plugins, but a device plugin's devices are registered
+# only at the daemon's start (Rescan marks it "restart_required"), and the per-plugin restart
+# endpoint is for integration plugins only (checked in CoolerControl's source, 2026-12-21). Don't restart the plugin separately afterwards: coolercontrold
 # re-applies its saved lighting settings right after starting, and a second plugin restart
 # would cut those requests off ("broken pipe" / "No such file or directory" errors).
 systemctl restart coolercontrold

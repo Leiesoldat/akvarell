@@ -19,7 +19,6 @@ package aqua
 import (
 	"fmt"
 	"math"
-	"sync"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -58,13 +57,13 @@ const (
 // Leakshield is an open connection to the LEAKSHIELD's config HID interface. Live colors go
 // through SetColorLive (no save report) — see D5Next.
 type Leakshield struct {
-	dev *ghid.Device
+	dev hidDev
 	// Path and Interface identify the opened hidraw node (for probe diagnostics).
 	Path      string
 	Interface int
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
-	// one hidapi handle EPIPE and wedge the device).
-	mu sync.Mutex
+	// one hidapi handle EPIPE and wedge the device); also with other programs (devLock).
+	mu devLock
 }
 
 // OpenLeakshield opens the LEAKSHIELD's config interface (Enumerate+OpenPath — see OpenD5Next).
@@ -101,7 +100,8 @@ func OpenLeakshield() (*Leakshield, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open LEAKSHIELD %s (interface %d): %w (permissions? try sudo or the udev rule)", path, iface, err)
 	}
-	return &Leakshield{dev: dev, Path: path, Interface: iface}, nil
+	r := newReopening("LEAKSHIELD", pathDev{dev, path}, reopener(OpenLeakshield, func(l *Leakshield) hidDev { return l.dev }))
+	return &Leakshield{dev: r, Path: path, Interface: iface, mu: devLock{label: "LEAKSHIELD", path: r.Path}}, nil
 }
 
 // Close releases the device.

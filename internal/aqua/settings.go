@@ -51,6 +51,17 @@ type Settings struct {
 	// plugin doesn't touch them and the window shows the LEAKSHIELD's own values.
 	LSStrips     *bool `json:"ls_strips,omitempty"`
 	LSBrightness *int  `json:"ls_brightness,omitempty"`
+	// SavedBy and SavedAt (Unix ms) say who saved the file last: "window" (the settings
+	// window, through the plugin) or "page" (the plugin page), for the plugin log.
+	SavedBy string `json:"saved_by,omitempty"`
+	SavedAt int64  `json:"saved_at,omitempty"`
+	// SoftSensors is the source of each software sensor the plugin feeds, per device
+	// ("d5next": 8, "farbwerk": 4): SoftSensorSources IDs, "" = unset. A device not listed
+	// uses SoftSensorDefaults.
+	SoftSensors map[string][]string `json:"soft_sensors,omitempty"`
+	// SoftSourcesAvailable lists the sources a software sensor can be fed from, for the
+	// plugin page (it can't ask the plugin); written by the plugin when the list changes.
+	SoftSourcesAvailable []SoftSourceName `json:"soft_sources_available,omitempty"`
 	// OpenWindow is set (to the time, in ms since 1970) by the plugin page's "Open settings
 	// window" button: the plugin then opens the Qt settings window in the desktop session and
 	// clears it. Only a fixed program is started; this field can't choose what runs.

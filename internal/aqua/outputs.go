@@ -130,7 +130,10 @@ func (p EffectParams) ProblemForOn(mode string, srcs []DataSource) string {
 		if def.ColorList == nil {
 			return fmt.Sprintf("%q has no color list", mode)
 		}
-		if len(p.ColorList) > def.ColorList.Max || len(p.ColorList) < def.ColorList.Min {
+		// Fewer than the minimum is accepted (settings saved before 1.1 raised Color change's
+		// and Color sequence's to 2) and padded when written (PadColorList).
+		short := len(p.ColorList) < def.ColorList.Min && def.Limits != nil // ranges need their limits
+		if len(p.ColorList) > def.ColorList.Max || short {
 			return fmt.Sprintf("%d colors (%d-%d)", len(p.ColorList), def.ColorList.Min, def.ColorList.Max)
 		}
 		for _, c := range p.ColorList {
@@ -218,8 +221,8 @@ func SourceBounds(name string) (lo, hi int) {
 //   - "blend": a Blend mode; range in Settings.Blend[output], source a BlendSources name
 //   - "sensor": an on-device sensor mode; range in Settings.Sensor[output], source "water",
 //     "pumpspeed" or "pressure"
-//   - "temp": a Farbwerk temperature mode; range in Settings.Farbwerk["N"], source "cputemp",
-//     "gputemp" or "fwsensor1".."fwsensor4"
+//   - "temp": a Farbwerk temperature mode; range in Settings.Farbwerk["N"], source "fwsoft1"..
+//     "fwsoft4" (software sensors) or "fwsensor1".."fwsensor4" (the Farbwerk's own)
 //
 // Kind and Source are empty for modes without a range.
 type OutputMode struct {
@@ -233,6 +236,10 @@ type OutputMode struct {
 	Effect *EffectDef `json:"effect,omitempty"`
 	// Attenuation: the mode follows a data source, so EffectParams' Rising / Falling apply.
 	Attenuation bool `json:"attenuation,omitempty"`
+	// Defaults and ColorLabels: a mode whose colors each have a fixed role (the load modes:
+	// idle, busy) lists them with its default colors; settings UIs show exactly these.
+	Defaults    []string `json:"defaults,omitempty"`
+	ColorLabels []string `json:"color_labels,omitempty"`
 }
 
 // Outputs lists every lighting output aquapx drives.
@@ -242,7 +249,7 @@ func Outputs() []OutputInfo {
 			Unavailable: outputModes(D5HostDrivenModes(), nil), Sources: sourceInfos(D5NextSources)},
 		{Key: "d5rgbpx", Label: "D5 Next RGBpx LED", Modes: outputModes(StripLightingModes(), D5NextSources),
 			Unavailable: outputModes(D5HostDrivenModes(), nil), Sources: sourceInfos(D5NextSources)},
-		{Key: "hfn", Label: "High Flow Next", Modes: outputModes([]LightingMode{{"static", "Color", 1, 1}, {"status", "System Load", 0, 0}}, nil)},
+		{Key: "hfn", Label: "High Flow Next", Modes: outputModes([]LightingMode{{"static", "Color", 1, 1}, {"sysload", "System Load", 0, 2}, {"status", "Gaming Load", 0, 2}}, nil)},
 		{Key: "leakshield", Label: "LEAKSHIELD", Modes: outputModes(LeakshieldLightingModes(), LeakshieldSources),
 			Sources: sourceInfos(LeakshieldEffectSources)},
 	}
@@ -266,6 +273,9 @@ func Outputs() []OutputInfo {
 	return outs
 }
 
+// hexColor is c as "#RRGGBB".
+func hexColor(c [3]byte) string { return fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2]) }
+
 // outputModes adds each mode's kind and source; srcs are the output's on-device sources.
 func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 	out := make([]OutputMode, 0, len(ms))
@@ -281,9 +291,13 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 				om.Desc = "Follows " + s.Label + " on the device"
 			}
 		}
+		if l := LoadSpecOf(m.Name); l != nil {
+			om.Defaults = []string{hexColor(StatusIdle), hexColor(l.Busy)}
+			om.ColorLabels = []string{"Idle", "Busy"}
+		}
 		switch {
-		case m.Name == "cputemp" || m.Name == "gputemp":
-			om.Kind, om.Source = "temp", m.Name
+		case fwSoftModes[m.Name] > 0:
+			om.Kind, om.Source = "temp", "fwsoft"+strconv.Itoa(fwSoftModes[m.Name])
 		case strings.HasPrefix(m.Name, "sensor") && len(m.Name) == 7:
 			om.Kind, om.Source = "temp", "fwsensor"+m.Name[6:]
 		}
@@ -296,7 +310,8 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 // LEAKSHIELD effects (aquasuite has none for Single color, Rain, Snowfall and Stardust), and
 // aquapx's own for the rest.
 var modeDescriptions = map[string]string{
-	"status":         "Added by aquapx, not in aquasuite: white when idle, orange under GPU load (for troubleshooting)",
+	"sysload":        "Added by aquapx, not in aquasuite: white when idle, orange while the CPU is busy (colors can be changed: color 1 idle, color 2 busy)",
+	"status":         "Added by aquapx, not in aquasuite: white when idle, purple while the GPU is busy, e.g. gaming (colors can be changed: color 1 idle, color 2 busy)",
 	"off":            "LEDs off",
 	"rainbow":        "Circulating color change",
 	"swipingrainbow": "Continuous color change",

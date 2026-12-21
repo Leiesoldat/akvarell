@@ -70,9 +70,11 @@ inline QColor demoColor(const QString &name)
     return QColor(40, 120, 255);
 }
 
-// effectFrame returns n LED colors for mode name at time t (seconds), with base color c.
+// effectFrame returns n LED colors for mode name at time t (seconds), with base color c (and
+// c2, the load modes' busy color; invalid = their default).
 // Sensor and Blend modes (names with a "-") follow a slowly moving pretend reading.
-inline std::vector<QColor> effectFrame(const QString &name, double t, int n, const QColor &c)
+inline std::vector<QColor> effectFrame(const QString &name, double t, int n, const QColor &c,
+                                       const QColor &c2 = QColor())
 {
     std::vector<QColor> out(n, kDark);
     const double h = hueOf(c);
@@ -82,9 +84,13 @@ inline std::vector<QColor> effectFrame(const QString &name, double t, int n, con
 
     if (name == QLatin1String("off")) {
         return out;
-    } else if (name == QLatin1String("status")) {
+    } else if (name == QLatin1String("status") || name == QLatin1String("sysload")) {
+        // Gaming Load (GPU) and System Load (CPU): idle and busy in turn.
+        const bool gaming = name == QLatin1String("status");
+        const QColor idle = c2.isValid() ? c : QColor(235, 235, 235);
+        const QColor busy = c2.isValid() ? c2 : gaming ? QColor(0x66, 0x00, 0xff) : QColor(0xff, 0x66, 0x00);
         const double f = 0.5 - 0.5 * std::cos(t * 2 * M_PI / 6);
-        out.assign(n, mix(QColor(235, 235, 235), QColor(255, 110, 0), f));
+        out.assign(n, mix(idle, busy, f));
     } else if (name == QLatin1String("rainbow")) {
         for (int i = 0; i < n; i++)
             out[i] = hue(double(i) / n - t * 0.15);
@@ -226,20 +232,29 @@ public:
         });
     }
 
-    void setEffect(const QString &name, const QColor &color)
+    void setEffect(const QString &name, const QColor &color, const QColor &color2 = QColor())
     {
         name_ = name;
         color_ = color;
+        color2_ = color2;
         static_.clear();
         if (isVisible() && !timer_.isActive())
             timer_.start();
         update();
     }
-    void setStatic(const std::vector<QColor> &leds)
+    // setStatic shows fixed LED colors; with turn (LEDs a second, negative = right to left)
+    // they move round the strip (Bar graph's and Color gradient's Rotation).
+    void setStatic(const std::vector<QColor> &leds, double turn = 0)
     {
         static_ = leds;
         static_.resize(leds_, fx::kDark);
-        timer_.stop();
+        turn_ = turn;
+        if (turn_ != 0 && isVisible()) {
+            if (!timer_.isActive())
+                timer_.start();
+        } else {
+            timer_.stop();
+        }
         update();
     }
     void setDimmed(bool dim)
@@ -251,7 +266,7 @@ public:
 protected:
     void showEvent(QShowEvent *) override
     {
-        if (static_.empty() && !name_.isEmpty())
+        if ((static_.empty() && !name_.isEmpty()) || turn_ != 0)
             timer_.start();
     }
     void hideEvent(QHideEvent *) override { timer_.stop(); }
@@ -259,7 +274,11 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const std::vector<QColor> leds = static_.empty() ? fx::effectFrame(name_, t_, leds_, color_) : static_;
+        std::vector<QColor> leds = static_.empty() ? fx::effectFrame(name_, t_, leds_, color_, color2_) : static_;
+        if (!static_.empty() && turn_ != 0) { // moved round the strip, left to right for turn > 0
+            const int shift = int(std::floor(t_ * turn_)) % leds_;
+            std::rotate(leds.begin(), leds.begin() + (leds_ - (shift + leds_) % leds_) % leds_, leds.end());
+        }
         for (int i = 0; i < leds_; i++) {
             const QRectF r(1 + i * (cell_ + 3), 1, cell_, cell_);
             p.setPen(QPen(QColor(0, 0, 0, 160), 1));
@@ -272,8 +291,9 @@ private:
     int leds_, cell_;
     QString name_;
     QColor color_ = QColor(40, 120, 255);
+    QColor color2_;
     std::vector<QColor> static_;
     QTimer timer_;
-    double t_ = 0;
+    double t_ = 0, turn_ = 0;
     bool dim_ = false;
 };

@@ -75,7 +75,8 @@ func LeakshieldEffects() []string {
 // them, see LeakshieldSensorModes).
 func LeakshieldLightingModes() []LightingMode {
 	return []LightingMode{
-		{"status", "System Load", 0, 0},
+		{"sysload", "System Load", 0, 2},
+		{"status", "Gaming Load", 0, 2},
 		{"off", "Off", 0, 0},
 		{"rainbow", "Rotating Rainbow", 0, 0},
 		{"swipingrainbow", "Swiping Rainbow", 0, 0},

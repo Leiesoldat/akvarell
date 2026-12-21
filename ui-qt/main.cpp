@@ -6,6 +6,7 @@
 // internal/service/uisock.go): one JSON object per line each way.
 
 #include "lighting.h"
+#include "softsensors.h"
 
 #include <QApplication>
 #include <QTabWidget>
@@ -28,6 +29,10 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QEvent>
+#include <QShowEvent>
+#include <QScreen>
+#include <QResizeEvent>
 #include <QTime>
 #include <QTimer>
 #include <QToolButton>
@@ -64,7 +69,7 @@ static QString socketPath()
 }
 
 // call sends one request and returns the response, or an error message in *err.
-static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
+static std::optional<QJsonObject> call(const QJsonObject &req, QString *err, int answerMs = 5000)
 {
     QLocalSocket s;
     s.connectToServer(socketPath());
@@ -80,7 +85,7 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
         return std::nullopt;
     }
     while (!s.canReadLine()) {
-        if (!s.waitForReadyRead(5000)) {
+        if (!s.waitForReadyRead(answerMs)) {
             *err = QStringLiteral("No answer from the aquapx plugin");
             return std::nullopt;
         }
@@ -210,23 +215,45 @@ public:
             panels_.push_back(p);
         }
 
-        auto scrolled = [](QWidget *w) {
+        auto scrolled = [this](QWidget *w) {
             auto *s = new QScrollArea;
             s->setWidgetResizable(true);
             s->setFrameShape(QFrame::NoFrame);
             s->setWidget(w);
+            w->installEventFilter(this); // its layout changing (another mode) refits the window
             return s;
         };
+        // Software sensors: what the plugin feeds each (aquasuite fills them on Windows).
+        auto *d5Soft = new SoftSensorPanel(
+            QStringLiteral("d5next"), 8, QStringList(8, QString()),
+            QStringLiteral("The plugin sends these to the D5 Next once a second. Effects on the pump ring and the RGBpx LED "
+                           "can follow them as Soft. Sensor 1\u20138 under Select data source. The D5 Next keeps a value "
+                           "about 15 seconds, so a sensor goes back to unset when its source has no reading or the plugin "
+                           "stops."));
+        auto *fwSoft = new SoftSensorPanel(
+            QStringLiteral("farbwerk"), 4,
+            QStringList(4, QString()),
+            QStringLiteral("The plugin sends these to the Farbwerk once a second; its Software Sensor 1\u20134 modes "
+                           "follow them. While an output is in System Load, software sensor 3 carries the CPU load instead, "
+                           "and while one is in Gaming Load, software sensor 4 carries the GPU load."));
+        softPanels_ = {d5Soft, fwSoft};
+        for (SoftSensorPanel *sp : softPanels_)
+            sp->onChanged = [this] { scheduleSave(); };
         auto *d5 = new QTabWidget;
         d5->addTab(scrolled(panels_[0]), QStringLiteral("Pump ring"));
         d5->addTab(scrolled(panels_[1]), QStringLiteral("RGBpx LED"));
+        d5->addTab(scrolled(d5Soft), QStringLiteral("Software sensors"));
         auto *fw = new QTabWidget;
         for (int n = 1; n <= 4; n++)
             fw->addTab(scrolled(panels_[2 + n]), QStringLiteral("RGB Output %1").arg(n));
+        fw->addTab(scrolled(fwSoft), QStringLiteral("Software sensors"));
         auto *tabs = new QTabWidget;
         tabs->addTab(d5, QStringLiteral("D5 Next"));
         tabs->addTab(scrolled(panels_[2]), QStringLiteral("LEAKSHIELD"));
         tabs->addTab(fw, QStringLiteral("Farbwerk"));
+        tabs_ = tabs;
+        for (QTabWidget *t : {tabs, d5, fw})
+            connect(t, &QTabWidget::currentChanged, this, [this] { scheduleFit(); });
 
         // Like aquasuite, changes apply on their own a couple of seconds after the last edit.
         saveTimer_ = new QTimer(this);
@@ -287,8 +314,75 @@ public:
         load();
     }
 
+protected:
+    // The window fits the shown tab, so it opens and stays without scroll bars: it grows when
+    // the tab needs more room and shrinks back when it needs less, but not below a size the
+    // user dragged it to, and never past the screen (asked 2026-12-21).
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() == QEvent::LayoutRequest)
+            scheduleFit();
+        return QWidget::eventFilter(o, e);
+    }
+    void showEvent(QShowEvent *e) override
+    {
+        QWidget::showEvent(e);
+        scheduleFit();
+    }
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QWidget::resizeEvent(e);
+        // Dragged by the user (the window manager's answer to our own resize comes as a
+        // spontaneous event too, at the size we asked for).
+        if (!fitting_ && shown_ && e->spontaneous() && e->size() != lastFit_)
+            userFloor_ = e->size();
+    }
+
 private:
     static constexpr int kApplyDelayMs = 2000;
+
+    void scheduleFit()
+    {
+        if (fitPending_)
+            return;
+        fitPending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            fitPending_ = false;
+            fitToTab();
+        });
+    }
+
+    // currentScroll is the scroll area of the tab shown (inside the device's tabs, if any).
+    QScrollArea *currentScroll() const
+    {
+        QWidget *w = tabs_ ? tabs_->currentWidget() : nullptr;
+        while (auto *t = qobject_cast<QTabWidget *>(w))
+            w = t->currentWidget();
+        return qobject_cast<QScrollArea *>(w);
+    }
+
+    void fitToTab()
+    {
+        QScrollArea *s = currentScroll();
+        if (!s || !s->widget() || !isVisible())
+            return;
+        shown_ = true;
+        const QSize need = s->widget()->sizeHint().expandedTo(s->widget()->minimumSizeHint());
+        const QSize have = s->viewport()->size();
+        QSize target = size() + (need - have);
+        target = target.expandedTo(userFloor_).expandedTo(minimumSizeHint());
+        if (QScreen *sc = screen()) {
+            // The frame (title bar, borders) counts against the screen too.
+            const QSize frame = frameGeometry().size() - geometry().size();
+            target = target.boundedTo(sc->availableGeometry().size() - frame);
+        }
+        if (target == size())
+            return;
+        fitting_ = true;
+        lastFit_ = target;
+        resize(target);
+        fitting_ = false;
+    }
 
     void scheduleSave()
     {
@@ -366,6 +460,10 @@ private:
                                      m.value(QStringLiteral("desc")).toString(), m.value(QStringLiteral("params")).toBool(),
                                      m.value(QStringLiteral("attenuation")).toBool(),
                                      parseFx(m.value(QStringLiteral("effect")).toObject())});
+                    for (const QJsonValue &d : m.value(QStringLiteral("defaults")).toArray())
+                        modes.back().defaults << d.toString();
+                    for (const QJsonValue &d : m.value(QStringLiteral("color_labels")).toArray())
+                        modes.back().colorLabels << d.toString();
                 }
                 return modes;
             };
@@ -411,6 +509,14 @@ private:
             p->setBrightnessNow(bright);
             p->setLeakshieldNow(lsStrips, lsBright);
         }
+        const QJsonArray softSources = resp->value(QStringLiteral("soft_sources")).toArray();
+        const QJsonObject softFed = resp->value(QStringLiteral("soft_fed")).toObject();
+        const QJsonObject fwLoad = resp->value(QStringLiteral("farbwerk_loads")).toObject();
+        for (SoftSensorPanel *sp : softPanels_) {
+            sp->setSources(softSources);
+            sp->load(settings_);
+            sp->setFed(softFed, fwLoad);
+        }
         status(QStringLiteral("Loaded."));
     }
 
@@ -443,12 +549,30 @@ private:
             return;
         QString err;
         status(QStringLiteral("Resetting the %1\u2026").arg(label));
-        if (!call(QJsonObject{{QStringLiteral("op"), QStringLiteral("usb_reset")}, {QStringLiteral("device"), key}}, &err)) {
+        resetUSB_->setEnabled(false); // until the device is back on the bus (the plugin waits)
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QApplication::processEvents();
+        const auto resp =
+            call(QJsonObject{{QStringLiteral("op"), QStringLiteral("usb_reset")}, {QStringLiteral("device"), key}}, &err,
+                 25000);
+        QApplication::restoreOverrideCursor();
+        resetUSB_->setEnabled(true);
+        if (!resp) {
             status(QStringLiteral("USB reset failed: %1").arg(err), true);
             return;
         }
-        status(QStringLiteral("Reset the %1's USB connection at %2.")
-                   .arg(label, QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
+        QString msg = QStringLiteral("Reset the %1's USB connection at %2; it's back on the bus.")
+                          .arg(label, QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
+        // CoolerControl also reads these through liquidctl, which keeps reading the device's old
+        // hwmon entry after a reset until coolercontrold restarts.
+        if (key == QLatin1String("d5next") || key == QLatin1String("farbwerk"))
+            QMessageBox::information(
+                this, QStringLiteral("Reset USB"),
+                msg + QStringLiteral("\n\nIf CoolerControl's log then repeats \"some temp sensors cannot be read from "
+                                     "aquacomputer_d5next kernel driver\" every second, restart CoolerControl:\n\n"
+                                     "sudo systemctl restart coolercontrold\n\nIt keeps reading the device as it was "
+                                     "before the reset."));
+        status(msg);
     }
 
     void refreshReadings()
@@ -469,6 +593,13 @@ private:
             p->setBrightnessNow(bright);
             p->setLeakshieldNow(lsStrips, lsBright);
         }
+        const QJsonArray softSources = resp->value(QStringLiteral("soft_sources")).toArray();
+        const QJsonObject softFed = resp->value(QStringLiteral("soft_fed")).toObject();
+        const QJsonObject fwLoad = resp->value(QStringLiteral("farbwerk_loads")).toObject();
+        for (SoftSensorPanel *sp : softPanels_) {
+            sp->refreshReadings(softSources);
+            sp->setFed(softFed, fwLoad);
+        }
     }
 
     // saveSettings sends every panel's settings to the plugin; false (with the reason shown in
@@ -481,6 +612,8 @@ private:
         QStringList bad;
         for (const LightingPanel *p : panels_)
             p->collect(out, bad);
+        for (const SoftSensorPanel *sp : softPanels_)
+            sp->collect(out);
         if (!bad.isEmpty()) {
             status(QStringLiteral("Not saved: %1").arg(bad.join(QStringLiteral("; "))), true);
             return false;
@@ -516,6 +649,11 @@ private:
     }
 
     std::vector<LightingPanel *> panels_;
+    QTabWidget *tabs_ = nullptr;
+    QSize userFloor_;                  // a size the user dragged the window to: fitting stays above it
+    QSize lastFit_;                    // the size fitToTab last asked for
+    bool fitting_ = false, fitPending_ = false, shown_ = false;
+    std::vector<SoftSensorPanel *> softPanels_;
     QJsonObject settings_;
     QTimer *saveTimer_ = nullptr;
     QLabel *status_ = nullptr;

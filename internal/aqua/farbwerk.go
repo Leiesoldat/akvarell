@@ -18,7 +18,6 @@ package aqua
 // (fwSolidSensor, fed a constant by the plugin), which needed that feed to keep running.
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -26,8 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"sync"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -125,12 +122,12 @@ type fwBatch struct {
 // Farbwerk is an open connection to the Farbwerk's HID interface.
 type Farbwerk struct {
 	dev fwDevice
-	mu  sync.Mutex // serializes feature/output report traffic on the handle
+	mu  devLock // serializes feature/output report traffic on the handle, also with other programs
 
-	// ConfigPath overrides FarbwerkConfigPath (tests). Source is where the last config read
-	// came from: "device", "saved" or "template".
-	ConfigPath string
+	// Source is where the last config came from: "device", or "session" (the last config read
+	// from or written to this Farbwerk since it was opened, when a read failed).
 	Source     string
+	known      []byte    // the last config read from or written to this Farbwerk since it was opened
 	readFails  int       // consecutive failed readConfig calls; at fwMaxReadFails the device isn't asked for fwReadRetryAfter
 	readGaveUp time.Time // when readFails reached fwMaxReadFails
 	lastSensor time.Time // when the last software sensor report was sent
@@ -164,7 +161,8 @@ func OpenFarbwerk() (*Farbwerk, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open Farbwerk: %w", err)
 	}
-	return &Farbwerk{dev: dev}, nil
+	r := newReopening("Farbwerk", pathDev{dev, path}, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))
+	return &Farbwerk{dev: r, mu: devLock{label: "Farbwerk", path: r.Path}}, nil
 }
 
 // Close releases the device.
@@ -178,9 +176,12 @@ func (f *Farbwerk) Close() error {
 // readConfig returns the current config. The original Farbwerk sometimes stalls GET_FEATURE
 // 0x03 ("broken pipe"), most likely while it is still handling the once-a-second software
 // sensor report, and aquasuite never reads it at all. So a read is retried a few times; if it
-// still fails, the copy saved after every write (FarbwerkConfigPath) is used, or the built-in
-// template the first time (fwTemplateHex). After fwMaxReadFails failed calls in a row the
-// device isn't asked for fwReadRetryAfter (it may need a USB reset meanwhile).
+// still fails, the last config read from or written to this Farbwerk since it was opened is
+// used. Without one there is nothing to change safely, so it returns an error and the change
+// isn't written (issue #11: falling back to a template or a copy from an earlier run replaced
+// the other outputs' settings, and aquasuite's changes since). After fwMaxReadFails failed
+// calls in a row the device isn't asked for fwReadRetryAfter (it may need a USB reset
+// meanwhile).
 func (f *Farbwerk) readConfig() ([]byte, error) {
 	if f.readFails >= fwMaxReadFails && time.Since(f.readGaveUp) >= fwReadRetryAfter {
 		f.readFails = 0 // try the device again: it may have been reset
@@ -200,6 +201,7 @@ func (f *Farbwerk) readConfig() ([]byte, error) {
 			if err == nil && n == fwLen && fwCRCOK(buf) {
 				f.readFails = 0
 				f.Source = "device"
+				f.known = append([]byte(nil), buf...)
 				return buf, nil
 			}
 			if err == nil {
@@ -208,50 +210,20 @@ func (f *Farbwerk) readConfig() ([]byte, error) {
 			lastErr = err
 		}
 		f.readFails++
-		log.Printf("farbwerk: config read failed %d times (%v); using the saved copy", fwReadTries, lastErr)
+		if f.known == nil {
+			return nil, fmt.Errorf("farbwerk config read failed %d times (%v), and none was read from it since it was opened; not writing (try again)", fwReadTries, lastErr)
+		}
+		log.Printf("farbwerk: config read failed %d times (%v); using the last config read from or written to it", fwReadTries, lastErr)
 		if f.readFails == fwMaxReadFails {
 			f.readGaveUp = time.Now()
-			log.Printf("farbwerk: config reads keep failing; using the saved copy for %v before asking again", fwReadRetryAfter)
+			log.Printf("farbwerk: config reads keep failing; using the last known config for %v before asking again", fwReadRetryAfter)
 		}
 	}
-	return fwStoredConfig(f.configPath(), &f.Source)
-}
-
-// fwStoredConfig loads the saved config copy, or the template when there is none (or it's
-// damaged). src is set to "saved" or "template".
-func fwStoredConfig(path string, src *string) ([]byte, error) {
-	if path != "" {
-		if b, err := os.ReadFile(path); err == nil {
-			if cfg, err := hex.DecodeString(strings.TrimSpace(string(b))); err == nil && len(cfg) == fwLen && fwCRCOK(cfg) {
-				*src = "saved"
-				return cfg, nil
-			}
-			log.Printf("farbwerk: saved config %s is damaged; using the template", path)
-		}
+	if f.known == nil {
+		return nil, fmt.Errorf("farbwerk config reads keep failing, and none was read from it since it was opened; not writing (try again in %v)", fwReadRetryAfter-time.Since(f.readGaveUp).Round(time.Second))
 	}
-	cfg, err := hex.DecodeString(fwTemplateHex)
-	if err != nil || len(cfg) != fwLen || !fwCRCOK(cfg) {
-		return nil, fmt.Errorf("built-in Farbwerk template is invalid")
-	}
-	*src = "template"
-	// The template is one captured Farbwerk's whole config: every setting of this unit that
-	// the write doesn't change (other outputs' modes, ranges, strip types) becomes the
-	// template's.
-	log.Printf("farbwerk: no saved config copy; starting from the built-in template, so this write also sets the other outputs to the template's settings")
-	return cfg, nil
-}
-
-func (f *Farbwerk) configPath() string {
-	if f.ConfigPath != "" {
-		return f.ConfigPath
-	}
-	return FarbwerkConfigPath()
-}
-
-// FarbwerkConfigPath is where the last written Farbwerk config is kept (shared by the plugin
-// and the CLI), next to the "All off" levels.
-func FarbwerkConfigPath() string {
-	return filepath.Join(filepath.Dir(FarbwerkStatePath()), "farbwerk-config.hex")
+	f.Source = "session"
+	return append([]byte(nil), f.known...), nil
 }
 
 func (f *Farbwerk) writeConfig(cfg []byte) error {
@@ -278,11 +250,7 @@ func (f *Farbwerk) writeConfig(cfg []byte) error {
 	if err != nil {
 		return fmt.Errorf("set report 0x03 (refused %d times): %w", fwWriteTries, err)
 	}
-	if p := f.configPath(); p != "" {
-		if err := saveFile(p, []byte(hex.EncodeToString(cfg)+"\n")); err != nil {
-			log.Printf("farbwerk: couldn't save config copy to %s: %v", p, err)
-		}
-	}
+	f.known = append([]byte(nil), cfg...)
 	_, err = f.dev.Write(fwSaveReport)
 	f.lastSave = time.Now()
 	if err != nil {
@@ -376,17 +344,26 @@ func fwApply(cfg []byte, n int, mode string, c1, c2 *[3]byte) error {
 			cfg[o+fwOffColor1+2], cfg[o+fwOffColor1+3] = byte(fwScale>>8), byte(fwScale&0xff)
 		}
 		return nil
-	case "status":
-		// System Load: software sensor 3, which aquapx feeds 0 (idle) or 100 (GPU busy; see
-		// FarbwerkSensors), with white at 0 and orange at 100. The mode is saved once; the
-		// color then follows the sensor on the device, with no config writes.
-		if err := fwSetMode(cfg, n, FwModeSoftware1+2); err != nil {
+	case "status", "sysload":
+		// The load modes: the mode's software sensor (System Load 3, Gaming Load 4), which
+		// aquapx feeds 0 (idle) or 100 (busy; see FarbwerkSensors), with the idle color at 0
+		// and the busy color at 100. The mode is saved once; the color then follows the
+		// sensor on the device, with no config writes.
+		spec := LoadSpecOf(mode)
+		if err := fwSetMode(cfg, n, FwModeSoftware1+byte(spec.FWSensor-1)); err != nil {
 			return err
 		}
 		put16(cfg, o+fwOffFromTemp, 0)
 		put16(cfg, o+fwOffToTemp, 100*100)
-		fwPutColor(cfg, o+fwOffColor1, StatusIdle[0], StatusIdle[1], StatusIdle[2])
-		fwPutColor(cfg, o+fwOffColor2, StatusBusy[0], StatusBusy[1], StatusBusy[2])
+		var cs [][3]byte
+		for _, c := range []*[3]byte{c1, c2} {
+			if c != nil {
+				cs = append(cs, *c)
+			}
+		}
+		idle, busy := spec.LoadColors(cs)
+		fwPutColor(cfg, o+fwOffColor1, idle[0], idle[1], idle[2])
+		fwPutColor(cfg, o+fwOffColor2, busy[0], busy[1], busy[2])
 		return nil
 	case "preset", "sector":
 		// aquasuite's Color preset (one color, which the fading effect pulses) and Rotating
@@ -444,18 +421,25 @@ func fwEnsureRange(cfg []byte, o int, mode string) {
 		return
 	}
 	r := fwRangeSensor
-	if mode == "cputemp" || mode == "gputemp" {
+	if _, soft := fwSoftModes[mode]; soft {
 		r = fwRangeHost
 	}
 	put16(cfg, o+fwOffFromTemp, uint16(r[0]*100))
 	put16(cfg, o+fwOffToTemp, uint16(r[1]*100))
 }
 
-// fwTempModes maps CoolerControl mode names to Farbwerk temperature modes. Software sensor 1
-// carries the CPU temperature and 2 the GPU temperature (see FarbwerkSensors).
+// fwSoftModes are the Farbwerk modes that follow a software sensor (1-4), by CoolerControl
+// mode name. "cputemp" / "gputemp" are aquasuite's Software Sensor 1 / 2 (the names are kept
+// so saved CoolerControl and aquapx settings still match; in 1.0 sensor 1 always carried the
+// CPU temperature and 2 the GPU's).
+var fwSoftModes = map[string]int{"cputemp": 1, "gputemp": 2, "soft3": 3, "soft4": 4}
+
+// fwTempModes maps CoolerControl mode names to Farbwerk temperature modes.
 var fwTempModes = map[string]byte{
 	"cputemp": FwModeSoftware1 + 0,
 	"gputemp": FwModeSoftware1 + 1,
+	"soft3":   FwModeSoftware1 + 2,
+	"soft4":   FwModeSoftware1 + 3,
 	"sensor1": FwModeSensor1 + 0,
 	"sensor2": FwModeSensor1 + 1,
 	"sensor3": FwModeSensor1 + 2,
@@ -472,13 +456,16 @@ func FarbwerkLightingModes() []LightingMode {
 		{"preset", "Color Preset", 1, 1},
 		{"rotating", "Rotating Color Change", 0, 0},
 		{"sector", "Rotating Color Change Within Sector", 2, 2},
-		{"cputemp", "CPU Temperature", 2, 2},
-		{"gputemp", "GPU Temperature", 2, 2},
-		{"status", "System Load", 0, 0},
+		{"sysload", "System Load", 0, 2},
+		{"status", "Gaming Load", 0, 2},
 		{"sensor1", "Temperature Sensor 1", 2, 2},
 		{"sensor2", "Temperature Sensor 2", 2, 2},
 		{"sensor3", "Temperature Sensor 3", 2, 2},
 		{"sensor4", "Temperature Sensor 4", 2, 2},
+		{"cputemp", "Software Sensor 1", 2, 2},
+		{"gputemp", "Software Sensor 2", 2, 2},
+		{"soft3", "Software Sensor 3", 2, 2},
+		{"soft4", "Software Sensor 4", 2, 2},
 	}
 }
 

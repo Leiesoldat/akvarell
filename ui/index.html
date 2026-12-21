@@ -83,6 +83,7 @@
   #window-note:empty { display: none; }
   #window-note.ok { color: rgb(var(--ok)); }
   #window-note.warn { color: rgb(var(--warn)); }
+  .fxrow .warn { grid-column: 2; color: rgb(var(--warn)); font-size: .85em; }
   #window-note.err { color: rgb(var(--err)); }
   #window-note code { font-size: .8rem; }
   /* USB reset: a red box, for when a device stops responding. */
@@ -232,10 +233,12 @@ settings here.</p>
 
   <details class="card">
     <summary><h3>Farbwerk outputs</h3></summary>
-    <p class="note">Each output's temperature range (for the CPU, GPU and sensor temperature modes:
-    the first color at "From", the second at "To"), strip type and fading effect.</p>
+    <p class="note">Each output's temperature range, strip type and fading effect. In the Software
+    Sensor and Temperature Sensor modes the output stays color 1 below the first temperature and
+    color 2 above the second; in between it blends up the hues (red → yellow → green → cyan →
+    blue → purple).</p>
     <table>
-      <thead><tr><th>Output</th><th>From</th><th>To</th><th>Unit</th><th>Strip type</th><th>Fading</th></tr></thead>
+      <thead><tr><th>Output</th><th>Color 1 at</th><th>Color 2 at</th><th>Unit</th><th>Strip type</th><th>Fading</th></tr></thead>
       <tbody id="farbwerk"></tbody>
     </table>
     <p class="note" style="margin-top: .75rem">aquasuite's refresh speed, controller source low-pass
@@ -250,6 +253,22 @@ settings here.</p>
     <table>
       <thead><tr><th>Output</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead>
       <tbody id="farbwerk-curve"></tbody>
+    </table>
+  </details>
+
+  <details class="card">
+    <summary><h3>Software sensors</h3></summary>
+    <p class="note">What the plugin sends the D5 Next's and the Farbwerk's software sensors once a
+    second, as aquasuite does on Windows: the CPU or GPU temperature, or any temperature sensor
+    the system lists. D5 Next effects can follow them as Soft. Sensor 1–8 (choose the data source
+    in the settings window); the Farbwerk's Software Sensor 1–4 modes follow its four. While a
+    Farbwerk output is in System Load, its software sensor 3 carries the CPU load instead, and
+    while one is in Gaming Load, software sensor 4 carries the GPU load.</p>
+    <p class="note" id="soft-none" hidden>The plugin hasn't listed the sources yet (it does
+    within a minute of starting); press Reload in a moment.</p>
+    <table>
+      <thead><tr><th>Device</th><th>Sensor</th><th>Source</th></tr></thead>
+      <tbody id="soft"></tbody>
     </table>
   </details>
 
@@ -435,20 +454,34 @@ function renderLighting() {
         colors = [];
         return;
       }
-      let n = Math.min(Math.max(colors.length, m.min), m.max);
+      // Modes whose colors have fixed roles (System Load and Gaming Load: idle, busy) always
+      // show exactly those, starting from their defaults.
+      const roles = Array.isArray(m.color_labels) ? m.color_labels : null;
+      if (roles && (colors.length !== roles.length || draw.mode !== m.name && draw.mode !== undefined)) {
+        colors = (m.defaults || []).slice();
+      }
+      draw.mode = m.name;
+      let n = roles ? roles.length : Math.min(Math.max(colors.length, m.min), m.max);
       if (n === 0) n = m.max === 1 ? 1 : m.min; // a color picker for optional single-color modes
       while (colors.length < n) colors.push(DEFAULT_COLORS[colors.length % DEFAULT_COLORS.length]);
       colors = colors.slice(0, n);
       colors.forEach((c, i) => {
         const pick = document.createElement('input');
         pick.type = 'color';
-        pick.value = c;
+        pick.value = c.toLowerCase();
         pick.disabled = !check.checked;
-        pick.title = m.max > 1 ? `Color ${i + 1}${i === 0 ? ' (low end)' : i === n - 1 ? ' (high end)' : ''}` : 'Color';
+        pick.title = roles ? roles[i] : m.max > 1 ? `Color ${i + 1}${i === 0 ? ' (low end)' : i === n - 1 ? ' (high end)' : ''}` : 'Color';
         pick.addEventListener('input', () => { colors[i] = pick.value; status('Unsaved changes'); });
-        swatches.appendChild(pick);
+        if (roles) {
+          const lab = document.createElement('label');
+          lab.className = 'hint';
+          lab.append(document.createTextNode(roles[i] + ' '), pick);
+          swatches.appendChild(lab);
+        } else {
+          swatches.appendChild(pick);
+        }
       });
-      if (m.max > m.min) {
+      if (!roles && m.max > m.min) {
         const count = document.createElement('select');
         count.disabled = !check.checked;
         for (let k = Math.max(m.min, 1); k <= m.max; k++) {
@@ -515,6 +548,11 @@ function renderLighting() {
       const strip = ledCanvas(30, 6);
       animate(strip, () => {
         const m = out.modes.find(x => x.name === mode.value);
+        if (m && m.color_labels && colors.length > 1) {
+          // System Load / Gaming Load: idle and busy in turn.
+          const f = 0.5 - 0.5 * Math.cos(performance.now() / 1000 * 2 * Math.PI / 6);
+          return { name: '', leds: Array(30).fill(mix(rgb(colors[0]), rgb(colors[1]), f)) };
+        }
         if (m && m.max > 1 && colors.length > 1) return { name: '', leds: spread(colors, 30) };
         return { name: mode.value, color: colors.length ? colors[0] : demoColor(mode.value) };
       });
@@ -555,6 +593,7 @@ function effectSettings(e, onEdit, sources) {
   const inputs = [];
   let enabled = true, mode = null;
   const edited = () => { touched = true; fit(); onEdit(); };
+  const FAST_ROTATION = 20; // Rotation above this gets a photosensitivity warning
   const slider = (v, def, min = 0, max = 100, onInput = null) => {
     const r = document.createElement('input');
     r.type = 'range'; r.min = String(min); r.max = String(max); r.step = '1';
@@ -657,12 +696,18 @@ function effectSettings(e, onEdit, sources) {
     if (!d) return;
     if (d.color_list) {
       const cl = d.color_list;
-      const cur = () => (list || cl.default).slice(0, cl.max);
+      const cur = () => {
+        // At least the list's minimum (a list saved before 1.1 may be shorter), padded with red.
+        const l = (list || cl.default).slice(0, cl.max);
+        while (l.length < (cl.min || 1)) l.push('#ff0000');
+        return l;
+      };
       const add = Object.assign(document.createElement('button'), { className: 'small', textContent: '+' });
       const drop = Object.assign(document.createElement('button'), { className: 'small', textContent: '−' });
       add.disabled = cur().length >= cl.max;
       drop.disabled = cur().length <= (cl.min || 1);
-      add.onclick = () => { list = cur(); list.push(list[list.length - 1]); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
+      // A plain list adds red at the end, as aquasuite does; a range list copies its last color.
+      add.onclick = () => { list = cur(); list.push(d.limits ? list[list.length - 1] : '#ff0000'); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
       drop.onclick = () => { list = cur(); list.pop(); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
       inputs.push(add, drop);
       const colorPick = (c, i) => {
@@ -759,8 +804,19 @@ function effectSettings(e, onEdit, sources) {
     }
     for (const st of d.settings || []) {
       const label = text(st.label);
-      const sl = slider(vals[st.key], st.default, st.min, st.max, v => { vals[st.key] = v; });
+      // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
+      let warn = null;
+      const sl = slider(vals[st.key], st.default, st.min, st.max, v => {
+        vals[st.key] = v;
+        if (warn) warn.hidden = v <= FAST_ROTATION;
+      });
       dyn.append(label, sl.line);
+      if (st.key === 'rotation') {
+        warn = Object.assign(document.createElement('div'), { className: 'warn',
+          textContent: `⚠ Above ${FAST_ROTATION} the colors move very fast and flash, which can be uncomfortable to look at and can trigger seizures in people with photosensitive epilepsy.` });
+        warn.hidden = Number(sl.r.value) <= FAST_ROTATION;
+        sl.line.after(warn);
+      }
       rows[st.key] = [label, sl.line]; // hidden while a data-source switch takes it over
     }
     for (const sw of d.switches || []) {
@@ -891,7 +947,8 @@ function effectFrame(name, t, n, c) {
   const fill = col => out.fill(col);
   switch (name) {
     case 'off': return out;
-    case 'status': return fill(mix([0.92, 0.92, 0.92], [1, 0.43, 0], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)));
+    case 'sysload': return fill(mix([0.92, 0.92, 0.92], [1, 0.4, 0], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)));
+    case 'status': return fill(mix([0.92, 0.92, 0.92], [0.4, 0, 1], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)));
     case 'rainbow': return out.map((_, i) => hue(i / n - t * 0.15));
     case 'swipingrainbow': {
       const step = Math.floor(t / 1.6), front = (t % 1.6) / 1.6 * (n + 4);
@@ -1064,8 +1121,56 @@ function openPicker(out, current, pick) {
   document.body.appendChild(overlay);
 }
 
+// Software sensors (settings "soft_sensors"): each device's sensors and their default sources
+// (the plugin's SoftSensorDefaults), and the sources the plugin lists in
+// "soft_sources_available".
+const SOFT_DEVICES = [
+  ['d5next', 'D5 Next', ['', '', '', '', '', '', '', '']],
+  ['farbwerk', 'Farbwerk', ['', '', '', '']],
+];
+
+function softShown(dev, defaults) {
+  const ids = (config.soft_sensors || {})[dev];
+  return defaults.map((d, i) => (ids ? (ids[i] || '') : d));
+}
+
+function renderSoft() {
+  const body = document.getElementById('soft');
+  body.textContent = '';
+  const avail = config.soft_sources_available || [];
+  document.getElementById('soft-none').hidden = avail.length > 0;
+  for (const [dev, label, defaults] of SOFT_DEVICES) {
+    softShown(dev, defaults).forEach((id, i) => {
+      const tr = document.createElement('tr');
+      const d = document.createElement('td');
+      d.textContent = i === 0 ? label : '';
+      const n = document.createElement('td');
+      n.textContent = 'Software sensor ' + (i + 1);
+      const sel = document.createElement('select');
+      sel.dataset.soft = dev;
+      sel.dataset.index = i;
+      const add = (value, text) => {
+        const o = document.createElement('option');
+        o.value = value;
+        o.textContent = text;
+        sel.appendChild(o);
+      };
+      add('', 'None (unset)');
+      for (const a of avail) add(a.id, a.label);
+      if (id && !avail.some(a => a.id === id)) add(id, id + ' (not found)');
+      sel.value = id;
+      sel.onchange = () => status('Unsaved changes');
+      const c = document.createElement('td');
+      c.appendChild(sel);
+      tr.append(d, n, c);
+      body.appendChild(tr);
+    });
+  }
+}
+
 function render() {
   renderLighting();
+  renderSoft();
   document.getElementById('farbwerk-more').textContent = '';
   document.getElementById('farbwerk-curve').textContent = '';
   for (const section of Object.keys(ROWS)) {
@@ -1238,6 +1343,19 @@ function collect() {
   });
   if (Object.keys(lighting).length) out.lighting = lighting;
   else delete out.lighting;
+  // Software sensors: a device's list only once one of its sensors was changed here, so the
+  // defaults aren't written for a device nobody touched.
+  for (const [dev, , defaults] of SOFT_DEVICES) {
+    const shown = softShown(dev, defaults);
+    const now = shown.map((_, i) => {
+      const sel = document.querySelector(`select[data-soft="${dev}"][data-index="${i}"]`);
+      return sel ? sel.value : shown[i];
+    });
+    if (now.some((v, i) => v !== shown[i])) {
+      out.soft_sensors = out.soft_sensors || {};
+      out.soft_sensors[dev] = now;
+    }
+  }
   // Farbwerk strip type and fading: only sent once the plugin has filled them in (so the
   // page never sets them before it has shown the device's own values).
   if (config.farbwerk_options) {
@@ -1390,6 +1508,8 @@ function mergeSave(base, edited, fresh) {
   if (Object.keys(lighting).length) out.lighting = lighting;
   else delete out.lighting;
   for (const k of REQUEST_KEYS) delete out[k];
+  out.saved_by = 'page'; // for the plugin log
+  out.saved_at = Date.now();
   return out;
 }
 
@@ -1467,15 +1587,37 @@ popout.onclick = async () => {
 const RESET_DEVICES = [['d5next', 'D5 Next'], ['leakshield', 'LEAKSHIELD'], ['farbwerk', 'Farbwerk'],
   ['highflownext', 'High Flow Next']];
 const resetNote = document.getElementById('reset-note');
+// Devices CoolerControl also reads through liquidctl: after one is reset, CoolerControl's
+// liquidctl part keeps reading its old hwmon entry until coolercontrold restarts.
+const LIQUIDCTL_DEVICES = new Set(['d5next', 'farbwerk']);
+const RESET_LIQCTLD_NOTE = 'If CoolerControl\'s log then repeats "some temp sensors cannot be read from ' +
+  'aquacomputer_d5next kernel driver" every second, restart CoolerControl (sudo systemctl restart ' +
+  'coolercontrold): it keeps reading the device as it was before the reset.';
 const resetButtons = [];
 for (const [key, label] of RESET_DEVICES) {
   const b = document.createElement('button');
   b.className = 'danger small';
   b.textContent = label;
-  b.title = `Reset the ${label}'s USB connection`;
+  b.title = `Reset the ${label}'s USB connection (click twice)`;
+  // Confirmed inside the page: CoolerControl's sandboxed plugin frame blocks confirm() (it
+  // returns false at once), so the button asks for a second click within 5 seconds (#13).
+  let armed = null;
+  const disarm = () => {
+    clearTimeout(armed);
+    armed = null;
+    b.textContent = label;
+  };
   b.onclick = async () => {
-    if (!confirm(`Reset the ${label}'s USB connection?\n\nUse this when it stops responding. It drops off USB ` +
-                 'for a moment and comes back; its lighting may flicker.')) return;
+    if (!armed) {
+      resetButtons.forEach(x => { if (x !== b && x.disarm) x.disarm(); });
+      b.textContent = `Click again to reset`;
+      resetNote.style.color = '';
+      resetNote.textContent = `Reset the ${label}'s USB connection? Use this when it stops responding. ` +
+        'It drops off USB for a moment and comes back; its lighting may flicker. Click again within 5 seconds.';
+      armed = setTimeout(() => { disarm(); resetNote.textContent = ''; }, 5000);
+      return;
+    }
+    disarm();
     const at = Date.now();
     resetButtons.forEach(x => { x.disabled = true; });
     resetNote.style.color = '';
@@ -1483,7 +1625,9 @@ for (const [key, label] of RESET_DEVICES) {
     try {
       await sendRequest('usb_reset', { device: key, at });
       let result = null;
-      for (let i = 0; i < 10 && !result; i++) { // the plugin checks the file every 2 seconds
+      // The plugin checks the file every 2 seconds, then waits until the device is back on
+      // the bus (up to 15 s): the buttons stay disabled until then.
+      for (let i = 0; i < 22 && !result; i++) {
         await new Promise(r => setTimeout(r, 1500));
         const c = await loadConfig();
         if (c.usb_reset_result && c.usb_reset_result.at === at) { result = c.usb_reset_result; config = c; }
@@ -1494,7 +1638,8 @@ for (const [key, label] of RESET_DEVICES) {
         resetNote.textContent = `USB reset failed: ${result.error}`;
         resetNote.style.color = 'rgb(var(--err))';
       } else {
-        resetNote.textContent = `Reset the ${label}'s USB connection at ${new Date().toLocaleTimeString()}.`;
+        resetNote.textContent = `Reset the ${label}'s USB connection at ${new Date().toLocaleTimeString()}; it's back on the bus.` +
+          (LIQUIDCTL_DEVICES.has(key) ? ' ' + RESET_LIQCTLD_NOTE : '');
       }
     } catch (e) {
       resetNote.textContent = String(e.message || e);
@@ -1502,6 +1647,7 @@ for (const [key, label] of RESET_DEVICES) {
     }
     resetButtons.forEach(x => { x.disabled = false; });
   };
+  b.disarm = disarm;
   resetButtons.push(b);
   document.getElementById('reset-buttons').appendChild(b);
 }

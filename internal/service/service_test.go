@@ -76,8 +76,8 @@ func TestStartBlendReplacesLoop(t *testing.T) {
 // D5 Next (nor wait for it a second time).
 func TestNoPhantomD5Next(t *testing.T) {
 	s := New()
-	s.setStatus("d5pump", true)
-	if s.status != nil {
+	s.setStatus("d5pump", "status", nil)
+	if len(s.status) != 0 {
 		t.Fatal("status loop started with no device")
 	}
 	if d := s.waitDev(10 * time.Millisecond); d != nil {

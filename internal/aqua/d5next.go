@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"sync"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -59,11 +58,12 @@ var Effects = func() map[string]byte {
 // status and Blend loops) go through SetColorLive, which skips the save report so they cause
 // no EEPROM wear; every other write is saved.
 type D5Next struct {
-	dev *ghid.Device
+	dev d5Device
 	// mu serializes whole read-modify-write cycles. hidapi handles are NOT safe for concurrent
 	// feature-report access — overlapping GET_FEATUREs on one handle make the device EPIPE
 	// ("Broken pipe") and wedge until a USB reset.
-	mu sync.Mutex
+	// It also takes the lock shared with other programs (devLock).
+	mu devLock
 	// pausedUntil: after a request still fails once retried, the pump isn't asked again until
 	// then (guarded by mu). See d5Pause.
 	pausedUntil time.Time
@@ -72,6 +72,17 @@ type D5Next struct {
 	// it, doesn't turn the LEDs back on. Guarded by mu.
 	stripsOff   bool
 	pauseLogged bool
+	// lastRead is the config as last read from the pump (readConfig), so a refused write can
+	// be redone on a fresh read with only this process's changes (writeConfigSave). Guarded
+	// by mu.
+	lastRead []byte
+}
+
+// d5Device is the pump's HID handle (a *ghid.Device; a fake in tests).
+type d5Device interface {
+	GetFeatureReport(p []byte) (int, error)
+	SendFeatureReport(p []byte) (int, error)
+	Close() error
 }
 
 // d5Pause is how long the D5 Next is left alone after a request fails even when retried. A
@@ -99,6 +110,13 @@ func (d *D5Next) d5Request(what string, do func() error) error {
 		d.pauseLogged = false
 	}
 	return nil
+}
+
+// D5NextConnected reports whether a D5 Next is on the USB bus (whether or not it can be
+// opened).
+func D5NextConnected() bool {
+	_, err := usbNode(d5nVID, d5nPID)
+	return err == nil
 }
 
 // OpenD5Next opens the D5 Next's HID interface. Uses Enumerate+OpenPath rather than
@@ -129,7 +147,8 @@ func OpenD5Next() (*D5Next, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open D5 Next: %w", err)
 	}
-	return &D5Next{dev: dev}, nil
+	r := newReopening("D5 Next", pathDev{dev, path}, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))
+	return &D5Next{dev: r, mu: devLock{label: "D5 Next", path: r.Path}}, nil
 }
 
 // Close releases the device.
@@ -163,6 +182,7 @@ func (d *D5Next) readConfig() ([]byte, error) {
 	if calc != stored {
 		return nil, fmt.Errorf("config CRC self-check failed (calc=%04x stored=%04x): framing/offsets not confirmed, refusing", calc, stored)
 	}
+	d.lastRead = append([]byte(nil), buf...)
 	return buf, nil
 }
 
@@ -178,10 +198,7 @@ func (d *D5Next) writeConfigSave(cfg []byte, save bool) error {
 	if d.stripsOff {
 		cfg[offOnOff] = 0x02
 	}
-	c := CRC16USB(cfg[1:offCRC])
-	cfg[offCRC] = byte(c >> 8)
-	cfg[offCRC+1] = byte(c)
-	if err := d.d5Request("set report 0x03", func() error { _, err := d.dev.SendFeatureReport(cfg); return err }); err != nil {
+	if err := d.setConfig(cfg); err != nil {
 		return err
 	}
 	if !save {
@@ -190,10 +207,68 @@ func (d *D5Next) writeConfigSave(cfg []byte, save bool) error {
 	return d.d5Request("save report 0x02", func() error { _, err := d.dev.SendFeatureReport(saveReport); return err })
 }
 
-// d5Tries and d5RetryDelay: CoolerControl sets the pump's speed through liquidctl, a separate
-// process using the same config report, and the D5 Next refuses a request ("broken pipe")
-// that overlaps one of liquidctl's. Such a refusal clears within milliseconds, so a request is
-// retried a few times. (Resending the same report is harmless: it's the whole report.)
+// setConfig sends cfg (a config read by readConfig and then changed) as report 0x03. If the
+// pump refuses it, another process was most likely writing the same report (the kernel
+// driver or liquidctl setting a pump or fan duty for CoolerControl), so resending cfg would
+// put back the report as it was before that write (issue #12). Each retry instead reads the
+// report again and reapplies only the bytes this process changed (cfg against the config it
+// was read as). Caller holds mu.
+func (d *D5Next) setConfig(cfg []byte) error {
+	if wait := time.Until(d.pausedUntil); wait > 0 {
+		return fmt.Errorf("set report 0x03: D5 Next not answering; leaving it alone for %v", wait.Round(time.Second))
+	}
+	base := d.lastRead
+	var err error
+	for try := 0; try < d5Tries; try++ {
+		if try > 0 {
+			time.Sleep(d5RetryDelay)
+			if base == nil {
+				break // no read to redo the change on: don't resend an old report
+			}
+			fresh, rerr := d.readConfig()
+			if rerr != nil {
+				err = rerr
+				break
+			}
+			cfg = d5Reapply(fresh, base, cfg)
+			base = fresh
+		}
+		c := CRC16USB(cfg[1:offCRC])
+		cfg[offCRC] = byte(c >> 8)
+		cfg[offCRC+1] = byte(c)
+		if _, err = d.dev.SendFeatureReport(cfg); err == nil {
+			if d.pauseLogged {
+				log.Printf("D5 Next: answering again")
+				d.pauseLogged = false
+			}
+			return nil
+		}
+	}
+	d.pausedUntil = time.Now().Add(d5Pause)
+	if !d.pauseLogged {
+		log.Printf("D5 Next: set report 0x03 failed after retries (%v); pausing requests for %v. If this keeps happening, reset it: sudo usbreset 0c70:f00e", err, d5Pause)
+		d.pauseLogged = true
+	}
+	return fmt.Errorf("set report 0x03: %w", err)
+}
+
+// d5Reapply returns fresh with the changes made to the config read as base (changed against
+// base) applied, byte by byte; the CRC is left for the caller to recompute.
+func d5Reapply(fresh, base, changed []byte) []byte {
+	out := append([]byte(nil), fresh...)
+	for i := 1; i < offCRC && i < len(base) && i < len(changed); i++ {
+		if changed[i] != base[i] {
+			out[i] = changed[i]
+		}
+	}
+	return out
+}
+
+// d5Tries and d5RetryDelay: CoolerControl sets the pump's speed through the kernel driver or
+// liquidctl, a separate process using the same config report, and the D5 Next refuses a
+// request ("broken pipe") that overlaps one of theirs. Such a refusal clears within
+// milliseconds, so a request is retried a few times. Reads and the save report are resent
+// as they are; a config write is redone on a fresh read (setConfig).
 var (
 	d5Tries      = 4
 	d5RetryDelay = 60 * time.Millisecond

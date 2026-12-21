@@ -113,59 +113,91 @@ func readGPUTemp() float64 {
 	return hwmonTemp("amdgpu", "edge")
 }
 
-// FarbwerkSolidTemp is the constant fed to software sensor 4, which carried solid colors
-// until they moved to Color preset (2026-12-01). It's still fed so an output a device kept
-// in that old mode stays lit until its lighting is next applied; it goes away when the
-// software sensors become selectable.
-const FarbwerkSolidTemp = 25.0
-
-// FarbwerkSensors returns the software sensor values aquapx feeds the Farbwerk: 1 = CPU,
-// 2 = GPU, 3 = System Load (0 idle / 100 busy, while an output is in it; see
-// SetFarbwerkStatus), 4 = constant (the old solid-color mode; see FarbwerkSolidTemp).
+// FarbwerkSensors returns the software sensor values aquapx feeds the Farbwerk: each from its
+// source in the settings (SoftSensorConfig; none by default), except that a load mode's
+// sensor (System Load 3, Gaming Load 4) carries that load (0 idle / 100 busy) while a
+// Farbwerk output is in it (see SetFarbwerkLoad). NaN = unset.
 func FarbwerkSensors() [4]float64 {
-	return [4]float64{CPUTemp(), GPUTemp(), farbwerkLoad(), FarbwerkSolidTemp}
+	var temps [4]float64
+	for i, id := range SoftSensorConfig(SoftFarbwerk) {
+		temps[i] = SoftSourceValue(id)
+	}
+	for _, mode := range LoadModeNames {
+		if load := farbwerkLoad(mode); !math.IsNaN(load) {
+			temps[LoadModes[mode].FWSensor-1] = load
+		}
+	}
+	return temps
+}
+
+// FarbwerkLoadSensors returns the Farbwerk software sensors a load mode has taken over (an
+// output is in it), with the mode's name: sensor number -> "System Load" / "Gaming Load".
+func FarbwerkLoadSensors() map[int]string {
+	fwLoadMu.Lock()
+	defer fwLoadMu.Unlock()
+	out := map[int]string{}
+	for mode, st := range fwLoad {
+		if st.on {
+			out[LoadModes[mode].FWSensor] = LoadModes[mode].Label
+		}
+	}
+	return out
+}
+
+type fwLoadState struct {
+	on, busy bool
+	ema      float64
+	sample   func() int
 }
 
 var (
-	fwStatusMu   sync.Mutex
-	fwStatusOn   bool
-	fwStatusEMA  float64
-	fwStatusBusy bool
+	fwLoadMu sync.Mutex
+	fwLoad   = map[string]*fwLoadState{}
 )
 
-// SetFarbwerkStatus says whether a Farbwerk output is in System Load, so software sensor 3
-// carries the GPU load (it's left unset, and the GPU isn't polled for it, otherwise).
-func SetFarbwerkStatus(on bool) {
-	fwStatusMu.Lock()
-	defer fwStatusMu.Unlock()
-	if on && !fwStatusOn {
-		fwStatusEMA, fwStatusBusy = 0, false
+// SetFarbwerkLoad says whether a Farbwerk output is in load mode mode, so its software
+// sensor carries that load (otherwise it carries its own source, and the load isn't polled).
+func SetFarbwerkLoad(mode string, on bool) {
+	spec := LoadSpecOf(mode)
+	if spec == nil {
+		return
 	}
-	fwStatusOn = on
+	fwLoadMu.Lock()
+	defer fwLoadMu.Unlock()
+	st := fwLoad[mode]
+	if st == nil {
+		st = &fwLoadState{}
+		fwLoad[mode] = st
+	}
+	if on && !st.on {
+		st.ema, st.busy, st.sample = 0, false, spec.sampler()
+	}
+	st.on = on
 }
 
-// farbwerkLoad is software sensor 3's value: 100 while the GPU's smoothed load is at or above
-// StatusGPUThreshold, else 0 (the same rule as RunStatusUntil), or unset (NaN) while no
-// output is in System Load. Called once a second by the sensor feed.
-func farbwerkLoad() float64 {
-	fwStatusMu.Lock()
-	defer fwStatusMu.Unlock()
-	if !fwStatusOn {
+// farbwerkLoad is a load mode's software sensor value: 100 while its smoothed load is at or
+// above the mode's threshold, else 0 (the same rule as RunLoadUntil), or unset (NaN) while
+// no output is in it. Called once a second by the sensor feed.
+func farbwerkLoad(mode string) float64 {
+	fwLoadMu.Lock()
+	defer fwLoadMu.Unlock()
+	st, spec := fwLoad[mode], LoadSpecOf(mode)
+	if st == nil || !st.on || spec == nil {
 		return math.NaN()
 	}
-	fwStatusEMA = smoothUtil(fwStatusEMA, gpuUtil())
-	if busy := fwStatusEMA >= StatusGPUThreshold; busy != fwStatusBusy {
-		fwStatusBusy = busy
-		log.Printf("farbwerk: System Load %s (gpu %.0f%%)", map[bool]string{true: "busy", false: "idle"}[busy], fwStatusEMA)
+	st.ema = smoothUtil(st.ema, st.sample())
+	if busy := st.ema >= spec.Threshold; busy != st.busy {
+		st.busy = busy
+		log.Printf("farbwerk: %s %s (%s %.0f%%)", spec.Label, map[bool]string{true: "busy", false: "idle"}[busy], spec.Source, st.ema)
 	}
-	if fwStatusBusy {
+	if st.busy {
 		return 100
 	}
 	return 0
 }
 
 // RunFarbwerkSensors feeds the Farbwerk's software sensors (FarbwerkSensors) once a second
-// until stop is closed, like aquasuite does (GPUTemp is cached, so nvidia-smi runs at most
+// until stop is closed (unset ones too: the Farbwerk takes all four in one report), like aquasuite does (GPUTemp is cached, so nvidia-smi runs at most
 // every couple of seconds).
 func RunFarbwerkSensors(f *Farbwerk, stop <-chan struct{}) {
 	t := time.NewTicker(time.Second)
@@ -173,9 +205,17 @@ func RunFarbwerkSensors(f *Farbwerk, stop <-chan struct{}) {
 	failing := false
 	for {
 		temps := FarbwerkSensors()
-		if err := f.SetSoftwareSensors(temps); err != nil {
+		err := f.SetSoftwareSensors(temps)
+		if err == nil {
+			noteSoftFed(SoftFarbwerk, temps[:])
+		}
+		if err != nil {
 			if !failing {
-				log.Printf("farbwerk: software sensors: %v (the Farbwerk may need a USB reset)", err)
+				hint := "the Farbwerk may need a USB reset"
+				if deviceGone(err) {
+					hint = "the Farbwerk is off the USB bus; they're sent again once it's back"
+				}
+				log.Printf("farbwerk: software sensors: %v (%s)", err, hint)
 			}
 			failing = true
 		} else {

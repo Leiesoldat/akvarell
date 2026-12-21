@@ -77,6 +77,31 @@ private:
     static constexpr int kW = 40, kH = 22;
 };
 
+
+// blendColors returns the color at t (0..1) between a and b as a blend goes: by hue, the short
+// way round, or with up always up the hues (red -> yellow -> green -> cyan -> blue -> purple,
+// as the Farbwerk blends; checked on hardware 2026-12-08). Saturation and brightness go
+// straight from a's to b's. Mixing the RGB values instead would make green -> red olive and
+// brown, whichever way it goes.
+inline QColor blendColors(const QColor &a, const QColor &b, double t, bool up)
+{
+    const double h1 = hueOf(a) * 360;
+    double span = hueOf(b) * 360 - h1;
+    if (up) {
+        span = std::fmod(span + 360, 360);
+    } else {
+        if (span > 180)
+            span -= 360;
+        if (span <= -180)
+            span += 360;
+    }
+    t = std::clamp(t, 0.0, 1.0);
+    const double sat = a.hsvSaturationF() + (b.hsvSaturationF() - a.hsvSaturationF()) * t;
+    const double val = a.valueF() + (b.valueF() - a.valueF()) * t;
+    const double hue = std::fmod(h1 + span * t + 720, 360) / 360;
+    return QColor::fromHsvF(hue, std::clamp(sat, 0.0, 1.0), std::clamp(val, 0.0, 1.0));
+}
+
 // ---------------------------------------------------------------------------------------------
 // RangeBar
 
@@ -103,6 +128,16 @@ public:
         unit_ = unit;
         update();
     }
+    // setColors shows an output's real colors: a at and below From, b at and above To, blended
+    // in between (up the hues with hueUp, as the Farbwerk does), and the reading's color beside
+    // it. Invalid colors: a plain cold -> hot gradient over the range only.
+    void setColors(const QColor &a, const QColor &b, bool hueUp)
+    {
+        a_ = a;
+        b_ = b;
+        hueUp_ = hueUp;
+        update();
+    }
 
     QSize sizeHint() const override { return {240, 34}; }
 
@@ -125,7 +160,28 @@ protected:
         trackPath.addRoundedRect(track, 4, 4);
         p.fillPath(trackPath, pal.color(QPalette::Mid));
 
-        if (to_ > from_) {
+        const bool real = a_.isValid() && b_.isValid();
+        if (real) {
+            // The whole track: color 1 up to From, the blend, color 2 from To on.
+            const double x1 = x(from_), x2 = std::max(x(to_), x1);
+            QLinearGradient g(track.topLeft(), track.topRight());
+            const double w = track.width();
+            auto at = [&](double px) { return std::clamp((px - track.left()) / w, 0.0, 1.0); };
+            g.setColorAt(0, a_);
+            g.setColorAt(at(x1), a_);
+            constexpr int kSteps = 24;
+            for (int i = 1; i < kSteps && x2 > x1; i++) {
+                const double f = double(i) / kSteps;
+                g.setColorAt(at(x1 + (x2 - x1) * f), blendColors(a_, b_, f, hueUp_));
+            }
+            g.setColorAt(std::min(1.0, std::max(at(x2), at(x1) + 1e-6)), b_);
+            g.setColorAt(1, b_);
+            p.fillPath(trackPath, g);
+            // Ticks at From and To.
+            p.setPen(QPen(pal.color(QPalette::Text), 1));
+            for (double tx : {x1, x2})
+                p.drawLine(QPointF(tx, track.top() - 2), QPointF(tx, track.bottom() + 2));
+        } else if (to_ > from_) {
             const QRectF span(x(from_), track.top(), x(to_) - x(from_), track.height());
             QLinearGradient g(span.topLeft(), span.topRight());
             g.setColorAt(0, QColor(0x3a, 0x7b, 0xd5)); // cold
@@ -145,13 +201,24 @@ protected:
             p.setFont(f);
             const QString text = QStringLiteral("%1 %2").arg(*value_, 0, 'f', 1).arg(unit_);
             const QFontMetrics fm(f);
-            const double tw = fm.horizontalAdvance(text);
+            // With real colors, a dot in the reading's color goes before the text.
+            const double dot = real ? fm.ascent() * 0.8 : 0, gap = real ? 4 : 0;
+            const double tw = fm.horizontalAdvance(text) + dot + gap;
             const double tx = std::max(0.0, std::min(vx - tw / 2, width() - tw));
-            p.drawText(QPointF(tx, track.bottom() + 5 + fm.ascent()), text);
+            if (real) {
+                const double f = to_ > from_ ? (*value_ - from_) / (to_ - from_) : (*value_ >= to_ ? 1 : 0);
+                p.setPen(QPen(pal.color(QPalette::Text), 1));
+                p.setBrush(blendColors(a_, b_, f, hueUp_));
+                p.drawEllipse(QRectF(tx, track.bottom() + 5 + (fm.ascent() - dot) / 2 + 1, dot, dot));
+            }
+            p.setPen(QPen(pal.color(QPalette::Text), 2));
+            p.drawText(QPointF(tx + dot + gap, track.bottom() + 5 + fm.ascent()), text);
         }
     }
 
 private:
+    QColor a_, b_;
+    bool hueUp_ = false;
     double from_ = 0, to_ = 0;
     std::optional<double> value_;
     QString unit_;
@@ -176,6 +243,14 @@ public:
     {
         setFixedSize(kSize, kSize);
         setCursor(Qt::CrossCursor);
+    }
+
+    // setHueUp: the ring between two colors always goes up the hues (red -> yellow -> green ->
+    // cyan -> blue -> purple -> red), as the Farbwerk blends them, instead of the short way.
+    void setHueUp(bool up)
+    {
+        hueUp_ = up;
+        update();
     }
 
     void setColors(const std::vector<QColor> &cols, int selected)
@@ -285,23 +360,26 @@ private:
         return QPointF(c.x() + std::cos(a) * sat * r, c.y() - std::sin(a) * sat * r);
     }
 
-    // The ring from color a's hue to color b's, the short way round, shaded a -> b, with an
-    // arrowhead near b showing the direction.
+    // The ring from color a's hue to color b's, shaded a -> b, with an arrowhead near b showing
+    // the direction: the short way round, or with hueUp_ always up the hues (the Farbwerk:
+    // green -> red goes through cyan, blue and purple, checked on hardware 2026-12-08).
     void segment(QPainter &p, const QPointF &c, double ringR, const QColor &a, const QColor &b) const
     {
         const double h1 = hueOf(a) * 360;
         double span = hueOf(b) * 360 - h1;
-        if (span > 180)
-            span -= 360;
-        if (span < -180)
-            span += 360;
+        if (hueUp_) {
+            span = std::fmod(span + 360, 360);
+        } else {
+            if (span > 180)
+                span -= 360;
+            if (span <= -180)
+                span += 360;
+        }
         const QRectF ring(c.x() - ringR, c.y() - ringR, 2 * ringR, 2 * ringR);
         const int steps = std::max(8, int(std::abs(span) / 4));
         for (int i = 0; i < steps; i++) {
-            const double t = (i + 0.5) / steps;
-            const QColor col = QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t,
-                                                a.greenF() + (b.greenF() - a.greenF()) * t,
-                                                a.blueF() + (b.blueF() - a.blueF()) * t);
+            // Each part of the ring in the hue it passes, as the blend shows it.
+            const QColor col = blendColors(a, b, (i + 0.5) / steps, hueUp_);
             p.setPen(QPen(col, kRing, Qt::SolidLine, Qt::FlatCap));
             const double from = h1 + span * i / steps, len = span / steps;
             // Qt arcs: 1/16 degree, counter-clockwise from 3 o'clock, like the hues.
@@ -390,8 +468,158 @@ private:
 
     QImage wheel_;
     std::vector<QColor> cols_{Qt::white};
+    bool hueUp_ = false;
     int selected_ = 0;
     int drag_ = -1;
+};
+
+// ---------------------------------------------------------------------------------------------
+// LimitBar: Color switch's / Bar graph's / Color gradient's bar as aquasuite draws it: the bar
+// from its start to its end in the ranges' colors (colorAt), a round handle at each limit
+// (drag it along the bar), a line under the selected range, and the reading as a tick. Click a
+// range to select it.
+
+class LimitBar : public QWidget
+{
+public:
+    std::function<QColor(double)> colorAt;          // the bar's color at a value
+    std::function<void(int index, int value)> onLimit; // a handle dropped at value
+    std::function<void(int range)> onSelect;         // a range clicked
+
+    explicit LimitBar(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setMinimumHeight(56);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setMouseTracking(true);
+    }
+    QSize sizeHint() const override { return {360, 56}; }
+
+    // setBar: the bar's ends, the limits (ascending), the selected range (from the start or
+    // limit at its index to the next) and the reading, if any.
+    void setBar(int lo, int hi, const QList<int> &limits, int selected, std::optional<double> reading)
+    {
+        lo_ = lo;
+        hi_ = std::max(hi, lo + 1);
+        limits_ = limits;
+        selected_ = selected;
+        reading_ = reading;
+        update();
+    }
+
+protected:
+    QRectF track() const { return QRectF(kPad, 10, width() - 2 * kPad, 14); }
+    double xOf(double v) const
+    {
+        const QRectF t = track();
+        return t.left() + t.width() * std::clamp((v - lo_) / double(hi_ - lo_), 0.0, 1.0);
+    }
+    double valueAt(double x) const
+    {
+        const QRectF t = track();
+        return lo_ + (hi_ - lo_) * std::clamp((x - t.left()) / t.width(), 0.0, 1.0);
+    }
+    int handleAt(const QPointF &p) const
+    {
+        for (int i = int(limits_.size()) - 1; i >= 0; i--)
+            if (std::abs(p.x() - xOf(limits_.at(i))) <= 8 && std::abs(p.y() - track().center().y()) <= 12)
+                return i;
+        return -1;
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPalette pal = palette();
+        const QRectF t = track();
+        QLinearGradient g(t.topLeft(), t.topRight());
+        constexpr int kSteps = 120;
+        for (int i = 0; i <= kSteps; i++) {
+            const double f = double(i) / kSteps;
+            g.setColorAt(f, colorAt ? colorAt(lo_ + f * (hi_ - lo_)) : pal.color(QPalette::Mid));
+        }
+        QPainterPath path;
+        path.addRoundedRect(t, t.height() / 2, t.height() / 2);
+        p.fillPath(path, g);
+
+        // The selected range, underlined.
+        if (selected_ >= 0) {
+            const double a = selected_ == 0 ? lo_ : limits_.value(selected_ - 1, hi_);
+            const double b = selected_ < limits_.size() ? limits_.at(selected_) : hi_;
+            p.setPen(QPen(pal.color(QPalette::Highlight), 3, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(QPointF(xOf(a), t.bottom() + 4), QPointF(xOf(b), t.bottom() + 4));
+        }
+        // The reading.
+        if (reading_) {
+            const double rx = xOf(*reading_);
+            p.setPen(QPen(pal.color(QPalette::Text), 2));
+            p.drawLine(QPointF(rx, t.top() - 4), QPointF(rx, t.top() + 3));
+        }
+        // The handles, at the limits (the dragged one where it's being dragged).
+        for (int i = 0; i < limits_.size(); i++) {
+            const double v = i == drag_ ? dragValue_ : limits_.at(i);
+            const QPointF c(xOf(v), t.center().y());
+            p.setPen(QPen(QColor(255, 255, 255), 2));
+            p.setBrush(QColor(40, 40, 40, 200));
+            p.drawEllipse(c, 7, 7);
+        }
+        // The value of a handle being dragged.
+        if (drag_ >= 0) {
+            p.setPen(pal.color(QPalette::Text));
+            const QString text = QString::number(int(std::round(dragValue_)));
+            const QFontMetrics fm(font());
+            const double tx = std::clamp(xOf(dragValue_) - fm.horizontalAdvance(text) / 2.0, 0.0,
+                                         width() - double(fm.horizontalAdvance(text)));
+            p.drawText(QPointF(tx, t.bottom() + 8 + fm.ascent()), text);
+        }
+    }
+
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        const QPointF pos = e->position();
+        drag_ = handleAt(pos);
+        if (drag_ >= 0) {
+            dragValue_ = limits_.at(drag_);
+            update();
+            return;
+        }
+        // A range clicked: the one the value there lies in.
+        const double v = valueAt(pos.x());
+        int r = 0;
+        while (r < limits_.size() && v >= limits_.at(r))
+            r++;
+        if (onSelect)
+            onSelect(r);
+    }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (drag_ < 0) {
+            setCursor(handleAt(e->position()) >= 0 ? Qt::SizeHorCursor : Qt::PointingHandCursor);
+            return;
+        }
+        // Between its neighbors, so the limits stay ascending.
+        const double lo = drag_ > 0 ? limits_.at(drag_ - 1) : lo_;
+        const double hi = drag_ + 1 < limits_.size() ? limits_.at(drag_ + 1) : hi_;
+        dragValue_ = std::clamp(std::round(valueAt(e->position().x())), lo, hi);
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent *) override
+    {
+        if (drag_ < 0)
+            return;
+        const int i = drag_, v = int(dragValue_);
+        drag_ = -1;
+        update();
+        if (onLimit && v != limits_.at(i))
+            onLimit(i, v); // may rebuild the settings, and with them this bar
+    }
+
+private:
+    static constexpr double kPad = 9;
+    int lo_ = 0, hi_ = 100, selected_ = -1, drag_ = -1;
+    double dragValue_ = 0;
+    QList<int> limits_;
+    std::optional<double> reading_;
 };
 
 // ---------------------------------------------------------------------------------------------
