@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"aquapx/internal/aqua"
 )
@@ -193,6 +194,7 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			st.OpenWindow, st.USBReset, st.USBResetResult = open, reset, result
 			st.LogRequest, st.LogResult, st.WindowResult = logReq, logRes, winRes
 			st.SoftSourcesAvailable = avail // the plugin's, not the window's
+			st.SavedBy, st.SavedAt = "window", time.Now().UnixMilli()
 			return nil
 		})
 		if err != nil {

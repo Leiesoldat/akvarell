@@ -470,6 +470,26 @@ func handleWindowRequest(path string, at int64, openWindow func() error, copies 
 	}
 }
 
+// pluginStarted is when the plugin started: settings saved before then are applied as the
+// saved settings, not as a change.
+var pluginStarted = time.Now()
+
+// setBy says where cur's settings came from, for the plugin log: the settings window, the
+// plugin page, or (saved before the plugin started, or by an older window or page) the
+// settings file.
+func setBy(cur aqua.Settings) string {
+	if cur.SavedAt == 0 || time.UnixMilli(cur.SavedAt).Before(pluginStarted) {
+		return "from the settings file"
+	}
+	switch cur.SavedBy {
+	case "window":
+		return "set in the settings window"
+	case "page":
+		return "set on the aquapx page"
+	}
+	return "from the settings file"
+}
+
 // applyPageLighting tells the plugin which outputs the page controls and applies any page-set
 // lighting that changed since it was last applied (all of it, the first time).
 func applyPageLighting(cur aqua.Settings, applied map[string]string, retryAt map[string]time.Time, d settingsDeps) {
@@ -516,7 +536,7 @@ func applyPageLighting(cur aqua.Settings, applied map[string]string, retryAt map
 		if l.Off {
 			log.Printf("settings: lighting %s -> off (keeping %s %v for when it's on)", key, l.Mode, l.Colors)
 		} else {
-			log.Printf("settings: lighting %s -> %s %v (set on the aquapx page)", key, l.Mode, l.Colors)
+			log.Printf("settings: lighting %s -> %s %v (%s)", key, l.Mode, l.Colors, setBy(cur))
 		}
 	}
 }
@@ -637,7 +657,7 @@ func applyStrips(cur aqua.Settings, last *string, retryAt map[string]time.Time, 
 		return
 	}
 	*last = want
-	log.Printf("settings: D5 Next strips %s (set in the settings window)", want)
+	log.Printf("settings: D5 Next strips %s (%s)", want, setBy(cur))
 }
 
 // applyLeakshieldLeds writes the LEAKSHIELD's Strips switch and brightness from the settings
@@ -668,7 +688,7 @@ func applyLeakshieldLeds(cur aqua.Settings, last *string, retryAt map[string]tim
 		return
 	}
 	*last = want
-	log.Printf("settings: LEAKSHIELD %s (set in the settings window)", want)
+	log.Printf("settings: LEAKSHIELD %s (%s)", want, setBy(cur))
 }
 
 // applyBrightness writes the settings' D5 Next brightness when it differs from what the D5 Next
@@ -691,5 +711,5 @@ func applyBrightness(cur aqua.Settings, retryAt map[string]time.Time, t *brightn
 		retryAt["d5-brightness"] = time.Now().Add(time.Minute)
 		return
 	}
-	log.Printf("settings: D5 Next brightness -> %d%% (set in the settings window)", want)
+	log.Printf("settings: D5 Next brightness -> %d%% (%s)", want, setBy(cur))
 }

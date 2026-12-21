@@ -384,10 +384,13 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
   sudo usbreset 0c70:f00a
   ```
 
-  Or shut down fully and switch the PSU off. After a reset the plugin's open handle keeps
-  working (the Farbwerk is asked for its config again within a minute). If a device still
+  Or shut down fully and switch the PSU off. After a reset the plugin carries on with the
+  device: if the device dropped off the bus and came back (the Farbwerk does), the plugin
+  opens it again on its next request and logs "was off the USB bus; opened it again". The
+  same goes for a device that was unplugged or lost power for a moment. If a device still
   fails afterwards, restart CoolerControl (`sudo systemctl restart coolercontrold`), which
-  reopens every device. The buttons stay disabled until the device is back on the bus (the
+  reopens every device; that's also needed for a device that wasn't connected when
+  CoolerControl started, since CoolerControl only lists devices at its start. The buttons stay disabled until the device is back on the bus (the
   Farbwerk drops off for a few seconds after a reset).
 - **"some temp sensors cannot be read from aquacomputer_d5next kernel driver" every second**
   in CoolerControl's log, after a D5 Next or Farbwerk reset (or unplug): CoolerControl also

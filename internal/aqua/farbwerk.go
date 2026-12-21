@@ -162,7 +162,7 @@ func OpenFarbwerk() (*Farbwerk, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open Farbwerk: %w", err)
 	}
-	return &Farbwerk{dev: dev}, nil
+	return &Farbwerk{dev: newReopening("Farbwerk", dev, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))}, nil
 }
 
 // Close releases the device.

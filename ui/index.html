@@ -1466,6 +1466,8 @@ function mergeSave(base, edited, fresh) {
   if (Object.keys(lighting).length) out.lighting = lighting;
   else delete out.lighting;
   for (const k of REQUEST_KEYS) delete out[k];
+  out.saved_by = 'page'; // for the plugin log
+  out.saved_at = Date.now();
   return out;
 }
 

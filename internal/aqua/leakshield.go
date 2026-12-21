@@ -58,7 +58,7 @@ const (
 // Leakshield is an open connection to the LEAKSHIELD's config HID interface. Live colors go
 // through SetColorLive (no save report) — see D5Next.
 type Leakshield struct {
-	dev *ghid.Device
+	dev hidDev
 	// Path and Interface identify the opened hidraw node (for probe diagnostics).
 	Path      string
 	Interface int
@@ -101,7 +101,7 @@ func OpenLeakshield() (*Leakshield, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open LEAKSHIELD %s (interface %d): %w (permissions? try sudo or the udev rule)", path, iface, err)
 	}
-	return &Leakshield{dev: dev, Path: path, Interface: iface}, nil
+	return &Leakshield{dev: newReopening("LEAKSHIELD", dev, reopener(OpenLeakshield, func(l *Leakshield) hidDev { return l.dev })), Path: path, Interface: iface}, nil
 }
 
 // Close releases the device.

@@ -42,7 +42,7 @@ const (
 
 // HighFlowNext is an open connection to the flow meter's HID interface.
 type HighFlowNext struct {
-	dev *ghid.Device
+	dev hidDev
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
 	// one hidapi handle EPIPE and wedge the device).
 	mu sync.Mutex
@@ -73,7 +73,7 @@ func OpenHighFlowNext() (*HighFlowNext, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open High Flow Next: %w", err)
 	}
-	return &HighFlowNext{dev: dev}, nil
+	return &HighFlowNext{dev: newReopening("High Flow Next", dev, reopener(OpenHighFlowNext, func(f *HighFlowNext) hidDev { return f.dev }))}, nil
 }
 
 // Close releases the device.

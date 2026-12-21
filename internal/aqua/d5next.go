@@ -147,7 +147,7 @@ func OpenD5Next() (*D5Next, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open D5 Next: %w", err)
 	}
-	return &D5Next{dev: dev}, nil
+	return &D5Next{dev: newReopening("D5 Next", dev, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))}, nil
 }
 
 // Close releases the device.

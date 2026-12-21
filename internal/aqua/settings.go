@@ -51,6 +51,10 @@ type Settings struct {
 	// plugin doesn't touch them and the window shows the LEAKSHIELD's own values.
 	LSStrips     *bool `json:"ls_strips,omitempty"`
 	LSBrightness *int  `json:"ls_brightness,omitempty"`
+	// SavedBy and SavedAt (Unix ms) say who saved the file last: "window" (the settings
+	// window, through the plugin) or "page" (the plugin page), for the plugin log.
+	SavedBy string `json:"saved_by,omitempty"`
+	SavedAt int64  `json:"saved_at,omitempty"`
 	// SoftSensors is the source of each software sensor the plugin feeds, per device
 	// ("d5next": 8, "farbwerk": 4): SoftSensorSources IDs, "" = unset. A device not listed
 	// uses SoftSensorDefaults.
