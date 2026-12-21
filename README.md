@@ -186,6 +186,10 @@ One lighting channel.
 - Effects follow the LEAKSHIELD's Pressure or the pump speed; pressure ranges can go below
   zero. Choose them in the settings window, which also has the LEAKSHIELD's Strips switch and
   brightness.
+- **Photosensitivity:** Bar Graph's and Color Gradient's **Rotation** turns the colors round
+  the strip, and it's already quick at 15 (of 100). Above 20 the colors move very fast and
+  flash, which can trigger seizures in people with photosensitive epilepsy; the settings window
+  and the plugin page warn when it's set higher.
 
 ### Farbwerk
 

@@ -172,11 +172,14 @@ type EffectSwitch struct {
 // EffectColorList is an effect's list of colors (aquasuite's "Colors" with a + button): n
 // color slots from Slot, with n at CountOff (u16 BE). Slots past them keep what they had.
 type EffectColorList struct {
-	Label    string `json:"label"`
-	Min      int    `json:"min"` // fewest colors (1, or 2 for Color switch)
-	Max      int    `json:"max"` // the block has room for 6 slots, Slot..5
-	Slot     int    `json:"-"`
-	CountOff int    `json:"-"`
+	Label string `json:"label"`
+	// Min: fewest colors, as aquasuite allows (checked 2026-12-21: 2 for Color change, Color
+	// sequence, Color switch, Bar graph, Color gradient; 1 for Blinking, Sequence, Wave).
+	// Shorter lists (saved before 1.1) are padded with NewListColor when written.
+	Min      int `json:"min"`
+	Max      int `json:"max"` // the block has room for 6 slots, Slot..5
+	Slot     int `json:"-"`
+	CountOff int `json:"-"`
 	// CountLess: the count stored is the number of colors less this (Color switch stores its
 	// number of limits, one less than its colors).
 	CountLess int      `json:"-"`
@@ -232,6 +235,21 @@ type EffectDef struct {
 	// has only the first switch (Flame). A slider with the same key is what the switch takes
 	// over, so the UIs hide it while the switch is on.
 	Controls [2]string `json:"controls,omitempty"`
+}
+
+// NewListColor is the color aquasuite gives a color added to a list (red, checked 2026-12-21).
+const NewListColor = "#ff0000"
+
+// PadColorList returns list with NewListColor added up to min colors (a copy when it grows).
+func PadColorList(list []string, min int) []string {
+	if len(list) >= min {
+		return list
+	}
+	out := append([]string(nil), list...)
+	for len(out) < min {
+		out = append(out, NewListColor)
+	}
+	return out
 }
 
 func init() {
@@ -317,7 +335,7 @@ var EffectDefs = map[string]EffectDef{
 	// Color change (captured 2026-11-30): speed, the Fade / Random color / Slide colors
 	// switches (+2 0x04 / 0x08 / 0x10), and a list of colors whose count is at +21.
 	"colorchange": {
-		ColorList: &EffectColorList{Label: "Colors", Max: 6, CountOff: 21, Default: []string{"#ff0000", "#ffff00"}},
+		ColorList: &EffectColorList{Label: "Colors", Min: 2, Max: 6, CountOff: 21, Default: []string{"#ff0000", "#ffff00"}},
 		Settings: []EffectSetting{
 			{"speed", "Speed", 19, 1, 100, 40},
 		},
@@ -353,7 +371,7 @@ var EffectDefs = map[string]EffectDef{
 	// Speed (+19, 1–100), Smoothness (+21, 0–100), Color change speed (+27, 1–100), reverse
 	// (+2 0x02) and Random color (+2 0x08). The u16 at +23 (1) is left alone.
 	"colorsequence": {
-		ColorList: &EffectColorList{Label: "Colors", Max: 6, CountOff: 25, Default: []string{"#ff0000", "#ffff00"}},
+		ColorList: &EffectColorList{Label: "Colors", Min: 2, Max: 6, CountOff: 25, Default: []string{"#ff0000", "#ffff00"}},
 		Settings: []EffectSetting{
 			{"speed", "Speed", 19, 1, 100, 30},
 			{"smoothness", "Smoothness", 21, 0, 100, 40},
@@ -603,6 +621,9 @@ func d5ApplyParams(blk []byte, def EffectDef, p EffectParams, src DataSource) {
 		}
 	}
 	if l := def.ColorList; l != nil && len(p.ColorList) > 0 {
+		if def.Limits == nil { // a range list is checked to have its minimum
+			p.ColorList = PadColorList(p.ColorList, l.Min)
+		}
 		for i, h := range p.ColorList {
 			if rgb, err := ParseHexColor(h); err == nil {
 				d5PutSlot(blk, l.Slot+i, rgb[0], rgb[1], rgb[2])

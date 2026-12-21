@@ -130,7 +130,10 @@ func (p EffectParams) ProblemForOn(mode string, srcs []DataSource) string {
 		if def.ColorList == nil {
 			return fmt.Sprintf("%q has no color list", mode)
 		}
-		if len(p.ColorList) > def.ColorList.Max || len(p.ColorList) < def.ColorList.Min {
+		// Fewer than the minimum is accepted (settings saved before 1.1 raised Color change's
+		// and Color sequence's to 2) and padded when written (PadColorList).
+		short := len(p.ColorList) < def.ColorList.Min && def.Limits != nil // ranges need their limits
+		if len(p.ColorList) > def.ColorList.Max || short {
 			return fmt.Sprintf("%d colors (%d-%d)", len(p.ColorList), def.ColorList.Min, def.ColorList.Max)
 		}
 		for _, c := range p.ColorList {

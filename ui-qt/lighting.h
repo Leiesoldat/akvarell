@@ -30,7 +30,9 @@
 #include <QLabel>
 #include <QLine>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
+#include <QPointer>
 #include <QSlider>
 #include <QSpinBox>
 #include <QToolButton>
@@ -40,6 +42,7 @@
 #include <QVBoxLayout>
 
 #include <map>
+#include <optional>
 #include <tuple>
 
 
@@ -240,9 +243,11 @@ public:
         rangeBar_ = new RangeBar;
         rangeBox_ = new QGroupBox(QStringLiteral("Range"));
         auto *rg = new QGridLayout(rangeBox_);
-        rg->addWidget(new QLabel(QStringLiteral("From")), 0, 0);
+        fromLabel_ = new QLabel;
+        toLabel_ = new QLabel;
+        rg->addWidget(fromLabel_, 0, 0);
         rg->addWidget(from_, 0, 1);
-        rg->addWidget(new QLabel(QStringLiteral("to")), 0, 2);
+        rg->addWidget(toLabel_, 0, 2);
         rg->addWidget(to_, 0, 3);
         rg->addWidget(rangeDefault_, 1, 0, 1, 4);
         rg->addWidget(rangeBar_, 2, 0, 1, 4);
@@ -295,8 +300,10 @@ public:
         // The options column keeps a readable width; it doesn't take the window's extra width.
         auto *rightBox = new QWidget;
         rightBox->setLayout(right);
-        rightBox->setMinimumWidth(320);
-        rightBox->setMaximumWidth(aq_ ? 560 : 440);
+        // Wide enough on the effect tabs for the switches in two columns and the color swatches
+        // apart (asked 2026-12-21).
+        rightBox->setMinimumWidth(aq_ ? 520 : 320);
+        rightBox->setMaximumWidth(aq_ ? 760 : 440);
 
         // The color section (fields, wheel, brightness, palette) stays its default size; extra
         // width goes to the gap before the options column, extra height below everything.
@@ -626,6 +633,8 @@ public:
         updateUnit(); // only the unit: re-setting the values would clobber typing
         updateRangeBar();
         fitEffect();
+        updateStrip(leds_); // the LED row of effects that follow the reading
+        updateFxBar();
     }
 
     // collect writes this output's settings into out; problems go into bad.
@@ -1028,6 +1037,39 @@ private:
         grid->addWidget(new QLabel(QStringLiteral("Bar")), r, 0);
         grid->addWidget(bar, r++, 1, 1, 2);
 
+        // The bar drawn as aquasuite draws it: the ranges in their colors (faded with Fade),
+        // a handle per limit to drag, the selected range underlined, the reading as a tick.
+        fxBar_ = new LimitBar;
+        fxBar_->colorAt = [this](double v) {
+            const ModeInfo *cm = currentMode();
+            return cm ? rangeColorAt(*cm, v, rangeFade(*cm)) : QColor();
+        };
+        fxBar_->onLimit = [this](int i, int v) {
+            const ModeInfo *cm = currentMode();
+            if (!cm)
+                return;
+            QList<int> l = fxLimitValues(*cm, fxListColors(*cm).size() - 1);
+            if (i >= l.size())
+                return;
+            l[i] = v;
+            std::sort(l.begin(), l.end());
+            fxLimits_ = l;
+            fxBuiltFor_ = QStringLiteral("\n"); // the number boxes show the new value
+            effectEdited();
+        };
+        fxBar_->onSelect = [this](int range) {
+            fxTarget_ = QStringLiteral("list:%1").arg(range); // edit its color
+            if (const ModeInfo *cm = currentMode())
+                fxTargetMode_ = cm->name;
+            for (auto &[key, btn] : fxSwatchBtn_)
+                paintFxSwatch(btn, btn->property("fxhex").toString(), key == fxTarget_);
+            refresh();
+            updateFxBar();
+        };
+        grid->addWidget(fxBar_, r++, 1, 1, 2);
+        grid->setRowMinimumHeight(r++, 10); // room for the dragged value, clear of the rows below
+        updateFxBar();
+
         // Color gradient's colors are points, not ranges: the first at the bar's start, each
         // other at a limit ("Color 2 at 500 mbar").
         const bool points = m.name == QLatin1String("colorgradient");
@@ -1097,6 +1139,7 @@ private:
             return;
         fxBuiltFor_ = name;
         fxSwatchBtn_.clear();
+        fxBar_ = nullptr; // rebuilt by buildRanges for effects with ranges
         fitFxTarget(m);
         auto *grid = static_cast<QGridLayout *>(fxSettings_->layout());
         while (QLayoutItem *it = grid->takeAt(0)) {
@@ -1145,10 +1188,13 @@ private:
         if (!m->fx.listLabel.isEmpty() && !m->fx.limitsLabel.isEmpty())
             r = buildRanges(*m, grid, r);
         else if (!m->fx.listLabel.isEmpty()) {
-            // The color list: a swatch per color (click to change), + to add one, − to drop the last.
+            // The color list, as aquasuite edits it: a swatch per color (click to edit it in the
+            // color section), + to add a red one at the end (shown below the maximum), − to
+            // remove the selected one (shown above the minimum; aquasuite's trash can).
             auto *row = new QWidget;
             auto *h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
+            h->setSpacing(8);
             const QStringList list = fxListColors(*m);
             for (int i = 0; i < list.size(); i++) {
                 auto *b = new QPushButton;
@@ -1159,28 +1205,34 @@ private:
             }
             auto *add = new QToolButton;
             add->setText(QStringLiteral("+"));
-            add->setToolTip(QStringLiteral("Add a color"));
-            add->setEnabled(list.size() < m->fx.listMax);
+            add->setToolTip(QStringLiteral("Add a color (red, at the end)"));
+            add->setVisible(list.size() < m->fx.listMax);
             connect(add, &QToolButton::clicked, this, [this] {
                 const ModeInfo *cm = currentMode();
                 if (!cm)
                     return;
                 QStringList l = fxListColors(*cm);
-                l << l.last();
-                fxLimits_ = fxLimitValues(*cm, l.size() - 1); // a new limit above the last one
+                l << QStringLiteral("#ff0000"); // aquasuite adds red
+                fxLimits_ = fxLimitValues(*cm, l.size() - 1);
+                fxTarget_ = QStringLiteral("list:%1").arg(l.size() - 1); // edit the new one
                 setFxList(l);
             });
             auto *drop = new QToolButton;
             drop->setText(QStringLiteral("\u2212"));
-            drop->setToolTip(QStringLiteral("Remove the last color"));
-            drop->setEnabled(list.size() > m->fx.listMin);
+            drop->setToolTip(QStringLiteral("Remove the selected color"));
+            drop->setVisible(list.size() > m->fx.listMin);
             connect(drop, &QToolButton::clicked, this, [this] {
                 const ModeInfo *cm = currentMode();
                 if (!cm)
                     return;
                 QStringList l = fxListColors(*cm);
-                l.removeLast();
+                if (l.size() <= cm->fx.listMin)
+                    return;
+                int i = fxTarget_.startsWith(QLatin1String("list:")) ? fxTarget_.mid(5).toInt() : int(l.size()) - 1;
+                i = std::clamp(i, 0, int(l.size()) - 1);
+                l.removeAt(i);
                 fxLimits_ = fxLimitValues(*cm, l.size() - 1);
+                fxTarget_ = QStringLiteral("list:%1").arg(std::max(i - 1, 0)); // the one before it
                 setFxList(l);
             });
             h->addWidget(add);
@@ -1202,16 +1254,34 @@ private:
             value->setMinimumWidth(QFontMetrics(value->font()).horizontalAdvance(QStringLiteral("100")) + 4);
             auto *label = new QLabel(st.label);
             const QString key = st.key;
-            connect(sl, &QSlider::valueChanged, this, [this, key, value](int v) {
+            // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
+            QLabel *warn = nullptr;
+            if (key == QLatin1String("rotation")) {
+                warn = new QLabel(QStringLiteral("\u26a0 Above %1 the colors move very fast and flash, which can be "
+                                                 "uncomfortable to look at and can trigger seizures in people with "
+                                                 "photosensitive epilepsy.")
+                                      .arg(kFastRotation));
+                warn->setWordWrap(true);
+                warn->setStyleSheet(QStringLiteral("color: #e0a030;"));
+                warn->setVisible(sl->value() > kFastRotation);
+            }
+            connect(sl, &QSlider::valueChanged, this, [this, key, value, warn](int v) {
                 fxValues_.insert(key, v);
                 value->setText(QString::number(v));
+                if (warn)
+                    warn->setVisible(v > kFastRotation);
                 effectEdited();
             });
             grid->addWidget(label, r, 0);
             grid->addWidget(sl, r, 1);
             grid->addWidget(value, r++, 2);
+            if (warn)
+                grid->addWidget(warn, r++, 1, 1, 2);
             fxRows_[st.key] = {label, sl, value}; // hidden while a data-source switch takes it over
         }
+        // The switches in two columns, in aquasuite's order (row by row), so effects with many
+        // (Bar graph) don't run far down the column.
+        std::vector<QWidget *> toggles;
         for (const FxSwitch &sw : m->fx.switches) {
             if (m->fx.rangeSwitches.contains(sw.key))
                 continue; // on its range's row (buildRanges)
@@ -1221,7 +1291,7 @@ private:
                 auto *rv = new ToggleSwitch(reverse_->text());
                 rv->setChecked(reverse_->isChecked());
                 connect(rv, &QAbstractButton::toggled, this, [this](bool on) { reverse_->setChecked(on); });
-                grid->addWidget(rv, r++, 0, 1, 3);
+                toggles.push_back(rv);
             }
             auto *t = new ToggleSwitch(sw.label);
             t->setChecked(fxSwitches_.contains(sw.key) ? fxSwitches_.value(sw.key).toBool() : sw.def);
@@ -1230,7 +1300,18 @@ private:
                 fxSwitches_.insert(key, on);
                 effectEdited();
             });
-            grid->addWidget(t, r++, 0, 1, 3);
+            toggles.push_back(t);
+        }
+        if (!toggles.empty()) {
+            auto *box = new QWidget;
+            auto *tg = new QGridLayout(box);
+            tg->setContentsMargins(0, 4, 0, 0);
+            tg->setHorizontalSpacing(24);
+            for (int i = 0; i < int(toggles.size()); i++)
+                tg->addWidget(toggles[i], i / 2, i % 2);
+            tg->setColumnStretch(0, 1);
+            tg->setColumnStretch(1, 1);
+            grid->addWidget(box, r++, 0, 1, 3);
         }
         grid->setColumnStretch(1, 1);
     }
@@ -1530,6 +1611,7 @@ private:
             for (auto &[t, btn] : fxSwatchBtn_)
                 paintFxSwatch(btn, btn->property("fxhex").toString(), t == fxTarget_);
             refresh();
+            updateFxBar(); // the selected range's underline
         });
     }
 
@@ -1556,7 +1638,9 @@ private:
     QStringList fxListColors(const ModeInfo &m) const
     {
         QStringList l = fxList_.isEmpty() ? m.fx.listDefault : fxList_;
-        if (l.isEmpty())
+        // At least the list's minimum (a list saved before 1.1 may be shorter), with red added
+        // as aquasuite adds colors.
+        while (l.size() < std::max(m.fx.listMin, 1))
             l << QStringLiteral("#ff0000");
         while (l.size() > std::max(m.fx.listMax, 1))
             l.removeLast();
@@ -1597,6 +1681,8 @@ private:
     {
         hasEffect_ = true;
         fitEffect();
+        updateStrip(leds_); // Color switch / Bar graph / Color gradient follow their settings
+        updateFxBar();
         changed();
     }
 
@@ -1814,6 +1900,10 @@ private:
             s->setStatic({});
             return;
         }
+        if (auto leds = rangeLeds(*m)) { // Color switch, Bar graph, Color gradient: as aquasuite shows them
+            s->setStatic(*leds, rangeTurn(*m));
+            return;
+        }
         const int n = colorCount();
         if (!m->colorLabels.isEmpty()) { // the load modes: idle and busy in turn
             s->setEffect(m->name, col_[0], col_[1]);
@@ -1824,6 +1914,133 @@ private:
             return;
         }
         s->setEffect(m->name, n == 1 ? col_[0] : fx::demoColor(m->name));
+    }
+
+    // fxOn is effect m's switch key as set here, or its default.
+    bool fxOn(const ModeInfo &m, const QString &key) const
+    {
+        if (fxSwitches_.contains(key))
+            return fxSwitches_.value(key).toBool();
+        for (const FxSwitch &sw : m.fx.switches)
+            if (sw.key == key)
+                return sw.def;
+        return false;
+    }
+
+    // fxKeyColor is effect m's fixed color key (Background, Peak color) as set here, or its default.
+    QColor fxKeyColor(const ModeInfo &m, const QString &key) const
+    {
+        for (const FxColor &c : m.fx.colors)
+            if (c.key == key)
+                return QColor(fxColors_.value(key).toString(c.def));
+        return QColor(Qt::black);
+    }
+
+    // rangeColorAt is the color of Color switch's / Bar graph's / Color gradient's ranges at
+    // value v: range i (from the bar's start or limit i to the next limit) has color i; with
+    // fade, color i at the range's start blends to color i + 1 at its end, mixed in RGB, and the
+    // last range is solid (aquasuite's bar and LEDs, screenshots 2026-12-21).
+    QColor rangeColorAt(const ModeInfo &m, double v, bool fade) const
+    {
+        const QStringList list = fxListColors(m);
+        const QList<int> lim = fxLimitValues(m, int(list.size()) - 1);
+        std::vector<double> at{double(fxRange(m)[0])};
+        for (int l : lim)
+            at.push_back(l);
+        int k = 0;
+        while (k + 1 < int(at.size()) && v >= at[k + 1])
+            k++;
+        const QColor c(list.value(k));
+        if (!fade || k + 1 >= int(at.size()) || k + 1 >= int(list.size()) || at[k + 1] <= at[k])
+            return c;
+        return fx::mix(c, QColor(list.value(k + 1)), (v - at[k]) / (at[k + 1] - at[k]));
+    }
+
+    // rangeFade: whether effect m's ranges fade into each other (Color switch's Fade, Bar
+    // graph's Fade ranges; Color gradient always).
+    bool rangeFade(const ModeInfo &m) const
+    {
+        if (m.name == QLatin1String("colorgradient"))
+            return true;
+        return fxOn(m, m.name == QLatin1String("bargraph") ? QStringLiteral("fade_ranges") : QStringLiteral("fade"));
+    }
+
+    // rangeTurn is how fast Bar graph's / Color gradient's LEDs move round the strip, in LEDs a
+    // second: aquasuite turns them left to right (Reverse rotation: right to left), already
+    // quick at Rotation 15 (checked 2026-12-21). Three LEDs a second per step (15 = 45 LEDs a
+    // second, as the user judged aquasuite's speed).
+    double rangeTurn(const ModeInfo &m) const
+    {
+        if (m.name != QLatin1String("bargraph") && m.name != QLatin1String("colorgradient"))
+            return 0;
+        int rot = 0;
+        for (const FxSetting &st : m.fx.settings)
+            if (st.key == QLatin1String("rotation"))
+                rot = fxValues_.value(st.key).toInt(st.def);
+        return 3.0 * (fxOn(m, QStringLiteral("reverse_rotation")) ? -rot : rot);
+    }
+
+    // updateFxBar redraws the drawn range bar from the current settings and reading.
+    void updateFxBar()
+    {
+        const ModeInfo *m = currentMode();
+        if (!fxBar_ || !m || m->fx.limitsLabel.isEmpty())
+            return;
+        const auto range = fxRange(*m);
+        const QList<int> lim = fxLimitValues(*m, fxListColors(*m).size() - 1);
+        const int sel = fxTarget_.startsWith(QLatin1String("list:")) ? fxTarget_.mid(5).toInt() : -1;
+        std::optional<double> reading;
+        if (const SourceInfo *src = fxSource()) {
+            const QJsonValue v = readings_.value(src->name).toObject().value(QStringLiteral("value"));
+            if (v.isDouble())
+                reading = v.toDouble();
+        }
+        fxBar_->setBar(range[0], range[1], lim, sel, reading);
+    }
+
+    // rangeLeds is the LED row of Color switch, Bar graph or Color gradient as aquasuite shows
+    // it (screenshots 2026-12-21): Color switch every LED in the color at the reading; Bar graph
+    // lit up to the reading's place on the bar, each lit LED in the color at its own place (Show
+    // ranges) or at the reading, the rest Background, the top lit LED in the peak color with Show
+    // peak value; Color gradient the bar laid out along the strip. None without a reading
+    // (Color switch, Bar graph) or for other modes.
+    std::optional<std::vector<QColor>> rangeLeds(const ModeInfo &m) const
+    {
+        const bool sw = m.name == QLatin1String("colorswitch"), bar = m.name == QLatin1String("bargraph"),
+                   grad = m.name == QLatin1String("colorgradient");
+        if (!m.params || !(sw || bar || grad))
+            return std::nullopt;
+        const auto range = fxRange(m);
+        const double lo = range[0], hi = std::max<double>(range[1], range[0] + 1);
+        const int n = kStripLeds;
+        std::vector<QColor> out(n);
+        auto place = [&](int i) { return lo + (i + 0.5) / n * (hi - lo); };
+        if (grad) {
+            for (int i = 0; i < n; i++)
+                out[i] = rangeColorAt(m, place(i), true);
+        } else {
+            const SourceInfo *src = fxSource();
+            const QJsonValue v = src ? readings_.value(src->name).toObject().value(QStringLiteral("value")) : QJsonValue();
+            if (!v.isDouble())
+                return std::nullopt;
+            const double reading = v.toDouble();
+            if (sw) {
+                out.assign(n, rangeColorAt(m, reading, fxOn(m, QStringLiteral("fade"))));
+            } else {
+                const bool fade = fxOn(m, QStringLiteral("fade_ranges")), ranges = fxOn(m, QStringLiteral("show_ranges"));
+                const int lit = fxOn(m, QStringLiteral("show_bar"))
+                                    ? int(std::round(std::clamp((reading - lo) / (hi - lo), 0.0, 1.0) * n))
+                                    : 0;
+                out.assign(n, fxKeyColor(m, QStringLiteral("background")));
+                for (int i = 0; i < lit; i++)
+                    out[i] = rangeColorAt(m, ranges ? place(i) : reading, fade);
+                if (fxOn(m, QStringLiteral("show_peak")) && lit > 0)
+                    out[lit - 1] = fxKeyColor(m, QStringLiteral("peak"));
+            }
+        }
+        if (reverse_ && reverse_->isChecked())
+            std::reverse(out.begin(), out.end());
+        return out;
     }
 
     // fillMenus lists the sources in the Data source menu.
@@ -2077,8 +2294,14 @@ private:
         to_->setEnabled(!st.useDefault);
         from_->setValue(st.from);
         to_->setValue(st.to);
-        if (kind_ == QLatin1String("temp"))
-            rangeHelp_->setText(QStringLiteral("Color 1 at From, color 2 at To."));
+        // A Farbwerk temperature mode names its two colors; the help line (updateRangeBar)
+        // follows the values.
+        const bool temp = kind_ == QLatin1String("temp");
+        rangeBox_->setTitle(temp ? QStringLiteral("Temperature range") : QStringLiteral("Range"));
+        fromLabel_->setText(temp ? QStringLiteral("Color 1 at") : QStringLiteral("From"));
+        toLabel_->setText(temp ? QStringLiteral("Color 2 at") : QStringLiteral("to"));
+        if (temp)
+            rangeHelp_->clear();
         else if (kind_ == QLatin1String("blend"))
             rangeHelp_->setText(QStringLiteral("The colors are spread evenly from From to To."));
         else
@@ -2112,6 +2335,21 @@ private:
         }
         rangeBar_->setRange(from, to);
         rangeBar_->setReading(value, r.value(QStringLiteral("unit")).toString());
+        if (kind_ == QLatin1String("temp")) {
+            // The Farbwerk's real colors, blended up the hues as it does.
+            const bool two = colorCount() >= 2;
+            rangeBar_->setColors(two ? col_[0] : QColor(), two ? col_[1] : QColor(), true);
+            const QString unit = r.value(QStringLiteral("unit")).toString();
+            auto t = [&](double v) {
+                return QStringLiteral("%1%2").arg(QLocale().toString(v, 'f', v == std::round(v) ? 0 : 1),
+                                                  unit.isEmpty() ? QString() : QStringLiteral(" ") + unit);
+            };
+            rangeHelp_->setText(QStringLiteral("Below %1 the output stays color 1, above %2 color 2. In between it "
+                                               "blends up the hues, as the arc on the color wheel shows.")
+                                    .arg(t(from), t(to)));
+        } else {
+            rangeBar_->setColors(QColor(), QColor(), false);
+        }
     }
 
     void refresh()
@@ -2158,6 +2396,7 @@ private:
         preview_->setStyleSheet(QStringLiteral("background: %1;").arg(n > 0 ? c.name() : QStringLiteral("transparent")));
         refreshSource();
         refreshAquasuite();
+        updateRangeBar(); // the Farbwerk's range bar shows its colors
         updateStrip(modeStrip_);
         fitEffect();
     }
@@ -2235,6 +2474,7 @@ private:
     QWidget *fwOpts_ = nullptr; // the Farbwerk options (filter, refresh speed, optimized colors, fading)
     QGroupBox *rangeBox_ = nullptr;
     RangeBar *rangeBar_ = nullptr;
+    QLabel *fromLabel_ = nullptr, *toLabel_ = nullptr;
 
     // aquasuite-style (RGBpx LED) parts
     bool d5_ = false;
@@ -2245,10 +2485,12 @@ private:
     QLabel *title_ = nullptr, *sourceName_ = nullptr, *brightValue_ = nullptr;
     QToolButton *gear_ = nullptr, *addSource_ = nullptr, *removeSource_ = nullptr;
     EffectStrip *leds_ = nullptr, *modeStrip_ = nullptr;
+    QPointer<LimitBar> fxBar_; // the current effect's drawn range bar (rebuilt with its settings)
     QPushButton *pickButton_ = nullptr;
     bool picker_ = false;
     std::vector<ModeInfo> unavailable_; // aquasuite modes aquapx can't offer (shown grayed out)
     static constexpr int kStripLeds = 30;
+    static constexpr int kFastRotation = 20; // Rotation above this gets a photosensitivity warning
     QSlider *brightSlider_ = nullptr;
     QWidget *fxSettings_ = nullptr;       // the current effect's colors and sliders
     QString fxTarget_;                           // the effect color the picker edits ("list:<i>" / "key:<k>")

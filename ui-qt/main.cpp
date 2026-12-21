@@ -29,6 +29,10 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QEvent>
+#include <QShowEvent>
+#include <QScreen>
+#include <QResizeEvent>
 #include <QTime>
 #include <QTimer>
 #include <QToolButton>
@@ -211,11 +215,12 @@ public:
             panels_.push_back(p);
         }
 
-        auto scrolled = [](QWidget *w) {
+        auto scrolled = [this](QWidget *w) {
             auto *s = new QScrollArea;
             s->setWidgetResizable(true);
             s->setFrameShape(QFrame::NoFrame);
             s->setWidget(w);
+            w->installEventFilter(this); // its layout changing (another mode) refits the window
             return s;
         };
         // Software sensors: what the plugin feeds each (aquasuite fills them on Windows).
@@ -246,6 +251,9 @@ public:
         tabs->addTab(d5, QStringLiteral("D5 Next"));
         tabs->addTab(scrolled(panels_[2]), QStringLiteral("LEAKSHIELD"));
         tabs->addTab(fw, QStringLiteral("Farbwerk"));
+        tabs_ = tabs;
+        for (QTabWidget *t : {tabs, d5, fw})
+            connect(t, &QTabWidget::currentChanged, this, [this] { scheduleFit(); });
 
         // Like aquasuite, changes apply on their own a couple of seconds after the last edit.
         saveTimer_ = new QTimer(this);
@@ -306,8 +314,75 @@ public:
         load();
     }
 
+protected:
+    // The window fits the shown tab, so it opens and stays without scroll bars: it grows when
+    // the tab needs more room and shrinks back when it needs less, but not below a size the
+    // user dragged it to, and never past the screen (asked 2026-12-21).
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() == QEvent::LayoutRequest)
+            scheduleFit();
+        return QWidget::eventFilter(o, e);
+    }
+    void showEvent(QShowEvent *e) override
+    {
+        QWidget::showEvent(e);
+        scheduleFit();
+    }
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QWidget::resizeEvent(e);
+        // Dragged by the user (the window manager's answer to our own resize comes as a
+        // spontaneous event too, at the size we asked for).
+        if (!fitting_ && shown_ && e->spontaneous() && e->size() != lastFit_)
+            userFloor_ = e->size();
+    }
+
 private:
     static constexpr int kApplyDelayMs = 2000;
+
+    void scheduleFit()
+    {
+        if (fitPending_)
+            return;
+        fitPending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            fitPending_ = false;
+            fitToTab();
+        });
+    }
+
+    // currentScroll is the scroll area of the tab shown (inside the device's tabs, if any).
+    QScrollArea *currentScroll() const
+    {
+        QWidget *w = tabs_ ? tabs_->currentWidget() : nullptr;
+        while (auto *t = qobject_cast<QTabWidget *>(w))
+            w = t->currentWidget();
+        return qobject_cast<QScrollArea *>(w);
+    }
+
+    void fitToTab()
+    {
+        QScrollArea *s = currentScroll();
+        if (!s || !s->widget() || !isVisible())
+            return;
+        shown_ = true;
+        const QSize need = s->widget()->sizeHint().expandedTo(s->widget()->minimumSizeHint());
+        const QSize have = s->viewport()->size();
+        QSize target = size() + (need - have);
+        target = target.expandedTo(userFloor_).expandedTo(minimumSizeHint());
+        if (QScreen *sc = screen()) {
+            // The frame (title bar, borders) counts against the screen too.
+            const QSize frame = frameGeometry().size() - geometry().size();
+            target = target.boundedTo(sc->availableGeometry().size() - frame);
+        }
+        if (target == size())
+            return;
+        fitting_ = true;
+        lastFit_ = target;
+        resize(target);
+        fitting_ = false;
+    }
 
     void scheduleSave()
     {
@@ -574,6 +649,10 @@ private:
     }
 
     std::vector<LightingPanel *> panels_;
+    QTabWidget *tabs_ = nullptr;
+    QSize userFloor_;                  // a size the user dragged the window to: fitting stays above it
+    QSize lastFit_;                    // the size fitToTab last asked for
+    bool fitting_ = false, fitPending_ = false, shown_ = false;
     std::vector<SoftSensorPanel *> softPanels_;
     QJsonObject settings_;
     QTimer *saveTimer_ = nullptr;

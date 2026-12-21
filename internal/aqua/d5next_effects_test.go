@@ -652,6 +652,23 @@ func TestD5ColorSequenceParams(t *testing.T) {
 		(EffectParams{Values: map[string]int{"smoothness": 0}}).ProblemFor("colorsequence") != "" {
 		t.Error("speed 0 accepted or smoothness 0 refused")
 	}
+	// aquasuite's minimum is 2: a 1-color list saved before 1.1 is accepted and padded with red.
+	one := EffectParams{ColorList: []string{y}}
+	if pr := one.ProblemFor("colorsequence"); pr != "" {
+		t.Fatalf("1 color refused: %s", pr)
+	}
+	got := append([]byte(nil), b...)
+	d5ApplyParams(got, def, one, D5NextSources[0])
+	if n := get16(got, def.ColorList.CountOff); n != 2 {
+		t.Errorf("count %d, want 2", n)
+	}
+	if one.ColorList[0] != y || len(one.ColorList) != 1 {
+		t.Error("padding changed the caller's list")
+	}
+	// Color switch keeps refusing fewer colors than its minimum: its limits go with them.
+	if (EffectParams{ColorList: []string{y}}).ProblemFor("colorswitch") == "" {
+		t.Error("Color switch with 1 color accepted")
+	}
 }
 
 // Sequence's settings (capture of 2026-11-30, pump ring), each write reproduced from the one
