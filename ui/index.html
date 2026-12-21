@@ -232,10 +232,12 @@ settings here.</p>
 
   <details class="card">
     <summary><h3>Farbwerk outputs</h3></summary>
-    <p class="note">Each output's temperature range (for the Software Sensor and Temperature Sensor modes:
-    the first color at "From", the second at "To"), strip type and fading effect.</p>
+    <p class="note">Each output's temperature range, strip type and fading effect. In the Software
+    Sensor and Temperature Sensor modes the output stays color 1 below the first temperature and
+    color 2 above the second; in between it blends up the hues (red → yellow → green → cyan →
+    blue → purple).</p>
     <table>
-      <thead><tr><th>Output</th><th>From</th><th>To</th><th>Unit</th><th>Strip type</th><th>Fading</th></tr></thead>
+      <thead><tr><th>Output</th><th>Color 1 at</th><th>Color 2 at</th><th>Unit</th><th>Strip type</th><th>Fading</th></tr></thead>
       <tbody id="farbwerk"></tbody>
     </table>
     <p class="note" style="margin-top: .75rem">aquasuite's refresh speed, controller source low-pass

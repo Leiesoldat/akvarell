@@ -77,6 +77,31 @@ private:
     static constexpr int kW = 40, kH = 22;
 };
 
+
+// blendColors returns the color at t (0..1) between a and b as a blend goes: by hue, the short
+// way round, or with up always up the hues (red -> yellow -> green -> cyan -> blue -> purple,
+// as the Farbwerk blends; checked on hardware 2026-12-08). Saturation and brightness go
+// straight from a's to b's. Mixing the RGB values instead would make green -> red olive and
+// brown, whichever way it goes.
+inline QColor blendColors(const QColor &a, const QColor &b, double t, bool up)
+{
+    const double h1 = hueOf(a) * 360;
+    double span = hueOf(b) * 360 - h1;
+    if (up) {
+        span = std::fmod(span + 360, 360);
+    } else {
+        if (span > 180)
+            span -= 360;
+        if (span <= -180)
+            span += 360;
+    }
+    t = std::clamp(t, 0.0, 1.0);
+    const double sat = a.hsvSaturationF() + (b.hsvSaturationF() - a.hsvSaturationF()) * t;
+    const double val = a.valueF() + (b.valueF() - a.valueF()) * t;
+    const double hue = std::fmod(h1 + span * t + 720, 360) / 360;
+    return QColor::fromHsvF(hue, std::clamp(sat, 0.0, 1.0), std::clamp(val, 0.0, 1.0));
+}
+
 // ---------------------------------------------------------------------------------------------
 // RangeBar
 
@@ -103,6 +128,16 @@ public:
         unit_ = unit;
         update();
     }
+    // setColors shows an output's real colors: a at and below From, b at and above To, blended
+    // in between (up the hues with hueUp, as the Farbwerk does), and the reading's color beside
+    // it. Invalid colors: a plain cold -> hot gradient over the range only.
+    void setColors(const QColor &a, const QColor &b, bool hueUp)
+    {
+        a_ = a;
+        b_ = b;
+        hueUp_ = hueUp;
+        update();
+    }
 
     QSize sizeHint() const override { return {240, 34}; }
 
@@ -125,7 +160,28 @@ protected:
         trackPath.addRoundedRect(track, 4, 4);
         p.fillPath(trackPath, pal.color(QPalette::Mid));
 
-        if (to_ > from_) {
+        const bool real = a_.isValid() && b_.isValid();
+        if (real) {
+            // The whole track: color 1 up to From, the blend, color 2 from To on.
+            const double x1 = x(from_), x2 = std::max(x(to_), x1);
+            QLinearGradient g(track.topLeft(), track.topRight());
+            const double w = track.width();
+            auto at = [&](double px) { return std::clamp((px - track.left()) / w, 0.0, 1.0); };
+            g.setColorAt(0, a_);
+            g.setColorAt(at(x1), a_);
+            constexpr int kSteps = 24;
+            for (int i = 1; i < kSteps && x2 > x1; i++) {
+                const double f = double(i) / kSteps;
+                g.setColorAt(at(x1 + (x2 - x1) * f), blendColors(a_, b_, f, hueUp_));
+            }
+            g.setColorAt(std::min(1.0, std::max(at(x2), at(x1) + 1e-6)), b_);
+            g.setColorAt(1, b_);
+            p.fillPath(trackPath, g);
+            // Ticks at From and To.
+            p.setPen(QPen(pal.color(QPalette::Text), 1));
+            for (double tx : {x1, x2})
+                p.drawLine(QPointF(tx, track.top() - 2), QPointF(tx, track.bottom() + 2));
+        } else if (to_ > from_) {
             const QRectF span(x(from_), track.top(), x(to_) - x(from_), track.height());
             QLinearGradient g(span.topLeft(), span.topRight());
             g.setColorAt(0, QColor(0x3a, 0x7b, 0xd5)); // cold
@@ -145,13 +201,24 @@ protected:
             p.setFont(f);
             const QString text = QStringLiteral("%1 %2").arg(*value_, 0, 'f', 1).arg(unit_);
             const QFontMetrics fm(f);
-            const double tw = fm.horizontalAdvance(text);
+            // With real colors, a dot in the reading's color goes before the text.
+            const double dot = real ? fm.ascent() * 0.8 : 0, gap = real ? 4 : 0;
+            const double tw = fm.horizontalAdvance(text) + dot + gap;
             const double tx = std::max(0.0, std::min(vx - tw / 2, width() - tw));
-            p.drawText(QPointF(tx, track.bottom() + 5 + fm.ascent()), text);
+            if (real) {
+                const double f = to_ > from_ ? (*value_ - from_) / (to_ - from_) : (*value_ >= to_ ? 1 : 0);
+                p.setPen(QPen(pal.color(QPalette::Text), 1));
+                p.setBrush(blendColors(a_, b_, f, hueUp_));
+                p.drawEllipse(QRectF(tx, track.bottom() + 5 + (fm.ascent() - dot) / 2 + 1, dot, dot));
+            }
+            p.setPen(QPen(pal.color(QPalette::Text), 2));
+            p.drawText(QPointF(tx + dot + gap, track.bottom() + 5 + fm.ascent()), text);
         }
     }
 
 private:
+    QColor a_, b_;
+    bool hueUp_ = false;
     double from_ = 0, to_ = 0;
     std::optional<double> value_;
     QString unit_;
@@ -311,13 +378,8 @@ private:
         const QRectF ring(c.x() - ringR, c.y() - ringR, 2 * ringR, 2 * ringR);
         const int steps = std::max(8, int(std::abs(span) / 4));
         for (int i = 0; i < steps; i++) {
-            const double t = (i + 0.5) / steps;
-            // Each part of the ring in the hue it passes, as the blend shows it (mixing the RGB
-            // values instead would make green -> red olive and brown, whichever way it goes).
-            const double sat = a.hsvSaturationF() + (b.hsvSaturationF() - a.hsvSaturationF()) * t;
-            const double val = a.valueF() + (b.valueF() - a.valueF()) * t;
-            const double hue = std::fmod(h1 + span * t + 720, 360) / 360;
-            const QColor col = QColor::fromHsvF(hue, std::clamp(sat, 0.0, 1.0), std::clamp(val, 0.0, 1.0));
+            // Each part of the ring in the hue it passes, as the blend shows it.
+            const QColor col = blendColors(a, b, (i + 0.5) / steps, hueUp_);
             p.setPen(QPen(col, kRing, Qt::SolidLine, Qt::FlatCap));
             const double from = h1 + span * i / steps, len = span / steps;
             // Qt arcs: 1/16 degree, counter-clockwise from 3 o'clock, like the hues.

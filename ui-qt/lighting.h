@@ -30,6 +30,7 @@
 #include <QLabel>
 #include <QLine>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QSlider>
 #include <QSpinBox>
@@ -240,9 +241,11 @@ public:
         rangeBar_ = new RangeBar;
         rangeBox_ = new QGroupBox(QStringLiteral("Range"));
         auto *rg = new QGridLayout(rangeBox_);
-        rg->addWidget(new QLabel(QStringLiteral("From")), 0, 0);
+        fromLabel_ = new QLabel;
+        toLabel_ = new QLabel;
+        rg->addWidget(fromLabel_, 0, 0);
         rg->addWidget(from_, 0, 1);
-        rg->addWidget(new QLabel(QStringLiteral("to")), 0, 2);
+        rg->addWidget(toLabel_, 0, 2);
         rg->addWidget(to_, 0, 3);
         rg->addWidget(rangeDefault_, 1, 0, 1, 4);
         rg->addWidget(rangeBar_, 2, 0, 1, 4);
@@ -2077,8 +2080,14 @@ private:
         to_->setEnabled(!st.useDefault);
         from_->setValue(st.from);
         to_->setValue(st.to);
-        if (kind_ == QLatin1String("temp"))
-            rangeHelp_->setText(QStringLiteral("Color 1 at From, color 2 at To."));
+        // A Farbwerk temperature mode names its two colors; the help line (updateRangeBar)
+        // follows the values.
+        const bool temp = kind_ == QLatin1String("temp");
+        rangeBox_->setTitle(temp ? QStringLiteral("Temperature range") : QStringLiteral("Range"));
+        fromLabel_->setText(temp ? QStringLiteral("Color 1 at") : QStringLiteral("From"));
+        toLabel_->setText(temp ? QStringLiteral("Color 2 at") : QStringLiteral("to"));
+        if (temp)
+            rangeHelp_->clear();
         else if (kind_ == QLatin1String("blend"))
             rangeHelp_->setText(QStringLiteral("The colors are spread evenly from From to To."));
         else
@@ -2112,6 +2121,21 @@ private:
         }
         rangeBar_->setRange(from, to);
         rangeBar_->setReading(value, r.value(QStringLiteral("unit")).toString());
+        if (kind_ == QLatin1String("temp")) {
+            // The Farbwerk's real colors, blended up the hues as it does.
+            const bool two = colorCount() >= 2;
+            rangeBar_->setColors(two ? col_[0] : QColor(), two ? col_[1] : QColor(), true);
+            const QString unit = r.value(QStringLiteral("unit")).toString();
+            auto t = [&](double v) {
+                return QStringLiteral("%1%2").arg(QLocale().toString(v, 'f', v == std::round(v) ? 0 : 1),
+                                                  unit.isEmpty() ? QString() : QStringLiteral(" ") + unit);
+            };
+            rangeHelp_->setText(QStringLiteral("Below %1 the output stays color 1, above %2 color 2. In between it "
+                                               "blends up the hues, as the arc on the color wheel shows.")
+                                    .arg(t(from), t(to)));
+        } else {
+            rangeBar_->setColors(QColor(), QColor(), false);
+        }
     }
 
     void refresh()
@@ -2158,6 +2182,7 @@ private:
         preview_->setStyleSheet(QStringLiteral("background: %1;").arg(n > 0 ? c.name() : QStringLiteral("transparent")));
         refreshSource();
         refreshAquasuite();
+        updateRangeBar(); // the Farbwerk's range bar shows its colors
         updateStrip(modeStrip_);
         fitEffect();
     }
@@ -2235,6 +2260,7 @@ private:
     QWidget *fwOpts_ = nullptr; // the Farbwerk options (filter, refresh speed, optimized colors, fading)
     QGroupBox *rangeBox_ = nullptr;
     RangeBar *rangeBar_ = nullptr;
+    QLabel *fromLabel_ = nullptr, *toLabel_ = nullptr;
 
     // aquasuite-style (RGBpx LED) parts
     bool d5_ = false;
