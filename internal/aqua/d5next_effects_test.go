@@ -119,7 +119,7 @@ func TestD5EffectColor(t *testing.T) {
 // take a color have a primary slot.
 func TestD5LightingModes(t *testing.T) {
 	for _, m := range LightingModes() {
-		if m.Name == "off" || m.Name == "status" {
+		if m.Name == "off" || LoadSpecOf(m.Name) != nil {
 			continue
 		}
 		if _, ok := d5EffectBlock(m.Name); !ok {
@@ -466,6 +466,9 @@ func TestEffectDefDefaults(t *testing.T) {
 	for name, def := range EffectDefs {
 		h, ok := d5EffectBlock(name)
 		if !ok {
+			h, ok = lsEffectBlocks[name] // LEAKSHIELD-only effects (Color gradient)
+		}
+		if !ok {
 			t.Errorf("%s: no captured block", name)
 			continue
 		}
@@ -489,6 +492,9 @@ func TestEffectDefsOnStrip(t *testing.T) {
 		strip[name] = cfgs[i][offStripEffect : offStripEffect+d5BlockLen]
 	}
 	for name, def := range EffectDefs {
+		if name == "colorgradient" {
+			continue // LEAKSHIELD only
+		}
 		b, ok := strip[name]
 		if !ok {
 			t.Errorf("%s: not in the RGBpx capture", name)
@@ -1109,10 +1115,10 @@ func TestD5ColorSwitchParams(t *testing.T) {
 		t.Error("a limit outside the bar accepted")
 	}
 	for _, bad := range []EffectParams{
-		{ColorList: []string{r}},                          // at least two colors
-		{ColorList: []string{r, y}},                       // no limits
+		{ColorList: []string{r}},                              // at least two colors
+		{ColorList: []string{r, y}},                           // no limits
 		{ColorList: []string{r, y, r}, Limits: []int{30, 20}}, // not ascending
-		{Limits: []int{5}},                                 // limits without colors
+		{Limits: []int{5}},                                    // limits without colors
 	} {
 		if bad.ProblemFor("colorswitch") == "" {
 			t.Errorf("%+v accepted", bad)

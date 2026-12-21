@@ -16,6 +16,7 @@
 #include <array>
 
 #include <QColorDialog>
+#include <QHash>
 #include <QMap>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -81,6 +82,9 @@ struct ModeInfo {
     bool params = false;      // its effect settings (speed, color range, ...) can be set
     bool attenuation = false; // it follows a data source, so Attenuation can be set
     FxDef fx;                 // its settings, when params
+    // A mode whose colors have fixed roles (System Load, Gaming Load: "Idle", "Busy") shows
+    // exactly these, starting from its defaults.
+    QStringList defaults, colorLabels;
 };
 
 // A range for one kind of mode, as shown and as loaded.
@@ -95,6 +99,7 @@ struct RangeState {
 struct SourceInfo {
     QString name, label, unit;
     int from = 0, to = 0;
+    int min = 0, max = 65535; // what its ranges and limits can be (Pressure goes negative)
 };
 
 // A "Control ... by data source" setting: its switch, range and bar.
@@ -126,8 +131,16 @@ public:
         // wheel; data source and the effect's settings). The Strips switch and the D5 Next's
         // overall brightness sit below both panels, as in aquasuite (one setting, mirrored
         // between the two tabs through onStripBar).
-        aq_ = key == QLatin1String("d5rgbpx") || key == QLatin1String("d5pump");
+        // The LEAKSHIELD's RGBpx page is the same in aquasuite, and its effect block has the
+        // D5 Next's layout, so it gets this layout and the effect settings too (2026-12-04); its
+        // own Strips / brightness aren't decoded, so it has no Strips bar.
+        d5_ = key == QLatin1String("d5rgbpx") || key == QLatin1String("d5pump");
+        aq_ = d5_ || key == QLatin1String("leakshield");
+        // The Strips switch and brightness under the effect: the D5 Next's (shared by its two
+        // tabs) or the LEAKSHIELD's own (decoded 2026-12-04).
         strips_ = aq_;
+        stripsKey_ = d5_ ? QStringLiteral("d5_strips_off") : QStringLiteral("ls_strips"); // ls: true = on, unset = left alone
+        brightKey_ = d5_ ? QStringLiteral("d5_brightness") : QStringLiteral("ls_brightness");
 
         own_ = new ToggleSwitch(QStringLiteral("Set mode and colors here (CoolerControl's lighting setting for "
                                                "this output is ignored)"));
@@ -256,7 +269,9 @@ public:
             filter_->setRange(-1, 255); // -1: unknown (left as the Farbwerk has it)
             filter_->setSpecialValueText(QStringLiteral("Unknown"));
             filter_->setKeyboardTracking(false);
-            auto *og = new QGridLayout;
+            fwOpts_ = new QWidget; // grayed out in System Load (fitFarbwerkOptions)
+            auto *og = new QGridLayout(fwOpts_);
+            og->setContentsMargins(0, 0, 0, 0);
             filterLabel_ = new QLabel(QStringLiteral("Controller source low-pass filter"));
             og->addWidget(filterLabel_, 0, 0);
             og->addWidget(filter_, 0, 1, Qt::AlignLeft);
@@ -268,7 +283,7 @@ public:
             og->addWidget(fadeSpeedLabel_, 4, 0);
             og->addWidget(fadeSpeed_, 4, 1);
             og->setColumnStretch(1, 1);
-            right->addLayout(og);
+            right->addWidget(fwOpts_);
         }
         if (!note.isEmpty()) {
             auto *n = new QLabel(note);
@@ -340,6 +355,7 @@ public:
         });
         connect(mode_, &QComboBox::currentIndexChanged, this, [this] {
             saveRangeEdits(); // the old mode's kind
+            useRoleDefaults();
             kind_ = currentMode() ? currentMode()->kind : QString();
             fitCount();
             showRange();
@@ -373,24 +389,26 @@ public:
                 refresh();
         });
         wheel_->onPick = [this](double h, double s) {
-            const double v = col_[sel_].valueF();
+            const double v = pickerColor().valueF();
             setSelected(QColor::fromHsvF(h, s, v > 0 ? v : 1));
         };
         wheel_->onSelect = [this](int i) {
-            sel_ = i;
+            if (!fxLinked())
+                sel_ = i;
             refresh();
         };
         wheel_->onHue = [this](int i, double h) {
-            sel_ = i;
-            const QColor c = col_[i];
+            if (!fxLinked())
+                sel_ = i;
+            const QColor c = pickerColor();
             setSelected(QColor::fromHsvF(h, c.hsvSaturationF() > 0 ? c.hsvSaturationF() : 1, c.valueF() > 0 ? c.valueF() : 1));
         };
         connect(bright_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-            const QColor c = col_[sel_];
+            const QColor c = pickerColor();
             setSelected(QColor::fromHsvF(hueOf(c), c.hsvSaturationF(), v / 100));
         });
         brightBar_->onPick = [this](double v) {
-            const QColor c = col_[sel_];
+            const QColor c = pickerColor();
             setSelected(QColor::fromHsvF(hueOf(c), c.hsvSaturationF(), v));
         };
         swatches_->onPick = [this](const QColor &c) { setSelected(c); };
@@ -468,13 +486,29 @@ public:
         }
         if (!cs.isEmpty())
             n_ = int(cs.size());
+        fitRoles(int(cs.size()));
         kind_ = currentMode() ? currentMode()->kind : QString();
         fitCount();
     }
 
+    // setLeakshieldNow shows the LEAKSHIELD's Strips switch and brightness as set on it, for
+    // whichever of them isn't set here (e.g. changed in aquasuite).
+    void setLeakshieldNow(int strips, int pct)
+    {
+        if (!strips_ || d5_)
+            return;
+        if (!stripsOwned_ && strips >= 0) {
+            const QSignalBlocker b(stripsOn_);
+            stripsOn_->setChecked(strips == 1);
+            refresh();
+        }
+        if (!brightOwned_ && pct >= 0)
+            setBrightnessShown(pct);
+    }
+
     void setBrightnessNow(int pct)
     {
-        if (strips_ && !brightOwned_ && pct >= 0)
+        if (strips_ && d5_ && !brightOwned_ && pct >= 0) // the D5 Next's; the LEAKSHIELD's isn't read back
             setBrightnessShown(pct);
     }
 
@@ -512,6 +546,7 @@ public:
                         col_[k] = c;
                 }
                 n_ = int(cs.size());
+                fitRoles(int(cs.size()));
             }
             setEffect(l.value(QStringLiteral("effect")).toObject());
             if (l.isEmpty())
@@ -519,11 +554,20 @@ public:
             if (stripsOn_) {
                 // The D5 Next's Strips switch (all its LEDs), not this output's own setting.
                 const QSignalBlocker b3(stripsOn_);
-                stripsOn_->setChecked(!settings.value(QStringLiteral("d5_strips_off")).toBool());
+                if (d5_) {
+                    stripsOn_->setChecked(!settings.value(stripsKey_).toBool());
+                } else {
+                    // The LEAKSHIELD's: set here, or else shown as it is on the LEAKSHIELD
+                    // (setLeakshieldNow).
+                    const QJsonValue v = settings.value(stripsKey_);
+                    stripsOwned_ = v.isBool();
+                    if (stripsOwned_)
+                        stripsOn_->setChecked(v.toBool());
+                }
             }
         }
         if (strips_) {
-            const QJsonValue b = settings.value(QStringLiteral("d5_brightness"));
+            const QJsonValue b = settings.value(brightKey_);
             brightOwned_ = b.isDouble();
             brightReset_->setVisible(brightOwned_);
             if (brightOwned_)
@@ -632,14 +676,19 @@ public:
         }
 
         if (strips_) {
-            if (stripsOn_ && !stripsOn_->isChecked())
-                out.insert(QStringLiteral("d5_strips_off"), true);
+            if (!d5_) {
+                if (stripsOwned_)
+                    out.insert(stripsKey_, stripsOn_->isChecked());
+                else
+                    out.remove(stripsKey_);
+            } else if (stripsOn_ && !stripsOn_->isChecked())
+                out.insert(stripsKey_, true);
             else
-                out.remove(QStringLiteral("d5_strips_off"));
+                out.remove(stripsKey_);
             if (brightOwned_)
-                out.insert(QStringLiteral("d5_brightness"), brightSlider_->value());
+                out.insert(brightKey_, brightSlider_->value());
             else
-                out.remove(QStringLiteral("d5_brightness"));
+                out.remove(brightKey_);
         }
 
         if (fw_ && hasOptions_) {
@@ -725,8 +774,9 @@ private:
         QFont tf = title_->font();
         tf.setPointSizeF(tf.pointSizeF() > 0 ? tf.pointSizeF() * 1.35 : 14);
         title_->setFont(tf);
-        auto *sub = new QLabel(key_ == QLatin1String("d5pump") ? QStringLiteral("Pump ring · D5 Next")
-                                                               : QStringLiteral("RGBpx LED · D5 Next"));
+        auto *sub = new QLabel(key_ == QLatin1String("d5pump")       ? QStringLiteral("Pump ring · D5 Next")
+                               : key_ == QLatin1String("leakshield") ? QStringLiteral("RGBpx · LEAKSHIELD")
+                                                                     : QStringLiteral("RGBpx LED · D5 Next"));
         sub->setForegroundRole(QPalette::PlaceholderText);
         gear_ = new QToolButton;
         gear_->setText(QStringLiteral("\u2699")); // gear
@@ -803,7 +853,7 @@ private:
             b.from = new QSpinBox;
             b.to = new QSpinBox;
             for (QSpinBox *sb : {b.from, b.to}) {
-                sb->setRange(0, 10000);
+                sb->setRange(-32768, 32767); // narrowed to the source's (fitSourceRanges)
                 sb->setKeyboardTracking(false);
             }
             b.bar = new RangeBar;
@@ -874,6 +924,7 @@ private:
                     b->to->setValue(src->to);
                 }
             }
+            fitSourceRanges();
             effectEdited();
         });
         // The effect's colors and sliders, rebuilt for each effect (buildFxSettings).
@@ -918,10 +969,11 @@ private:
         auto *bh = new QHBoxLayout(bar);
         bh->setContentsMargins(0, 0, 0, 0);
         auto *lo = new QSpinBox, *hi = new QSpinBox;
-        lo->setRange(0, range[1] - 1);
+        const int srcMin = src ? src->min : 0, srcMax = src ? std::min(src->max, 32767) : 10000;
+        lo->setRange(srcMin, range[1] - 1); // negative for Pressure
         lo->setValue(range[0]);
         lo->setToolTip(QStringLiteral("Bar start"));
-        hi->setRange(range[0] + 1, 10000);
+        hi->setRange(range[0] + 1, std::max(srcMax, range[0] + 1));
         hi->setValue(range[1]);
         hi->setToolTip(QStringLiteral("Bar end"));
         auto ends = [this, lo, hi] {
@@ -976,34 +1028,27 @@ private:
         grid->addWidget(new QLabel(QStringLiteral("Bar")), r, 0);
         grid->addWidget(bar, r++, 1, 1, 2);
 
+        // Color gradient's colors are points, not ranges: the first at the bar's start, each
+        // other at a limit ("Color 2 at 500 mbar").
+        const bool points = m.name == QLatin1String("colorgradient");
         for (int i = 0; i < list.size(); i++) {
+            const int li = points ? i - 1 : i; // the limit this row shows
             auto *row = new QWidget;
             auto *h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
             auto *b = new QPushButton;
             b->setFixedSize(56, 24);
-            b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: 1px solid palette(mid); border-radius: 4px; }")
-                                 .arg(list.at(i)));
-            connect(b, &QPushButton::clicked, this, [this, i] {
-                const ModeInfo *cm = currentMode();
-                if (!cm)
-                    return;
-                QStringList l = fxListColors(*cm);
-                const QColor c = QColorDialog::getColor(QColor(l.value(i)), this, QStringLiteral("Range %1").arg(i + 1));
-                if (!c.isValid())
-                    return;
-                l[i] = c.name(QColor::HexRgb);
-                setFxList(l);
-            });
+            addFxSwatch(b, QStringLiteral("list:%1").arg(i), list.at(i), QStringLiteral("Range %1").arg(i + 1));
             h->addWidget(b);
-            h->addWidget(new QLabel(QStringLiteral("up to")));
-            if (i < lim.size()) {
+            h->addWidget(new QLabel(points ? QStringLiteral("at") : QStringLiteral("up to")));
+            if (li >= 0 && li < lim.size()) {
                 auto *sp = new QSpinBox;
                 sp->setRange(range[0], range[1]);
-                sp->setValue(lim.at(i));
+                sp->setValue(lim.at(li));
                 sp->setSuffix(unit.isEmpty() ? QString() : QStringLiteral(" ") + unit);
-                sp->setToolTip(QStringLiteral("Limit: where range %1 ends and %2 begins").arg(i + 1).arg(i + 2));
-                connect(sp, &QSpinBox::editingFinished, this, [this, i, sp] {
+                sp->setToolTip(points ? QStringLiteral("Limit: where color %1 is").arg(i + 1)
+                                      : QStringLiteral("Limit: where range %1 ends and %2 begins").arg(i + 1).arg(i + 2));
+                connect(sp, &QSpinBox::editingFinished, this, [this, i = li, sp] {
                     const ModeInfo *cm = currentMode();
                     if (!cm)
                         return;
@@ -1018,7 +1063,7 @@ private:
                 });
                 h->addWidget(sp);
             } else {
-                h->addWidget(new QLabel(QStringLiteral("the bar's end")));
+                h->addWidget(new QLabel(points ? QStringLiteral("the bar's start") : QStringLiteral("the bar's end")));
             }
             if (i < m.fx.rangeSwitches.size()) {
                 const QString key = m.fx.rangeSwitches.at(i);
@@ -1036,7 +1081,7 @@ private:
                 }
             }
             h->addStretch(1);
-            grid->addWidget(new QLabel(QStringLiteral("Range %1").arg(i + 1)), r, 0);
+            grid->addWidget(new QLabel((points ? QStringLiteral("Color %1") : QStringLiteral("Range %1")).arg(i + 1)), r, 0);
             grid->addWidget(row, r++, 1, 1, 2);
         }
         return r;
@@ -1051,6 +1096,8 @@ private:
         if (name == fxBuiltFor_)
             return;
         fxBuiltFor_ = name;
+        fxSwatchBtn_.clear();
+        fitFxTarget(m);
         auto *grid = static_cast<QGridLayout *>(fxSettings_->layout());
         while (QLayoutItem *it = grid->takeAt(0)) {
             if (QWidget *w = it->widget()) { // later: this may run inside one of these widgets' clicks
@@ -1070,21 +1117,7 @@ private:
         auto addColor = [&](const FxColor &c) {
             auto *b = new QPushButton;
             b->setFixedSize(56, 24);
-            const QString key = c.key, label = c.label, def = c.def;
-            auto paint = [b, this, key, def] {
-                b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: 1px solid palette(mid); border-radius: 4px; }")
-                                     .arg(fxColors_.value(key).toString(def)));
-            };
-            paint();
-            connect(b, &QPushButton::clicked, this, [this, key, label, def, paint] {
-                const QColor c = QColorDialog::getColor(QColor(fxColors_.value(key).toString(def)), this, label);
-                if (!c.isValid())
-                    return;
-                fxColors_.insert(key, c.name(QColor::HexRgb));
-                paint();
-                effectEdited();
-            });
-            b->setToolTip(c.label);
+            addFxSwatch(b, QStringLiteral("key:") + c.key, fxColors_.value(c.key).toString(c.def), c.label);
             if (numbered.match(c.label).hasMatch()) {
                 if (!colorsRow) {
                     auto *w = new QWidget;
@@ -1120,19 +1153,8 @@ private:
             for (int i = 0; i < list.size(); i++) {
                 auto *b = new QPushButton;
                 b->setFixedSize(40, 24);
-                b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: 1px solid palette(mid); border-radius: 4px; }")
-                                     .arg(list.at(i)));
-                connect(b, &QPushButton::clicked, this, [this, i, label = m->fx.listLabel] {
-                    const ModeInfo *cm = currentMode();
-                    if (!cm)
-                        return;
-                    QStringList l = fxListColors(*cm);
-                    const QColor c = QColorDialog::getColor(QColor(l.value(i)), this, label);
-                    if (!c.isValid())
-                        return;
-                    l[i] = c.name(QColor::HexRgb);
-                    setFxList(l);
-                });
+                addFxSwatch(b, QStringLiteral("list:%1").arg(i), list.at(i),
+                            QStringLiteral("%1 %2").arg(m->fx.listLabel).arg(i + 1));
                 h->addWidget(b);
             }
             auto *add = new QToolButton;
@@ -1417,6 +1439,21 @@ private:
         const QSignalBlocker b(fxSource_);
         const int i = fxSource_->findData(fxSourceName_);
         fxSource_->setCurrentIndex(i >= 0 ? i : 0);
+        fitSourceRanges();
+    }
+
+    // fitSourceRanges bounds the data-source range boxes to what the source allows (negative
+    // for Pressure).
+    void fitSourceRanges()
+    {
+        const SourceInfo *src = fxSource();
+        const int lo = src ? src->min : 0, hi = src ? std::min(src->max, 32767) : 10000;
+        for (BySource *b : {&speedBy_, &brightBy_})
+            for (QSpinBox *sb : {b->from, b->to})
+                if (sb) {
+                    const QSignalBlocker bl(sb);
+                    sb->setRange(lo, hi);
+                }
     }
 
     const SourceInfo *fxSource() const
@@ -1429,6 +1466,93 @@ private:
     }
 
     // fxListColors is the color list as set here, or the effect's default.
+    // The color picker (wheel, R / G / B, hex, brightness, swatches) edits one of the effect's
+    // colors while the effect has them: the box clicked under its settings (outlined), the
+    // first of its list by default. fxTarget_ is "list:<i>" or "key:<color key>"; empty = the
+    // output's own color (CoolerControl's, which these effects don't show: theirs come from
+    // their own colors).
+
+    // fitFxTarget picks the edited color for effect m: kept while it still exists in the same
+    // effect, otherwise its list's first color or its first fixed color.
+    void fitFxTarget(const ModeInfo *m)
+    {
+        if (!m || !m->params || (m->fx.listLabel.isEmpty() && m->fx.colors.empty())) {
+            fxTarget_.clear();
+            fxTargetMode_.clear();
+            return;
+        }
+        if (fxTargetMode_ == m->name && !fxTarget_.isEmpty()) {
+            if (fxTarget_.startsWith(QLatin1String("list:")) && fxTarget_.mid(5).toInt() >= fxListColors(*m).size())
+                fxTarget_ = QStringLiteral("list:%1").arg(fxListColors(*m).size() - 1);
+            return;
+        }
+        fxTargetMode_ = m->name;
+        fxTarget_ = !m->fx.listLabel.isEmpty() ? QStringLiteral("list:0") : QStringLiteral("key:") + m->fx.colors.front().key;
+    }
+
+    bool fxLinked() const
+    {
+        const ModeInfo *m = currentMode();
+        return m && m->params && !fxTarget_.isEmpty() && fxTargetMode_ == m->name;
+    }
+
+    QColor fxTargetColor() const
+    {
+        const ModeInfo *m = currentMode();
+        if (fxTarget_.startsWith(QLatin1String("list:")))
+            return QColor(fxListColors(*m).value(fxTarget_.mid(5).toInt()));
+        const QString key = fxTarget_.mid(4);
+        for (const FxColor &c : m->fx.colors)
+            if (c.key == key)
+                return QColor(fxColors_.value(key).toString(c.def));
+        return col_[sel_];
+    }
+
+    // pickerColor is the color the picker shows and edits.
+    QColor pickerColor() const { return fxLinked() ? fxTargetColor() : col_[sel_]; }
+
+    static void paintFxSwatch(QPushButton *b, const QString &hex, bool selected)
+    {
+        b->setProperty("fxhex", hex);
+        b->setStyleSheet(selected ? QStringLiteral("QPushButton { background: %1; border: 3px solid palette(highlight); border-radius: 4px; }").arg(hex)
+                                  : QStringLiteral("QPushButton { background: %1; border: 1px solid palette(mid); border-radius: 4px; }").arg(hex));
+    }
+
+    // addFxSwatch makes b one of the effect's color boxes: clicking it lets the picker edit it.
+    void addFxSwatch(QPushButton *b, const QString &target, const QString &hex, const QString &label)
+    {
+        fxSwatchBtn_[target] = b;
+        fxSwatchLabel_[target] = label;
+        paintFxSwatch(b, hex, target == fxTarget_);
+        b->setToolTip(label + QStringLiteral(": click to edit it with the color picker"));
+        connect(b, &QPushButton::clicked, this, [this, target] {
+            fxTarget_ = target;
+            for (auto &[t, btn] : fxSwatchBtn_)
+                paintFxSwatch(btn, btn->property("fxhex").toString(), t == fxTarget_);
+            refresh();
+        });
+    }
+
+    // setFxTargetColor writes c into the edited effect color.
+    void setFxTargetColor(const QColor &c)
+    {
+        const ModeInfo *m = currentMode();
+        const QString hex = c.name(QColor::HexRgb);
+        if (fxTarget_.startsWith(QLatin1String("list:"))) {
+            QStringList l = fxListColors(*m);
+            const int i = fxTarget_.mid(5).toInt();
+            if (i < 0 || i >= l.size())
+                return;
+            l[i] = hex;
+            fxList_ = l;
+        } else {
+            fxColors_.insert(fxTarget_.mid(4), hex);
+        }
+        if (auto it = fxSwatchBtn_.find(fxTarget_); it != fxSwatchBtn_.end())
+            paintFxSwatch(it->second, hex, true);
+        effectEdited();
+    }
+
     QStringList fxListColors(const ModeInfo &m) const
     {
         QStringList l = fxList_.isEmpty() ? m.fx.listDefault : fxList_;
@@ -1508,7 +1632,7 @@ private:
         risingValue_->setText(QString::number(rising_->value()));
         fallingValue_->setText(QString::number(falling_->value()));
         effectNote_->setVisible(m && m->kind.isEmpty() && !params && m->name != QLatin1String("off") &&
-                                m->name != QLatin1String("static") && m->name != QLatin1String("status"));
+                                m->name != QLatin1String("static") && m->colorLabels.isEmpty());
         effectBox_->setEnabled(own_->isChecked());
         // A slider a data-source switch takes over (same key, e.g. speed) is hidden while it's on.
         for (const auto &[key, row] : fxRows_) {
@@ -1555,16 +1679,18 @@ private:
         brightSlider_->setTickInterval(5);
         brightValue_ = new QLabel(QStringLiteral("100 %"));
         brightValue_->setMinimumWidth(44);
-        brightReset_ = new QPushButton(QStringLiteral("Let CoolerControl set it"));
-        brightReset_->setToolTip(QStringLiteral("Hand the brightness back to CoolerControl's D5 Next Brightness channel"));
-        auto *note = new QLabel(QStringLiteral("The D5 Next's brightness: it dims the pump ring too. Setting it here "
-                                               "overrides CoolerControl's D5 Next Brightness channel."));
+        brightReset_ = new QPushButton(d5_ ? QStringLiteral("Let CoolerControl set it") : QStringLiteral("Leave it unset"));
+        brightReset_->setToolTip(d5_ ? QStringLiteral("Hand the brightness back to CoolerControl's D5 Next Brightness channel")
+                                     : QStringLiteral("Stop setting the LEAKSHIELD's brightness from here (it keeps its current value)"));
+        auto *note = new QLabel(d5_ ? QStringLiteral("The D5 Next's brightness: it dims the pump ring and the RGBpx LED. Setting "
+                                                     "it here overrides CoolerControl's D5 Next Brightness channel.")
+                                    : QStringLiteral("The LEAKSHIELD's brightness, as in aquasuite under its effect."));
         note->setWordWrap(true);
         note->setForegroundRole(QPalette::PlaceholderText);
         // aquasuite's Strips switch: all the D5 Next's LEDs (the pump ring goes dark, the RGBpx
         // header shows its fallback color), independent of "Set mode and colors here".
-        stripsOn_->setToolTip(QStringLiteral("Off turns off the D5 Next's LEDs: the pump ring goes dark and the "
-                                             "RGBpx header shows its fallback color"));
+        stripsOn_->setToolTip(d5_ ? QStringLiteral("Off turns off the D5 Next's LEDs: the pump ring and the RGBpx header")
+                                  : QStringLiteral("Off turns off the LEAKSHIELD's LEDs, keeping the effect and colors"));
         g->addWidget(stripsOn_, 0, 0, 1, 3);
         g->addWidget(new QLabel(QStringLiteral("Brightness")), 1, 0);
         g->addWidget(brightValue_, 1, 1);
@@ -1573,7 +1699,11 @@ private:
         g->addWidget(note, 2, 0, 1, 4);
         g->setColumnStretch(2, 1);
 
-        connect(stripsOn_, &QAbstractButton::toggled, this, [this] { refresh(); stripBarChanged(); });
+        connect(stripsOn_, &QAbstractButton::toggled, this, [this] {
+            stripsOwned_ = true; // set here from now on (the LEAKSHIELD's; the D5 Next's always is)
+            refresh();
+            stripBarChanged();
+        });
         connect(brightSlider_, &QSlider::valueChanged, this, [this](int v) {
             brightValue_->setText(QStringLiteral("%1 %").arg(v));
             if (!loadingBright_) {
@@ -1604,7 +1734,7 @@ public:
     // mirrorStripBar shows o's Strips switch and brightness (the other D5 Next tab's).
     void mirrorStripBar(const LightingPanel &o)
     {
-        if (!stripsOn_ || !o.stripsOn_)
+        if (!stripsOn_ || !o.stripsOn_ || o.stripsKey_ != stripsKey_) // the same device's bar only
             return;
         {
             const QSignalBlocker b(stripsOn_);
@@ -1642,6 +1772,8 @@ private:
         QString lastSection;
         for (const ModeInfo &m : modes_) {
             const bool sensor = m.kind == QLatin1String("sensor"), blend = m.kind == QLatin1String("blend");
+            // aquasuite's effects only (the D5 Next and LEAKSHIELD no longer offer sensor or
+            // Blend modes; Off is the Strips switch).
             if (aq_ && (sensor || blend || m.name == QLatin1String("off")))
                 continue;
             QString section = sensor ? QStringLiteral("Follow a sensor on the device")
@@ -1683,6 +1815,10 @@ private:
             return;
         }
         const int n = colorCount();
+        if (!m->colorLabels.isEmpty()) { // the load modes: idle and busy in turn
+            s->setEffect(m->name, col_[0], col_[1]);
+            return;
+        }
         if (n >= 2) {
             s->setStatic(ledColors());
             return;
@@ -1781,9 +1917,36 @@ private:
                 return &m;
         return nullptr;
     }
+    // useRoleDefaults sets the colors to the current mode's defaults when it has fixed color
+    // roles (the load modes) and the mode changed (or always, with force).
+    void useRoleDefaults(bool force = false)
+    {
+        const ModeInfo *m = currentMode();
+        const QString name = m ? m->name : QString();
+        if (m && !m->colorLabels.isEmpty() && (force || name != roleMode_)) {
+            for (int k = 0; k < 4 && k < m->defaults.size(); k++)
+                col_[k] = QColor(m->defaults.at(k));
+            n_ = int(m->colorLabels.size());
+            sel_ = 0;
+        }
+        roleMode_ = name;
+    }
+
+    // fitRoles notes the mode shown after loading it with given colors: a load mode given
+    // fewer or more than its roles (none: CoolerControl's or a 1.0 setting) shows its defaults.
+    void fitRoles(int given)
+    {
+        const ModeInfo *m = currentMode();
+        if (m && !m->colorLabels.isEmpty() && given != int(m->colorLabels.size()))
+            useRoleDefaults(true);
+        roleMode_ = m ? m->name : QString();
+    }
+
     int colorCount() const
     {
         const ModeInfo *m = currentMode();
+        if (m && !m->colorLabels.isEmpty())
+            return int(std::min<qsizetype>(m->colorLabels.size(), 4));
         if (!m || m->maxColors == 0)
             return 0;
         return std::clamp(n_, std::max(m->minColors, 1), std::min(m->maxColors, 4));
@@ -1805,6 +1968,15 @@ private:
         fadeShown_ = !rotating;
         fading_->setVisible(fadeShown_);
         fadeEnabled(fading_->isChecked());
+        // None of these options apply to System Load or Gaming Load (also when CoolerControl
+        // sets them).
+        const QString cur = mode_->currentData().toString();
+        const bool load = cur == QLatin1String("status") || cur == QLatin1String("sysload");
+        fwOpts_->setEnabled(!load);
+        fwOpts_->setToolTip(load ? QStringLiteral("Not used by %1 (the idle color, or the busy color under %2 load)")
+                                       .arg(cur == QLatin1String("status") ? QStringLiteral("Gaming Load") : QStringLiteral("System Load"),
+                                            cur == QLatin1String("status") ? QStringLiteral("GPU") : QStringLiteral("CPU"))
+                                 : QString());
     }
 
     // fadeEnabled shows the fading speed and the brightness curve only while the fading effect is
@@ -1822,7 +1994,9 @@ private:
     void fitCount()
     {
         const ModeInfo *m = currentMode();
-        const int lo = m ? std::max(m->minColors, 1) : 1, hi = m ? std::min(m->maxColors, 4) : 0;
+        int lo = m ? std::max(m->minColors, 1) : 1, hi = m ? std::min(m->maxColors, 4) : 0;
+        if (m && !m->colorLabels.isEmpty())
+            lo = hi = int(std::min<qsizetype>(m->colorLabels.size(), 4));
         n_ = hi == 0 ? 0 : std::clamp(n_, lo, hi);
         const QSignalBlocker b(count_);
         count_->clear();
@@ -1835,6 +2009,8 @@ private:
     // The label of color i of n for the current mode.
     QString colorLabel(int i, int n) const
     {
+        if (const ModeInfo *m = currentMode(); m && i < m->colorLabels.size())
+            return m->colorLabels.at(i);
         if (n < 2)
             return QStringLiteral("Color");
         if (kind_ == QLatin1String("temp") || kind_ == QLatin1String("blend")) {
@@ -1854,6 +2030,11 @@ private:
 
     void setSelected(const QColor &c)
     {
+        if (fxLinked()) {
+            setFxTargetColor(c.toRgb());
+            refresh();
+            return;
+        }
         col_[sel_] = c.toRgb();
         refresh();
         changed();
@@ -1939,18 +2120,24 @@ private:
         const int n = colorCount();
         mode_->setEnabled(own);
         for (QWidget *w : std::initializer_list<QWidget *>{which_, count_, r_, g_, b_, hex_, wheel_, bright_, brightBar_, swatches_})
-            w->setEnabled(own && n > 0);
+            w->setEnabled(own && (n > 0 || fxLinked()));
         count_->setVisible(count_->count() > 1);
+        buildFxSettings(); // so the edited effect color (fxTarget_) belongs to this effect
+        const bool linked = fxLinked();
         {
             const QSignalBlocker b(which_);
             which_->clear();
-            for (int i = 0; i < n; i++)
-                which_->addItem(colorLabel(i, n));
-            which_->setCurrentIndex(sel_);
-            which_->setVisible(n >= 2);
+            if (linked) {
+                which_->addItem(QStringLiteral("Editing: %1").arg(fxSwatchLabel_.value(fxTarget_)));
+            } else {
+                for (int i = 0; i < n; i++)
+                    which_->addItem(colorLabel(i, n));
+                which_->setCurrentIndex(sel_);
+            }
+            which_->setVisible(linked || n >= 2);
         }
         fitFarbwerkOptions();
-        const QColor c = col_[sel_];
+        const QColor c = pickerColor();
         {
             const QSignalBlocker b1(r_), b2(g_), b3(b_), b4(bright_);
             r_->setValue(c.redF() * 100);
@@ -1961,9 +2148,13 @@ private:
         hex_->setText(c.name(QColor::HexRgb).toUpper().mid(1));
         brightBar_->setColor(c);
         std::vector<QColor> shown;
-        for (int i = 0; i < std::max(n, 1); i++)
-            shown.push_back(col_[i]);
-        wheel_->setColors(shown, sel_);
+        if (linked)
+            shown.push_back(c);
+        else
+            for (int i = 0; i < std::max(n, 1); i++)
+                shown.push_back(col_[i]);
+        wheel_->setHueUp(fw_ > 0);
+        wheel_->setColors(shown, linked ? 0 : sel_);
         preview_->setStyleSheet(QStringLiteral("background: %1;").arg(n > 0 ? c.name() : QStringLiteral("transparent")));
         refreshSource();
         refreshAquasuite();
@@ -2020,6 +2211,7 @@ private:
     std::map<QString, RangeState> ranges_;
     QColor col_[4] = {QColor(Qt::blue), QColor(Qt::red), QColor(Qt::green), QColor(Qt::white)};
     int n_ = 1, sel_ = 0;
+    QString roleMode_; // the mode useRoleDefaults last saw
     bool hasOptions_ = false;
     QJsonObject readings_;
 
@@ -2040,10 +2232,14 @@ private:
     QFrame *preview_ = nullptr;
     QLabel *source_ = nullptr, *rangeHelp_ = nullptr;
     QLabel *ccNote_ = nullptr; // CoolerControl's setting, while it's ignored (updateCcNote)
+    QWidget *fwOpts_ = nullptr; // the Farbwerk options (filter, refresh speed, optimized colors, fading)
     QGroupBox *rangeBox_ = nullptr;
     RangeBar *rangeBar_ = nullptr;
 
     // aquasuite-style (RGBpx LED) parts
+    bool d5_ = false;
+    QString stripsKey_, brightKey_; // the settings keys of the Strips bar (d5_* or ls_*)
+    bool stripsOwned_ = false;      // the LEAKSHIELD's Strips switch is set here (not just shown)     // a D5 Next output (pump ring or RGBpx LED)
     bool aq_ = false;     // aquasuite's RGBpx-page layout (the D5 Next's pump ring and RGBpx LED)
     bool strips_ = false; // with the Strips switch and overall brightness below (RGBpx LED)
     QLabel *title_ = nullptr, *sourceName_ = nullptr, *brightValue_ = nullptr;
@@ -2055,6 +2251,10 @@ private:
     static constexpr int kStripLeds = 30;
     QSlider *brightSlider_ = nullptr;
     QWidget *fxSettings_ = nullptr;       // the current effect's colors and sliders
+    QString fxTarget_;                           // the effect color the picker edits ("list:<i>" / "key:<k>")
+    QString fxTargetMode_;                       // the effect fxTarget_ belongs to
+    std::map<QString, QPushButton *> fxSwatchBtn_; // the effect's color boxes, by target
+    QHash<QString, QString> fxSwatchLabel_;      // their names ("Colors 2", "Background")
     QString fxBuiltFor_;                  // the effect fxSettings_ was built for
     QJsonObject fxValues_, fxColors_;    // slider values and colors as set ("effect" values / colors)
     QJsonObject fxSwitches_;              // on/off settings as set ("effect" switches)

@@ -67,9 +67,16 @@ func EffectHasAttenuation(mode string) bool {
 	return strings.Contains(mode, "-") && !strings.HasPrefix(mode, "blend-")
 }
 
-// ProblemFor describes what is wrong with p for mode ("" if nothing).
+// ProblemFor describes what is wrong with p for mode on the D5 Next ("" if nothing).
 func (p EffectParams) ProblemFor(mode string) string {
-	if _, ok := D5SourceByName(p.Source); !ok {
+	return p.ProblemForOn(mode, D5NextSources)
+}
+
+// ProblemForOn is ProblemFor for an output whose effects can follow srcs.
+func (p EffectParams) ProblemForOn(mode string, srcs []DataSource) string {
+	src, ok := SourceByName(srcs, p.Source)
+	lo, hi := SourceBounds(src.Name)
+	if !ok {
 		return fmt.Sprintf("source %q", p.Source)
 	}
 	def := EffectDefs[mode]
@@ -101,8 +108,8 @@ func (p EffectParams) ProblemFor(mode string) string {
 			return fmt.Sprintf("%d limits for %d colors (one fewer than the colors)", len(p.Limits), len(p.ColorList))
 		}
 		for i, v := range p.Limits {
-			if v < 0 || v > 65535 || (i > 0 && v < p.Limits[i-1]) {
-				return fmt.Sprintf("limits %v (ascending, 0-65535)", p.Limits)
+			if v < lo || v > hi || (i > 0 && v < p.Limits[i-1]) {
+				return fmt.Sprintf("limits %v (ascending, %d-%d)", p.Limits, lo, hi)
 			}
 		}
 	}
@@ -110,7 +117,7 @@ func (p EffectParams) ProblemFor(mode string) string {
 		if def.Limits == nil {
 			return fmt.Sprintf("%q has no limits", mode)
 		}
-		if r[0] < 0 || r[1] > 65535 || r[1] <= r[0] {
+		if r[0] < lo || r[1] > hi || r[1] <= r[0] {
 			return fmt.Sprintf("limit range %v", *r)
 		}
 		for _, v := range p.Limits {
@@ -152,7 +159,7 @@ func (p EffectParams) ProblemFor(mode string) string {
 		name string
 		r    *[2]int
 	}{{"control1_by", p.Control1By}, {"control2_by", p.Control2By}} {
-		if r.r != nil && (r.r[0] < 0 || r.r[1] > 65535 || r.r[1] <= r.r[0]) {
+		if r.r != nil && (r.r[0] < lo || r.r[1] > hi || r.r[1] <= r.r[0]) {
 			return fmt.Sprintf("%s range %v", r.name, *r.r)
 		}
 	}
@@ -181,14 +188,29 @@ type SourceInfo struct {
 	Unit  string `json:"unit"`
 	From  int    `json:"from"`
 	To    int    `json:"to"`
+	// Min / Max bound its ranges and limits: the device keeps them as 16 bits, signed for a
+	// source that can go negative (Pressure: the LEAKSHIELD holds the loop below ambient).
+	Min int `json:"min"`
+	Max int `json:"max"`
 }
 
 func sourceInfos(srcs []DataSource) []SourceInfo {
 	out := make([]SourceInfo, len(srcs))
 	for i, s := range srcs {
-		out[i] = SourceInfo{s.Name, s.Label, s.Unit, int(s.From), int(s.To)}
+		lo, hi := SourceBounds(s.Name)
+		out[i] = SourceInfo{s.Name, s.Label, s.Unit, int(s.From), int(s.To), lo, hi}
 	}
 	return out
+}
+
+// SourceBounds is the range of values a source's ranges and limits can take on the device:
+// signed 16 bits for Pressure (it reads below zero; written as two's complement), else
+// unsigned.
+func SourceBounds(name string) (lo, hi int) {
+	if name == "pressure" {
+		return -32768, 32767
+	}
+	return 0, 65535
 }
 
 // OutputMode is a LightingMode plus what kind of range it uses and which reading it follows,
@@ -196,8 +218,8 @@ func sourceInfos(srcs []DataSource) []SourceInfo {
 //   - "blend": a Blend mode; range in Settings.Blend[output], source a BlendSources name
 //   - "sensor": an on-device sensor mode; range in Settings.Sensor[output], source "water",
 //     "pumpspeed" or "pressure"
-//   - "temp": a Farbwerk temperature mode; range in Settings.Farbwerk["N"], source "cputemp",
-//     "gputemp" or "fwsensor1".."fwsensor4"
+//   - "temp": a Farbwerk temperature mode; range in Settings.Farbwerk["N"], source "fwsoft1"..
+//     "fwsoft4" (software sensors) or "fwsensor1".."fwsensor4" (the Farbwerk's own)
 //
 // Kind and Source are empty for modes without a range.
 type OutputMode struct {
@@ -211,6 +233,10 @@ type OutputMode struct {
 	Effect *EffectDef `json:"effect,omitempty"`
 	// Attenuation: the mode follows a data source, so EffectParams' Rising / Falling apply.
 	Attenuation bool `json:"attenuation,omitempty"`
+	// Defaults and ColorLabels: a mode whose colors each have a fixed role (the load modes:
+	// idle, busy) lists them with its default colors; settings UIs show exactly these.
+	Defaults    []string `json:"defaults,omitempty"`
+	ColorLabels []string `json:"color_labels,omitempty"`
 }
 
 // Outputs lists every lighting output aquapx drives.
@@ -220,16 +246,18 @@ func Outputs() []OutputInfo {
 			Unavailable: outputModes(D5HostDrivenModes(), nil), Sources: sourceInfos(D5NextSources)},
 		{Key: "d5rgbpx", Label: "D5 Next RGBpx LED", Modes: outputModes(StripLightingModes(), D5NextSources),
 			Unavailable: outputModes(D5HostDrivenModes(), nil), Sources: sourceInfos(D5NextSources)},
-		{Key: "hfn", Label: "High Flow Next", Modes: outputModes([]LightingMode{{"static", "Color", 1, 1}, {"status", "System Load", 0, 0}}, nil)},
-		{Key: "leakshield", Label: "LEAKSHIELD", Modes: outputModes(LeakshieldLightingModes(), LeakshieldSources)},
+		{Key: "hfn", Label: "High Flow Next", Modes: outputModes([]LightingMode{{"static", "Color", 1, 1}, {"sysload", "System Load", 0, 2}, {"status", "Gaming Load", 0, 2}}, nil)},
+		{Key: "leakshield", Label: "LEAKSHIELD", Modes: outputModes(LeakshieldLightingModes(), LeakshieldSources),
+			Sources: sourceInfos(LeakshieldEffectSources)},
 	}
 	for n := 1; n <= 4; n++ {
 		outs = append(outs, OutputInfo{Key: "fw" + strconv.Itoa(n), Label: "Farbwerk RGB Output " + strconv.Itoa(n),
 			Modes: outputModes(FarbwerkLightingModes(), nil)})
 	}
-	// Effect settings are decoded for the D5 Next's effect blocks.
+	// Effect settings are decoded for the D5 Next's effect blocks; the LEAKSHIELD's block has the
+	// same layout (2026-12-04 capture), so the same definitions apply.
 	for k := range outs {
-		if outs[k].Key == "d5pump" || outs[k].Key == "d5rgbpx" {
+		if outs[k].Key == "d5pump" || outs[k].Key == "d5rgbpx" || outs[k].Key == "leakshield" {
 			for i := range outs[k].Modes {
 				if def, ok := EffectDefs[outs[k].Modes[i].Name]; ok {
 					def := def
@@ -241,6 +269,9 @@ func Outputs() []OutputInfo {
 	}
 	return outs
 }
+
+// hexColor is c as "#RRGGBB".
+func hexColor(c [3]byte) string { return fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2]) }
 
 // outputModes adds each mode's kind and source; srcs are the output's on-device sources.
 func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
@@ -257,9 +288,13 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 				om.Desc = "Follows " + s.Label + " on the device"
 			}
 		}
+		if l := LoadSpecOf(m.Name); l != nil {
+			om.Defaults = []string{hexColor(StatusIdle), hexColor(l.Busy)}
+			om.ColorLabels = []string{"Idle", "Busy"}
+		}
 		switch {
-		case m.Name == "cputemp" || m.Name == "gputemp":
-			om.Kind, om.Source = "temp", m.Name
+		case fwSoftModes[m.Name] > 0:
+			om.Kind, om.Source = "temp", "fwsoft"+strconv.Itoa(fwSoftModes[m.Name])
 		case strings.HasPrefix(m.Name, "sensor") && len(m.Name) == 7:
 			om.Kind, om.Source = "temp", "fwsensor"+m.Name[6:]
 		}
@@ -272,7 +307,8 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 // LEAKSHIELD effects (aquasuite has none for Single color, Rain, Snowfall and Stardust), and
 // aquapx's own for the rest.
 var modeDescriptions = map[string]string{
-	"status":         "Added by aquapx, not in aquasuite: white when idle, orange under GPU load (for troubleshooting)",
+	"sysload":        "Added by aquapx, not in aquasuite: white when idle, orange while the CPU is busy (colors can be changed: color 1 idle, color 2 busy)",
+	"status":         "Added by aquapx, not in aquasuite: white when idle, purple while the GPU is busy, e.g. gaming (colors can be changed: color 1 idle, color 2 busy)",
 	"off":            "LEDs off",
 	"rainbow":        "Circulating color change",
 	"swipingrainbow": "Continuous color change",
@@ -343,7 +379,7 @@ func ValidateLighting(m map[string]OutputLighting) error {
 			}
 		}
 		if l.Effect != nil {
-			if p := l.Effect.ProblemFor(l.Mode); p != "" {
+			if p := l.Effect.ProblemForOn(l.Mode, EffectSourcesFor(key)); p != "" {
 				bad = append(bad, key+": effect "+p)
 			}
 		}
@@ -353,4 +389,12 @@ func ValidateLighting(m map[string]OutputLighting) error {
 		return fmt.Errorf("bad lighting: %s", strings.Join(bad, "; "))
 	}
 	return nil
+}
+
+// EffectSourcesFor returns the data sources output key's effects can follow.
+func EffectSourcesFor(key string) []DataSource {
+	if key == "leakshield" {
+		return LeakshieldEffectSources
+	}
+	return D5NextSources
 }

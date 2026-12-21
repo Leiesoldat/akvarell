@@ -36,13 +36,14 @@ type Server struct {
 	ready chan struct{}
 	start time.Time
 
-	// status is the running System Load loop, nil when no output is in that mode.
-	// statusOuts holds the outputs in System Load ("d5pump", "hfn", "leakshield"); the loop
-	// is restarted whenever it changes. Both guarded by loopMu.
+	// status holds the running load loops by mode ("sysload" System Load, "status" Gaming
+	// Load); a mode has none while no output is in it. statusOuts holds the outputs in a load
+	// mode ("d5pump", "d5rgbpx", "hfn", "leakshield") with their colors; a mode's loop is
+	// restarted whenever its outputs change. Both guarded by loopMu.
 	loopMu     sync.Mutex
-	status     *loop
-	statusOuts map[string]bool
-	fwStatus   map[int]bool // Farbwerk outputs in System Load (noteFarbwerkStatus); guarded by loopMu
+	status     map[string]*loop
+	statusOuts map[string]loadOut
+	fwStatus   map[int]string // Farbwerk outputs in a load mode (noteFarbwerkLoad); guarded by loopMu
 
 	// gaveUpD5 is closed once ListDevices has waited deviceWait for the D5 Next, so later
 	// calls don't wait again.
@@ -62,6 +63,9 @@ type Server struct {
 	// page; CoolerControl's lighting requests for them are ignored. Guarded by pageMu.
 	pageMu    sync.Mutex
 	pageOwned map[string]bool
+	// resetting: devices a USB reset is under way for (resetUSB). Guarded by resetMu.
+	resetMu   sync.Mutex
+	resetting map[string]bool
 	// ccLighting: CoolerControl's last lighting request per output, including ones ignored
 	// because the page owned the output, so the output can go back to it when the page lets
 	// go, and the settings window can show it. Guarded by pageMu.
@@ -79,9 +83,11 @@ type Server struct {
 // builds set it from the tag: -ldflags "-X aquapx/internal/service.pluginVersion=1.2.3".
 var pluginVersion = "0.1.0"
 
-// deviceWait is how long the first ListDevices waits for the D5 Next to open (the plugin
-// starts listening before the device is ready).
-const deviceWait = 30 * time.Second
+// deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
+// open yet (the plugin starts listening before the device is ready). CoolerControl gives each
+// plugin call 8 poll intervals (8 s at the default 1 s) and removes a plugin whose ListDevices
+// runs past that, so this stays well under it (issue #10). Without a D5 Next it doesn't wait.
+const deviceWait = 3 * time.Second
 
 // loop is a running Blend or System Load goroutine.
 type loop struct {
@@ -163,8 +169,8 @@ func (s *Server) SetLeakshield(l *aqua.Leakshield) {
 	s.mu.Unlock()
 }
 
-// SetFarbwerk publishes the opened Farbwerk and starts feeding its software sensors (CPU and
-// GPU temperature, plus the constant that carries solid colors) once a second.
+// SetFarbwerk publishes the opened Farbwerk and starts feeding its software sensors (from the
+// sources chosen for them) once a second.
 func (s *Server) SetFarbwerk(f *aqua.Farbwerk) {
 	s.mu.Lock()
 	s.fw = f
@@ -196,6 +202,23 @@ func (s *Server) getHFN() *aqua.HighFlowNext {
 	return s.hfn
 }
 
+// NoD5Next tells ListDevices not to wait for the D5 Next: it isn't connected, or opening it
+// was given up.
+func (s *Server) NoD5Next() {
+	s.gaveUpD5Once.Do(func() { close(s.gaveUpD5) })
+}
+
+// D5NextListed reports whether ListDevices has already answered without the D5 Next, so a D5
+// Next that opens later won't show in CoolerControl until coolercontrold restarts.
+func (s *Server) D5NextListed() bool {
+	select {
+	case <-s.gaveUpD5:
+		return true
+	default:
+		return false
+	}
+}
+
 // waitDev waits (once, for at most d) for the D5 Next to open, and returns it or nil.
 func (s *Server) waitDev(d time.Duration) *aqua.D5Next {
 	select {
@@ -211,7 +234,10 @@ func (s *Server) waitDev(d time.Duration) *aqua.D5Next {
 // doesn't leave them held). The Farbwerk's Close writes any batched change first.
 func (s *Server) CloseDevice() {
 	s.loopMu.Lock()
-	ls := []*loop{s.status}
+	var ls []*loop
+	for _, l := range s.status {
+		ls = append(ls, l)
+	}
 	s.status, s.statusOuts = nil, nil
 	for out, l := range s.blends {
 		ls = append(ls, l)
@@ -249,7 +275,7 @@ func (s *Server) stopBlend(output string) {
 // startBlend (re)starts output's Blend loop: src mixed across cs, written live (no EEPROM
 // save) through set. The output leaves System Load.
 func (s *Server) startBlend(output string, src aqua.BlendSource, cs [][3]byte, set func(r, g, b byte) error) {
-	s.setStatus(output, false)
+	s.setStatus(output, "", nil)
 	s.stopBlend(output)
 	s.loopMu.Lock()
 	if s.blends == nil {
@@ -286,66 +312,104 @@ func (s *Server) statusSetter(output string) aqua.StatusSetter {
 	return nil
 }
 
-// noteFarbwerkStatus records whether Farbwerk output n is in System Load; while any is,
-// software sensor 3 carries the GPU load (aqua.SetFarbwerkStatus).
-func (s *Server) noteFarbwerkStatus(n int, on bool) {
+// loadOut is an output in a load mode, with its idle and busy colors.
+type loadOut struct {
+	mode       string
+	idle, busy [3]byte
+}
+
+// noteFarbwerkLoad records the load mode Farbwerk output n is in ("" for none); while any
+// output is in a load mode, that mode's software sensor carries its load
+// (aqua.SetFarbwerkLoad).
+func (s *Server) noteFarbwerkLoad(n int, mode string) {
+	if aqua.LoadSpecOf(mode) == nil {
+		mode = ""
+	}
 	s.loopMu.Lock()
 	if s.fwStatus == nil {
-		s.fwStatus = map[int]bool{}
+		s.fwStatus = map[int]string{}
 	}
-	if on {
-		s.fwStatus[n] = true
+	if mode != "" {
+		s.fwStatus[n] = mode
 	} else {
 		delete(s.fwStatus, n)
 	}
-	any := len(s.fwStatus) > 0
+	on := map[string]bool{}
+	for _, m := range s.fwStatus {
+		on[m] = true
+	}
 	s.loopMu.Unlock()
-	aqua.SetFarbwerkStatus(any)
+	for _, m := range aqua.LoadModeNames {
+		aqua.SetFarbwerkLoad(m, on[m])
+	}
 }
 
-// setStatus puts output in or out of System Load and restarts the status loop for the
-// outputs still in it, so choosing another mode on one device leaves the others in System
-// Status. Putting an output in System Load also stops its Blend loop.
-func (s *Server) setStatus(output string, on bool) {
-	if on {
+// setStatus puts output in load mode mode ("sysload" or "status") with the request's colors
+// (idle, busy; defaults where missing), or out of both ("") and restarts the loops of the
+// modes it left or joined, so choosing another mode on one device leaves the others as they
+// are. Putting an output in a load mode also stops its Blend loop.
+func (s *Server) setStatus(output, mode string, cs [][3]byte) {
+	spec := aqua.LoadSpecOf(mode)
+	if spec != nil {
 		s.stopBlend(output)
 	}
+	var want loadOut
+	if spec != nil {
+		idle, busy := spec.LoadColors(cs)
+		want = loadOut{mode: mode, idle: idle, busy: busy}
+	}
 	s.loopMu.Lock()
-	if s.statusOuts[output] == on {
-		s.loopMu.Unlock()
+	defer s.loopMu.Unlock()
+	cur, in := s.statusOuts[output]
+	if (spec == nil && !in) || (in && cur == want) {
 		return
 	}
 	if s.statusOuts == nil {
-		s.statusOuts = map[string]bool{}
+		s.statusOuts = map[string]loadOut{}
 	}
-	if on {
-		s.statusOuts[output] = true
+	if spec != nil {
+		s.statusOuts[output] = want
 	} else {
 		delete(s.statusOuts, output)
 	}
-	old := s.status
-	s.status = nil
-	var outs []aqua.StatusSetter
+	if in && cur.mode != mode {
+		s.restartLoad(cur.mode)
+	}
+	if spec != nil {
+		s.restartLoad(mode)
+	}
+}
+
+// restartLoad restarts load mode mode's loop for the outputs now in it. Called with loopMu
+// held (the loops never take it, so halting one can't deadlock).
+func (s *Server) restartLoad(mode string) {
+	spec := aqua.LoadSpecOf(mode)
+	old := s.status[mode]
+	delete(s.status, mode)
+	var outs []aqua.StatusOut
 	var names []string
 	for _, o := range []string{"d5pump", "d5rgbpx", "hfn", "leakshield"} {
-		if s.statusOuts[o] {
-			if set := s.statusSetter(o); set != nil {
-				outs = append(outs, set)
-				names = append(names, o)
-			}
+		lo, ok := s.statusOuts[o]
+		if !ok || lo.mode != mode {
+			continue
+		}
+		if set := s.statusSetter(o); set != nil {
+			outs = append(outs, aqua.StatusOut{Set: set, Idle: lo.idle, Busy: lo.busy})
+			names = append(names, fmt.Sprintf("%s (#%02x%02x%02x idle, #%02x%02x%02x busy)", o,
+				lo.idle[0], lo.idle[1], lo.idle[2], lo.busy[0], lo.busy[1], lo.busy[2]))
 		}
 	}
-	old.halt() // the old loop never takes loopMu, so this can't deadlock
+	old.halt()
 	if len(outs) > 0 {
-		s.status = startLoop(func(stop <-chan struct{}) {
-			aqua.RunStatusUntil(stop, 3*time.Second, outs...)
+		if s.status == nil {
+			s.status = map[string]*loop{}
+		}
+		s.status[mode] = startLoop(func(stop <-chan struct{}) {
+			aqua.RunLoadUntil(stop, 3*time.Second, spec, outs...)
 		})
-	}
-	s.loopMu.Unlock()
-	if len(outs) > 0 {
-		log.Printf("status mode: driving %s from GPU load (white idle / orange busy)", strings.Join(names, ", "))
+		log.Printf("%s: driving %s from %s load (busy at %.0f%%)", spec.Label, strings.Join(names, ", "), spec.Source, spec.Threshold)
 	} else if old != nil {
-		log.Printf("status mode: off")
+		log.Printf("%s: off", spec.Label)
 	}
 }
 
@@ -436,11 +500,13 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 	if s.getHFN() != nil {
 		hlm := &mv1.LightingModes{}
 		fn := "Color"
-		sn := "System Load"
 		hlm.LightingMode = append(hlm.LightingMode,
-			&mv1.LightingModes_LightingMode{Name: "static", FrontendName: &fn, MinColors: 1, MaxColors: 1},
-			&mv1.LightingModes_LightingMode{Name: "status", FrontendName: &sn, MinColors: 0, MaxColors: 0},
-		)
+			&mv1.LightingModes_LightingMode{Name: "static", FrontendName: &fn, MinColors: 1, MaxColors: 1})
+		for _, m := range aqua.LoadModeNames {
+			label := aqua.LoadModes[m].Label
+			hlm.LightingMode = append(hlm.LightingMode,
+				&mv1.LightingModes_LightingMode{Name: m, FrontendName: &label, MinColors: 0, MaxColors: 2})
+		}
 		devs = append(devs, &mv1.Device{
 			Id:   hfnID,
 			Name: "Aquacomputer High Flow Next (RGB)",
@@ -559,7 +625,7 @@ func (s *Server) FixedDuty(_ context.Context, req *dsv1.FixedDutyRequest) (*dsv1
 	owned := s.brightOwned
 	s.brightMu.Unlock()
 	if owned {
-		log.Printf("fixed duty: D5 Next brightness is set in the aquapx settings window; ignoring CoolerControl's %d%%", req.GetDuty())
+		log.Printf("fixed duty: D5 Next brightness is set in the Aquapx Settings window; ignoring CoolerControl's %d%%", req.GetDuty())
 		return &dsv1.FixedDutyResponse{}, nil
 	}
 	if err := s.setBrightness(int(req.GetDuty())); err != nil {
@@ -585,6 +651,24 @@ func (s *Server) setBrightness(pct int) error {
 }
 
 // setStrips sets the D5 Next's Strips switch (aquasuite's LEDs on/off).
+// setLeakshieldLeds sets the LEAKSHIELD's Strips switch (if strips is set) and brightness
+// (if bright >= 0).
+func (s *Server) setLeakshieldLeds(strips *bool, bright int) error {
+	ls := s.getLS()
+	if ls == nil {
+		return fmt.Errorf("LEAKSHIELD not connected")
+	}
+	if strips != nil {
+		if err := ls.SetStrips(*strips); err != nil {
+			return err
+		}
+	}
+	if bright >= 0 {
+		return ls.SetMasterBrightness(bright)
+	}
+	return nil
+}
+
 func (s *Server) setStrips(on bool) error {
 	dev := s.getDev()
 	if dev == nil {
@@ -612,13 +696,15 @@ func (s *Server) Lighting(ctx context.Context, req *dsv1.LightingRequest) (*dsv1
 	if key := outputKey(req.GetDeviceId(), req.GetChannelId()); key != "" {
 		s.noteCCLighting(key, req)
 		if s.isPageOwned(key) {
-			log.Printf("lighting: %s is set on the aquapx settings page; ignoring CoolerControl's %s", key, req.GetSetting().GetMode())
+			log.Printf("lighting: %s is set in the settings window; ignoring CoolerControl's %s",
+				outputLabel(key), modeLabel(key, req.GetSetting().GetMode()))
 			return &dsv1.LightingResponse{}, nil
 		}
 	}
 	resp, err := s.lighting(ctx, req)
 	if err != nil {
-		log.Printf("lighting: device=%s channel=%s mode=%s failed: %v", req.GetDeviceId(), req.GetChannelId(), req.GetSetting().GetMode(), err)
+		log.Printf("lighting: %s: %s from CoolerControl failed: %v", channelLabel(req.GetDeviceId(), req.GetChannelId()),
+			channelModeLabel(req.GetDeviceId(), req.GetChannelId(), req.GetSetting().GetMode()), err)
 	}
 	return resp, err
 }
@@ -632,7 +718,8 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 	if cs := st.GetColors(); len(cs) > 0 {
 		r, g, b = byte(cs[0].GetR()), byte(cs[0].GetG()), byte(cs[0].GetB())
 	}
-	log.Printf("lighting: device=%s channel=%s mode=%s colors=%d", req.GetDeviceId(), req.GetChannelId(), st.GetMode(), len(st.GetColors()))
+	log.Printf("lighting: %s: %s%s", channelLabel(req.GetDeviceId(), req.GetChannelId()),
+		channelModeLabel(req.GetDeviceId(), req.GetChannelId(), st.GetMode()), colorsNote(st.GetColors()))
 	// Farbwerk outputs are independent of the other devices and of the status loop.
 	if req.GetDeviceId() == fwID {
 		f := s.getFW()
@@ -668,7 +755,7 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 		if err := f.Apply(n, st.GetMode(), c1, c2); err != nil {
 			return nil, err
 		}
-		s.noteFarbwerkStatus(n, st.GetMode() == "status")
+		s.noteFarbwerkLoad(n, st.GetMode())
 		return &dsv1.LightingResponse{}, nil
 	}
 	// The D5 Next's RGBpx LED output is independent of the pump ring and the status loop.
@@ -679,11 +766,11 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 		if dev == nil {
 			return &dsv1.LightingResponse{}, nil
 		}
-		if st.GetMode() == "status" {
-			s.setStatus("d5rgbpx", true)
+		if aqua.LoadSpecOf(st.GetMode()) != nil {
+			s.setStatus("d5rgbpx", st.GetMode(), reqColors(st))
 			return &dsv1.LightingResponse{}, nil
 		}
-		s.setStatus("d5rgbpx", false)
+		s.setStatus("d5rgbpx", "", nil)
 		if src, ok := aqua.BlendModeSource(st.GetMode()); ok {
 			s.startBlend("d5rgbpx", src, reqColors(st), func(r, g, b byte) error { return dev.SetColorLive(true, r, g, b) })
 			return &dsv1.LightingResponse{}, nil
@@ -701,8 +788,8 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 	if out == "" {
 		return nil, fmt.Errorf("unknown device %q", req.GetDeviceId())
 	}
-	if st.GetMode() == "status" {
-		s.setStatus(out, true)
+	if aqua.LoadSpecOf(st.GetMode()) != nil {
+		s.setStatus(out, st.GetMode(), reqColors(st))
 		return &dsv1.LightingResponse{}, nil
 	}
 	if src, ok := aqua.BlendModeSource(st.GetMode()); ok && out != "hfn" {
@@ -712,8 +799,8 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 		}
 		return &dsv1.LightingResponse{}, nil
 	}
-	// Any other mode takes this output out of System Load and Blend.
-	s.setStatus(out, false)
+	// Any other mode takes this output out of the load modes and Blend.
+	s.setStatus(out, "", nil)
 	s.stopBlend(out)
 	switch out {
 	case "leakshield":
@@ -740,19 +827,60 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 	return &dsv1.LightingResponse{}, nil
 }
 
+// usbBackWait is how long resetUSB waits for a reset device to be back on the bus;
+// usbBackSettle how long it waits before deciding the device didn't drop off at all.
+var (
+	usbBackWait   = 15 * time.Second
+	usbBackSettle = 3 * time.Second
+)
+
 // resetUSB resets a device on the USB bus (the same as `usbreset`), for when it stops
-// answering. The plugin's open handles keep working afterwards.
+// answering, and returns once the device is back on the bus: some (the Farbwerk) drop off
+// for a few seconds after a reset and come back with a new device number, and a second reset
+// meanwhile fails with "no such device". So the settings window's and the plugin page's
+// buttons, which wait for the answer, stay disabled until then, and a reset asked for while
+// one is still under way is refused. The plugin's open handles keep working afterwards.
 func (s *Server) resetUSB(device string) error {
-	if _, ok := aqua.USBDeviceByKey(device); !ok {
+	d, ok := aqua.USBDeviceByKey(device)
+	if !ok {
 		return fmt.Errorf("unknown device %q", device)
 	}
+	s.resetMu.Lock()
+	if s.resetting == nil {
+		s.resetting = map[string]bool{}
+	}
+	if s.resetting[device] {
+		s.resetMu.Unlock()
+		return fmt.Errorf("the %s is still coming back from the last reset; try again in a few seconds", d.Label)
+	}
+	s.resetting[device] = true
+	s.resetMu.Unlock()
+	defer func() {
+		s.resetMu.Lock()
+		delete(s.resetting, device)
+		s.resetMu.Unlock()
+	}()
+
+	before, _ := aqua.USBNodeOf(d)
 	log.Printf("usb reset: %s", device)
 	if err := aqua.USBReset(device); err != nil {
 		log.Printf("usb reset: %v", err)
 		return err
 	}
-	log.Printf("usb reset: %s done", device)
-	return nil
+	start := time.Now()
+	for {
+		time.Sleep(250 * time.Millisecond)
+		node, err := aqua.USBNodeOf(d)
+		back := err == nil && (node != before || time.Since(start) >= usbBackSettle)
+		if back {
+			log.Printf("usb reset: %s done, back on the bus after %v", device, time.Since(start).Round(100*time.Millisecond))
+			return nil
+		}
+		if time.Since(start) >= usbBackWait {
+			log.Printf("usb reset: %s hasn't come back on the bus after %v", device, usbBackWait)
+			return fmt.Errorf("the %s was reset but hasn't come back on the USB bus after %v", d.Label, usbBackWait)
+		}
+	}
 }
 
 // noteSensorSource records the source output's sensor mode follows (src "": not a sensor

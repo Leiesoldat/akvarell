@@ -69,11 +69,14 @@ func LeakshieldEffects() []string {
 	return names
 }
 
-// LeakshieldLightingModes is the LEAKSHIELD's CoolerControl mode catalog, in aquasuite's order.
-// Sensor-controlled modes (datasource.go) follow the effects.
+// LeakshieldLightingModes is the LEAKSHIELD's CoolerControl mode catalog, in aquasuite's order:
+// its effects, which follow a data source through their own settings, so the separate sensor
+// modes and Blend modes aren't offered any more (2026-12-04, as on the D5 Next; the CLI keeps
+// them, see LeakshieldSensorModes).
 func LeakshieldLightingModes() []LightingMode {
-	return append([]LightingMode{
-		{"status", "System Load", 0, 0},
+	return []LightingMode{
+		{"sysload", "System Load", 0, 2},
+		{"status", "Gaming Load", 0, 2},
 		{"off", "Off", 0, 0},
 		{"rainbow", "Rotating Rainbow", 0, 0},
 		{"swipingrainbow", "Swiping Rainbow", 0, 0},
@@ -91,7 +94,22 @@ func LeakshieldLightingModes() []LightingMode {
 		{"colorswitch", "Color Switch", 0, 0},
 		{"bargraph", "Bar Graph", 0, 0},
 		{"colorgradient", "Color Gradient", 0, 0},
-	}, append(dsLightingModes(LeakshieldSources, dsBright, dsSat, dsGrad, dsSwitch, dsBar), BlendLightingModes()...)...)
+	}
+}
+
+// LeakshieldSensorModes are the LEAKSHIELD's sensor modes (datasource.go), no longer offered
+// to CoolerControl or the settings window.
+func LeakshieldSensorModes() []LightingMode {
+	return dsLightingModes(LeakshieldSources, dsBright, dsSat, dsGrad, dsSwitch, dsBar)
+}
+
+// LeakshieldRetiredMode reports whether mode is a sensor or Blend mode the LEAKSHIELD no longer
+// offers (settings saved with one are dropped, so it follows CoolerControl).
+func LeakshieldRetiredMode(mode string) bool {
+	if _, ok := BlendModeSource(mode); ok {
+		return true
+	}
+	return DataSourceOfMode(mode, LeakshieldSources) != ""
 }
 
 // lsApplyEffect writes effect name's captured block into cfg and, for single-color effects,
@@ -132,6 +150,41 @@ func (l *Leakshield) SetEffect(name string, r, g, b byte) error {
 	}
 	if err := lsApplyEffect(cfg, name, true, r, g, b); err != nil {
 		return err
+	}
+	return l.writeConfig(cfg)
+}
+
+// SetEffectParams writes the settings of mode (just applied): all of them for modes
+// EffectHasParams lists, only Attenuation for the sensor modes. The LEAKSHIELD's effect block
+// [577:644] has the D5 Next's layout (2026-12-04 capture: Rotating rainbow's speed +19..20,
+// color range +21..22, reverse +2, source +3..4, ranges +7..10 / +13..16, attenuation
+// +5 / +6, control flags +1), so D5 Next's definitions apply, with the LEAKSHIELD's sources.
+func (l *Leakshield) SetEffectParams(mode string, p EffectParams) error {
+	if pr := p.ProblemForOn(mode, LeakshieldEffectSources); pr != "" {
+		return fmt.Errorf("bad effect settings: %s", pr)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cfg, err := l.readConfig()
+	if err != nil {
+		return err
+	}
+	blk := cfg[lsOffEffect:lsOffBlockEnd]
+	effect := mode
+	if m, ok := lsDSModes[mode]; ok {
+		effect = m.kind.effect
+	}
+	if name := leakshieldEffectName(blk[0]); name != effect {
+		return fmt.Errorf("the LEAKSHIELD shows %q, not %q", name, mode)
+	}
+	switch {
+	case EffectHasParams(mode):
+		src, _ := SourceByName(LeakshieldEffectSources, p.Source) // checked by ProblemForOn
+		d5ApplyParams(blk, EffectDefs[mode], p, src)
+	case EffectHasAttenuation(mode):
+		d5ApplyAttenuation(blk, p)
+	default:
+		return fmt.Errorf("%q has no settings aquapx can set", mode)
 	}
 	return l.writeConfig(cfg)
 }

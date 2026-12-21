@@ -127,6 +127,27 @@ brightness full→50%→full, pastel green (50% saturation).
 
 ## LEAKSHIELD effects (decoded 2026-11-26)
 
+**Effect settings (decoded 2026-12-04)**: an aquasuite capture of Rotating rainbow on the
+LEAKSHIELD, changing each setting in turn, shows its block [577:644] has the D5 Next's effect
+block layout byte for byte (see "D5 Next effect settings"): speed +19..20, color range
++21..22, reverse direction 0x02 at +2, data source +3..4 (Pressure 0x0000, aquasuite's
+default; Pump Speed 0x0004) with its range 0–1000 mbar written to +7..10 and +13..16,
+attenuation rising +5 / falling +6, speed / brightness by data source 0x40 / 0x80 at +1.
+aquapx applies the D5 Next's effect definitions to it (`Leakshield.SetEffectParams`).
+
+**Color gradient (LEAKSHIELD only, decoded 2026-12-04)** uses Bar graph's layout: colors in
+slots 2–5 (+51, +55, +59, +63), the first at the bar's start and one at each limit; the
+number of limits (colors − 1) at +25..26; the limits at +27.. (u16, in the data source's
+units); the bar's ends at +19..20 / +21..22 (0–1000 by default, also with no data source);
+rotation +23..24 (0–100); reverse direction 0x08 and reverse rotation 0x10 at +2 (0x07 set by
+default). The data source is optional and can control the rotation (0x40 at +1, range
++7..10). aquasuite allows up to 3 limits (4 colors).
+
+**Strips and brightness (decoded 2026-12-04)**, aquasuite's bar under the LEAKSHIELD's effect:
+Strips is bit 0x02 of byte **573** (set = off, as on the D5 Next; confirmed on hardware: the
+capture's 0x06 → 0x04 was turning it on), the brightness byte
+**571**, 0x00–0xff for 0–100 % (0xff → 0xb3 → 0x59 → 0x1b → 0x00 in the capture).
+
 From one aquasuite capture stepping through every effect in order (base color red). Only
 **[577:644]** changes between effects; every write's CRC validated.
 
@@ -159,8 +180,9 @@ From one aquasuite capture stepping through every effect in order (base color re
 | **Bar graph** | `bargraph` | **0x0d** | — (5-color palette; source/range params at 579+) |
 | **Color gradient** | `colorgradient` | **0x21** | — (gradient stops) |
 
-- Not yet decoded: the individual parameter fields (speed, direction) and editing the extra
-  palette colors. The data source and range are decoded (next section).
+- The parameter fields (speed, direction, ...) and the extra palette colors follow the D5
+  Next's effect definitions, since the block layouts match (see "Effect settings (decoded
+  2026-12-04)" above); the data source and range are in the next section.
 
 ## Data-source (sensor-controlled) effects (decoded 2026-11-28)
 
@@ -582,6 +604,14 @@ In the capture, sensor 1 (the user's "Cooling Delta") went 0.98–1.17 °C and s
 Core") 22–23 °C; sensors 3–8 were unset. The Farbwerk's report `0x04` is the same idea with 4
 sensors (flags first). With this, aquapx can feed the D5 Next's software sensors 1–8, and they
 can become selectable data sources (todo: Selectable software sensors).
+
+This is the vendor interface (IF0), not the HID one, so aquapx sends it through usbfs: claim
+interface 0, one bulk transfer to EP 0x02, release (`aqua.D5SetSoftwareSensors`, CLI
+`aquapx d5 softsensor`). The kernel's `aquacomputer_d5next` driver shows the sensors back,
+read-only, as hwmon `temp2`..`temp9` ("Virtual sensor 1..8"); unset ones have no reading.
+Checked on hardware 2026-12-07: a value sent once reads back through the driver and is kept
+for about 15 seconds, then the sensor goes back to unset, so it has to be resent (aquasuite
+sends once a second).
 
 ### Farbwerk solid colors (2026-12-01)
 

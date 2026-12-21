@@ -1,4 +1,4 @@
-# aquapx settings (Qt6 window)
+# Aquapx Settings (Qt6 window)
 
 A standalone Qt6 window for all of aquapx's settings, with a tab per device: **D5 Next** (Pump ring, RGBpx LED), **LEAKSHIELD** and **Farbwerk** (RGB
 Output 1-4). Every output has the same panel:
@@ -82,8 +82,13 @@ Export it from the distrobox so it runs with the container's Qt:
 ```
 # inside the distrobox, in this directory:
 distrobox-export --bin "$(pwd)/build/aquapx-settings-qt" --export-path ~/.local/bin
-cp aquapx-settings-qt.desktop ~/.local/share/applications/
+cmake --install build --component desktop --prefix ~/.local   # menu entry and icon
 ```
+
+A local build and the AppImage can be used side by side: the local build's app ID is
+`aquapx-settings-qt` and the AppImage's is `aquapx-settings-appimage`, so each has its own
+`.desktop` entry (the AppImage writes a hidden one in `~/.local/share/applications` when it
+starts) and KDE shows the right icon in the title bar for either.
 
 The plugin must be installed with `sudo bash install.sh` from your user account: that records
 your uid in the plugin directory (`ui-owner`), and the plugin makes the socket yours. The

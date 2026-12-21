@@ -24,7 +24,7 @@ import (
 func main() {
 	// Keep the recent log for the plugin page's "Plugin log" section too (journald still gets it).
 	log.SetOutput(io.MultiWriter(os.Stderr, service.PluginLog))
-	log.Printf("aquapx-plugin starting, build %s", buildID())
+	log.Printf("plugin: starting, build %s", buildID())
 	sock := os.Getenv("AQUAPX_SOCK")
 	if sock == "" {
 		sock = "/run/aquapx.sock"
@@ -36,6 +36,12 @@ func main() {
 	svc := service.New()
 	// Outputs set in the settings window ignore CoolerControl from the first request on.
 	svc.LoadPageOwned(aqua.SettingsPath())
+	// The software sensors' sources, so the feeds start with them (the settings loop keeps
+	// them up to date from then on).
+	if st, err := aqua.LoadSettings(aqua.SettingsPath()); err == nil {
+		aqua.SetSoftSensorConfig(st.SoftSensors)
+	}
+	go aqua.RunD5SoftSensors(nil)
 	lis, err := net.Listen("unix", sock)
 	if err != nil {
 		log.Fatalf("listen on %s: %v", sock, err)
@@ -58,38 +64,67 @@ func main() {
 	// once it's set, and the pump goroutine below is what unblocks ListDevices.
 	if f, err := aqua.OpenHighFlowNext(); err == nil {
 		svc.SetHFN(f)
-		log.Println("High Flow Next opened; lighting channel published")
+		log.Println("High Flow Next: opened; lighting channel published")
 	} else {
-		log.Printf("High Flow Next not available: %v (continuing without it)", err)
+		log.Printf("High Flow Next: not connected (%v); continuing without it", err)
 	}
 
 	// LEAKSHIELD: best-effort like the High Flow Next.
 	if l, err := aqua.OpenLeakshield(); err == nil {
 		svc.SetLeakshield(l)
-		log.Println("LEAKSHIELD opened; lighting channel published")
+		log.Println("LEAKSHIELD: opened; lighting channel published")
 	} else {
-		log.Printf("LEAKSHIELD not available: %v (continuing without it)", err)
+		log.Printf("LEAKSHIELD: not connected (%v); continuing without it", err)
 	}
 
 	// Farbwerk: best-effort like the High Flow Next. Opening it also starts the software
 	// sensor feed (CPU/GPU temperature) its temperature modes follow.
 	if f, err := aqua.OpenFarbwerk(); err == nil {
 		svc.SetFarbwerk(f)
-		log.Println("Farbwerk opened; output channels published, software sensors fed")
+		log.Println("Farbwerk: opened; output channels published, software sensors fed")
 	} else {
-		log.Printf("Farbwerk not available: %v (continuing without it)", err)
+		log.Printf("Farbwerk: not connected (%v); continuing without it", err)
 	}
 
+	// D5 Next: retried, since it can be slow to open right after boot. Without one connected
+	// it isn't waited for, so ListDevices answers at once (issue #10: CoolerControl removes a
+	// plugin whose ListDevices takes too long). Retries every second for the first few
+	// seconds (while ListDevices waits), then every 10 s for up to 2 minutes, logging only the
+	// first failure and the outcome.
 	go func() {
+		if !aqua.D5NextConnected() {
+			svc.NoD5Next()
+			log.Println("D5 Next: not connected; continuing without it")
+			return
+		}
+		const giveUp = 2 * time.Minute
+		start := time.Now()
 		for attempt := 1; ; attempt++ {
 			d, err := aqua.OpenD5Next()
 			if err == nil {
+				listed := svc.D5NextListed()
 				svc.SetDevice(d)
-				log.Println("D5 Next opened; lighting channel published")
+				if listed {
+					log.Printf("D5 Next: opened after %d attempts, after CoolerControl listed the devices; "+
+						"restart coolercontrold to see its lighting channels", attempt)
+				} else {
+					log.Println("D5 Next: opened; lighting channel published")
+				}
 				return
 			}
-			log.Printf("open D5 Next attempt %d failed: %v; retrying in 3s", attempt, err)
-			time.Sleep(3 * time.Second)
+			if attempt == 1 {
+				log.Printf("D5 Next: open failed (%v); retrying", err)
+			}
+			if time.Since(start) >= giveUp {
+				svc.NoD5Next()
+				log.Printf("D5 Next: still can't open it after %d attempts (%v); giving up until the plugin restarts", attempt, err)
+				return
+			}
+			wait := time.Second
+			if attempt >= 5 {
+				wait = 10 * time.Second
+			}
+			time.Sleep(wait)
 		}
 	}()
 
@@ -109,7 +144,7 @@ func main() {
 		}
 	}()
 
-	log.Printf("aquapx device-service listening on %s", sock)
+	log.Printf("plugin: device service listening on %s", sock)
 	if err := srv.Serve(lis); err != nil {
 		log.Fatalf("serve: %v", err)
 	}

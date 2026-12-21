@@ -6,6 +6,7 @@
 // internal/service/uisock.go): one JSON object per line each way.
 
 #include "lighting.h"
+#include "softsensors.h"
 
 #include <QApplication>
 #include <QTabWidget>
@@ -35,6 +36,13 @@
 #include <QWidget>
 
 #include <algorithm>
+#include "themes.h"
+
+#include <QIcon>
+#include <QFileInfo>
+#include <QDir>
+#include <QStandardPaths>
+
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -57,7 +65,7 @@ static QString socketPath()
 }
 
 // call sends one request and returns the response, or an error message in *err.
-static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
+static std::optional<QJsonObject> call(const QJsonObject &req, QString *err, int answerMs = 5000)
 {
     QLocalSocket s;
     s.connectToServer(socketPath());
@@ -73,7 +81,7 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
         return std::nullopt;
     }
     while (!s.canReadLine()) {
-        if (!s.waitForReadyRead(5000)) {
+        if (!s.waitForReadyRead(answerMs)) {
             *err = QStringLiteral("No answer from the aquapx plugin");
             return std::nullopt;
         }
@@ -95,12 +103,80 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
 // ---------------------------------------------------------------------------------------------
 // Window
 
+// App IDs: a local build is aquapx-settings-qt (its .desktop entry and icon installed with
+// cmake --install … --component desktop); an AppImage is aquapx-settings-appimage. KDE takes a
+// Wayland window's title bar icon from the .desktop file named after its app ID, so with
+// separate IDs a local build and an AppImage never share (or overwrite) an entry, and switching
+// between them needs no cleanup.
+inline const QString kLocalAppId = QStringLiteral("aquapx-settings-qt");
+inline const QString kAppImageAppId = QStringLiteral("aquapx-settings-appimage");
+
+// writeIfChanged writes data to path (making its folder) unless the file already holds it.
+inline void writeIfChanged(const QString &path, const QByteArray &data)
+{
+    QFile f(path);
+    if (f.open(QIODevice::ReadOnly)) {
+        const bool same = f.readAll() == data;
+        f.close();
+        if (same)
+            return;
+    }
+    QDir().mkpath(QFileInfo(path).path());
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                     QFileDevice::ReadOther);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(data);
+}
+
+// registerAppImageDesktopEntry gives an AppImage the desktop entry for its app ID
+// (aquapx-settings-appimage.desktop): Gear Lever names its own entry differently, so without
+// this the title bar had no icon. The entry is hidden from menus (NoDisplay; Gear Lever's is
+// the visible one) and points at this AppImage; rewritten only when it changes. It also
+// removes the hidden aquapx-settings-qt entry an earlier AppImage (before the separate IDs)
+// wrote, which would otherwise give a local build the AppImage's entry.
+inline void registerAppImageDesktopEntry()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (appImage.isEmpty())
+        return;
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QString icons = data + QStringLiteral("/icons/hicolor/256x256/apps/");
+    const QString apps = data + QStringLiteral("/applications/");
+
+    const QString oldEntry = apps + kLocalAppId + QStringLiteral(".desktop");
+    QFile old(oldEntry);
+    if (old.open(QIODevice::ReadOnly)) {
+        const QByteArray cur = old.readAll();
+        old.close();
+        if (cur.contains("NoDisplay=true") && cur.contains("aquapx-settings-qt-appimage.png"))
+            QFile::remove(oldEntry);
+    }
+    QFile::remove(icons + QStringLiteral("aquapx-settings-qt-appimage.png"));
+
+    const QString iconPath = icons + kAppImageAppId + QStringLiteral(".png");
+    QFile res(QStringLiteral(":/icons/aquapx-settings-256.png"));
+    if (res.open(QIODevice::ReadOnly))
+        writeIfChanged(iconPath, res.readAll());
+    const QString entry = QStringLiteral("[Desktop Entry]\nType=Application\nName=Aquapx Settings\n"
+                                         "Exec=\"%1\"\nIcon=%2\nStartupWMClass=%3\nNoDisplay=true\n"
+                                         "Terminal=false\n")
+                              .arg(appImage, iconPath, kAppImageAppId);
+    writeIfChanged(apps + kAppImageAppId + QStringLiteral(".desktop"), entry.toUtf8());
+}
+
+// themes is the window's ThemeManager (made once the application exists).
+inline ThemeManager &themes()
+{
+    static ThemeManager m;
+    return m;
+}
+
 class Window : public QWidget
 {
 public:
     Window()
     {
-        setWindowTitle(QStringLiteral("aquapx settings"));
+        setWindowTitle(QStringLiteral("Aquapx Settings"));
         resize(1060, 760);
 
         struct Spec {
@@ -142,12 +218,30 @@ public:
             s->setWidget(w);
             return s;
         };
+        // Software sensors: what the plugin feeds each (aquasuite fills them on Windows).
+        auto *d5Soft = new SoftSensorPanel(
+            QStringLiteral("d5next"), 8, QStringList(8, QString()),
+            QStringLiteral("The plugin sends these to the D5 Next once a second. Effects on the pump ring and the RGBpx LED "
+                           "can follow them as Soft. Sensor 1\u20138 under Select data source. The D5 Next keeps a value "
+                           "about 15 seconds, so a sensor goes back to unset when its source has no reading or the plugin "
+                           "stops."));
+        auto *fwSoft = new SoftSensorPanel(
+            QStringLiteral("farbwerk"), 4,
+            QStringList(4, QString()),
+            QStringLiteral("The plugin sends these to the Farbwerk once a second; its Software Sensor 1\u20134 modes "
+                           "follow them. While an output is in System Load, software sensor 3 carries the CPU load instead, "
+                           "and while one is in Gaming Load, software sensor 4 carries the GPU load."));
+        softPanels_ = {d5Soft, fwSoft};
+        for (SoftSensorPanel *sp : softPanels_)
+            sp->onChanged = [this] { scheduleSave(); };
         auto *d5 = new QTabWidget;
         d5->addTab(scrolled(panels_[0]), QStringLiteral("Pump ring"));
         d5->addTab(scrolled(panels_[1]), QStringLiteral("RGBpx LED"));
+        d5->addTab(scrolled(d5Soft), QStringLiteral("Software sensors"));
         auto *fw = new QTabWidget;
         for (int n = 1; n <= 4; n++)
             fw->addTab(scrolled(panels_[2 + n]), QStringLiteral("RGB Output %1").arg(n));
+        fw->addTab(scrolled(fwSoft), QStringLiteral("Software sensors"));
         auto *tabs = new QTabWidget;
         tabs->addTab(d5, QStringLiteral("D5 Next"));
         tabs->addTab(scrolled(panels_[2]), QStringLiteral("LEAKSHIELD"));
@@ -177,8 +271,20 @@ public:
             "QToolButton:hover { background: #cc4339; }"
             "QToolButton:disabled { background: #6b4a47; color: #d8c8c6; }"
             "QToolButton::menu-indicator { image: none; }"));
+        // Color theme: the system's look, or one of a few popular palettes (kept between runs).
+        auto *theme = new QComboBox;
+        theme->addItem(QStringLiteral("System"), QStringLiteral("system"));
+        for (const ColorTheme &t : colorThemes())
+            theme->addItem(t.name, t.id);
+        theme->setCurrentIndex(std::max(0, theme->findData(ThemeManager::saved())));
+        theme->setToolTip(QStringLiteral("Color theme of this window"));
+        connect(theme, &QComboBox::currentIndexChanged, this,
+                [theme] { themes().apply(theme->currentData().toString()); });
         auto *bar = new QHBoxLayout;
         bar->addWidget(status_, 1);
+        bar->addWidget(new QLabel(QStringLiteral("Theme")));
+        bar->addWidget(theme);
+        bar->addSpacing(8);
         bar->addWidget(resetUSB_);
         bar->addSpacing(8);
         bar->addWidget(reload);
@@ -279,6 +385,10 @@ private:
                                      m.value(QStringLiteral("desc")).toString(), m.value(QStringLiteral("params")).toBool(),
                                      m.value(QStringLiteral("attenuation")).toBool(),
                                      parseFx(m.value(QStringLiteral("effect")).toObject())});
+                    for (const QJsonValue &d : m.value(QStringLiteral("defaults")).toArray())
+                        modes.back().defaults << d.toString();
+                    for (const QJsonValue &d : m.value(QStringLiteral("color_labels")).toArray())
+                        modes.back().colorLabels << d.toString();
                 }
                 return modes;
             };
@@ -289,7 +399,8 @@ private:
                 const QJsonObject so = sv.toObject();
                 sources.push_back({so.value(QStringLiteral("name")).toString(), so.value(QStringLiteral("label")).toString(),
                                    so.value(QStringLiteral("unit")).toString(), so.value(QStringLiteral("from")).toInt(),
-                                   so.value(QStringLiteral("to")).toInt()});
+                                   so.value(QStringLiteral("to")).toInt(), so.value(QStringLiteral("min")).toInt(0),
+                                   so.value(QStringLiteral("max")).toInt(65535)});
             }
             for (LightingPanel *p : panels_)
                 if (p->key() == key) {
@@ -312,12 +423,24 @@ private:
         const QJsonObject readings = resp->value(QStringLiteral("readings")).toObject();
         setOutputs(resp->value(QStringLiteral("outputs")).toArray());
         const int bright = resp->value(QStringLiteral("d5_brightness_now")).toInt(-1);
+        const QJsonValue lsOn = resp->value(QStringLiteral("ls_strips_now"));
+        const int lsStrips = lsOn.isBool() ? int(lsOn.toBool()) : -1;
+        const int lsBright = resp->value(QStringLiteral("ls_brightness_now")).toInt(-1);
         const QJsonObject cc = resp->value(QStringLiteral("coolercontrol")).toObject();
         for (LightingPanel *p : panels_) {
             p->setReadings(readings);
             p->load(settings_);
             p->setCoolerControl(cc);
             p->setBrightnessNow(bright);
+            p->setLeakshieldNow(lsStrips, lsBright);
+        }
+        const QJsonArray softSources = resp->value(QStringLiteral("soft_sources")).toArray();
+        const QJsonObject softFed = resp->value(QStringLiteral("soft_fed")).toObject();
+        const QJsonObject fwLoad = resp->value(QStringLiteral("farbwerk_loads")).toObject();
+        for (SoftSensorPanel *sp : softPanels_) {
+            sp->setSources(softSources);
+            sp->load(settings_);
+            sp->setFed(softFed, fwLoad);
         }
         status(QStringLiteral("Loaded."));
     }
@@ -351,12 +474,30 @@ private:
             return;
         QString err;
         status(QStringLiteral("Resetting the %1\u2026").arg(label));
-        if (!call(QJsonObject{{QStringLiteral("op"), QStringLiteral("usb_reset")}, {QStringLiteral("device"), key}}, &err)) {
+        resetUSB_->setEnabled(false); // until the device is back on the bus (the plugin waits)
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QApplication::processEvents();
+        const auto resp =
+            call(QJsonObject{{QStringLiteral("op"), QStringLiteral("usb_reset")}, {QStringLiteral("device"), key}}, &err,
+                 25000);
+        QApplication::restoreOverrideCursor();
+        resetUSB_->setEnabled(true);
+        if (!resp) {
             status(QStringLiteral("USB reset failed: %1").arg(err), true);
             return;
         }
-        status(QStringLiteral("Reset the %1's USB connection at %2.")
-                   .arg(label, QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
+        QString msg = QStringLiteral("Reset the %1's USB connection at %2; it's back on the bus.")
+                          .arg(label, QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
+        // CoolerControl also reads these through liquidctl, which keeps reading the device's old
+        // hwmon entry after a reset until coolercontrold restarts.
+        if (key == QLatin1String("d5next") || key == QLatin1String("farbwerk"))
+            QMessageBox::information(
+                this, QStringLiteral("Reset USB"),
+                msg + QStringLiteral("\n\nIf CoolerControl's log then repeats \"some temp sensors cannot be read from "
+                                     "aquacomputer_d5next kernel driver\" every second, restart CoolerControl:\n\n"
+                                     "sudo systemctl restart coolercontrold\n\nIt keeps reading the device as it was "
+                                     "before the reset."));
+        status(msg);
     }
 
     void refreshReadings()
@@ -367,11 +508,22 @@ private:
             return; // the next change or Reload reports it
         const QJsonObject readings = resp->value(QStringLiteral("readings")).toObject();
         const int bright = resp->value(QStringLiteral("d5_brightness_now")).toInt(-1);
+        const QJsonValue lsOn = resp->value(QStringLiteral("ls_strips_now"));
+        const int lsStrips = lsOn.isBool() ? int(lsOn.toBool()) : -1;
+        const int lsBright = resp->value(QStringLiteral("ls_brightness_now")).toInt(-1);
         const QJsonObject cc = resp->value(QStringLiteral("coolercontrol")).toObject();
         for (LightingPanel *p : panels_) {
             p->setReadings(readings);
             p->setCoolerControl(cc);
             p->setBrightnessNow(bright);
+            p->setLeakshieldNow(lsStrips, lsBright);
+        }
+        const QJsonArray softSources = resp->value(QStringLiteral("soft_sources")).toArray();
+        const QJsonObject softFed = resp->value(QStringLiteral("soft_fed")).toObject();
+        const QJsonObject fwLoad = resp->value(QStringLiteral("farbwerk_loads")).toObject();
+        for (SoftSensorPanel *sp : softPanels_) {
+            sp->refreshReadings(softSources);
+            sp->setFed(softFed, fwLoad);
         }
     }
 
@@ -385,6 +537,8 @@ private:
         QStringList bad;
         for (const LightingPanel *p : panels_)
             p->collect(out, bad);
+        for (const SoftSensorPanel *sp : softPanels_)
+            sp->collect(out);
         if (!bad.isEmpty()) {
             status(QStringLiteral("Not saved: %1").arg(bad.join(QStringLiteral("; "))), true);
             return false;
@@ -409,7 +563,7 @@ private:
         if (saveTimer_ && saveTimer_->isActive()) {
             saveTimer_->stop();
             if (!saveSettings() &&
-                QMessageBox::question(this, QStringLiteral("aquapx settings"),
+                QMessageBox::question(this, QStringLiteral("Aquapx Settings"),
                                       QStringLiteral("The last change wasn't saved:\n%1\n\nClose anyway?").arg(status_->text()),
                                       QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Close) {
                 e->ignore();
@@ -420,6 +574,7 @@ private:
     }
 
     std::vector<LightingPanel *> panels_;
+    std::vector<SoftSensorPanel *> softPanels_;
     QJsonObject settings_;
     QTimer *saveTimer_ = nullptr;
     QLabel *status_ = nullptr;
@@ -429,8 +584,19 @@ private:
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("aquapx-settings-qt"));
-    QApplication::setDesktopFileName(QStringLiteral("aquapx-settings-qt"));
+    // The app ID (Wayland) and WM_CLASS (X11) both follow the application name.
+    const QString appId = qEnvironmentVariableIsEmpty("APPIMAGE") ? kLocalAppId : kAppImageAppId;
+    QApplication::setApplicationName(appId);
+    QApplication::setDesktopFileName(appId);
+    QApplication::setApplicationDisplayName(QStringLiteral("Aquapx Settings"));
+    themes().apply(ThemeManager::saved()); // before the window, so it opens in its theme
+    // The icon (an LED ring around a drop): built in, for X11 and the window itself; on
+    // Wayland the taskbar takes it from the .desktop file of the same name.
+    QIcon icon;
+    for (int s : {16, 22, 24, 32, 48, 64, 128, 256})
+        icon.addFile(QStringLiteral(":/icons/aquapx-settings-%1.png").arg(s), QSize(s, s));
+    QApplication::setWindowIcon(icon);
+    registerAppImageDesktopEntry();
     Window w;
     w.show();
     return app.exec();

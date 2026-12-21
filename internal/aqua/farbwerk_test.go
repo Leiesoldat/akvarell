@@ -308,32 +308,44 @@ func TestFarbwerkAllOnConsumesSnapshot(t *testing.T) {
 	}
 }
 
-// Without a device read, the config comes from the saved copy, else the template; a damaged
-// copy falls back to the template.
-func TestFarbwerkStoredConfig(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "farbwerk-config.hex")
-	var src string
-	tpl, err := fwStoredConfig(path, &src)
-	if err != nil || src != "template" {
-		t.Fatalf("no saved copy: src=%q err=%v", src, err)
+// Issue #11: when the config can't be read and none was read from or written to this
+// Farbwerk since it was opened, a change is refused: no config write, no save report.
+func TestFarbwerkNoWriteWithoutRead(t *testing.T) {
+	fastFWTiming(t)
+	f, d := newFakeFW(t)
+	d.failGet = true
+	if err := f.Apply(4, "static", &[3]byte{0, 0, 255}, nil); err == nil {
+		t.Fatal("Apply wrote without a config read from the device")
 	}
-	o4, _ := fwBlock(4)
-	if tpl[o4+fwOffStrip] != 0 {
-		t.Errorf("template output 4 strip type = %d, want 0 (Green/Red/Blue)", tpl[o4+fwOffStrip])
+	if len(d.writes) != 0 || len(d.saves) != 0 {
+		t.Errorf("sent %d config writes and %d saves, want none", len(d.writes), len(d.saves))
 	}
-	_ = fwApply(tpl, 4, "static", &[3]byte{0, 0, 255}, nil)
-	fwFixCRC(tpl)
-	if err := saveFile(path, []byte(hex.EncodeToString(tpl)+"\n")); err != nil {
+}
+
+// Once a config was read from this Farbwerk, a later failed read uses that copy (with the
+// plugin's own writes since), not anything older.
+func TestFarbwerkSessionCopy(t *testing.T) {
+	fastFWTiming(t)
+	f, d := newFakeFW(t)
+	if err := f.Apply(4, "static", &[3]byte{0, 0, 255}, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := fwStoredConfig(path, &src)
-	if err != nil || src != "saved" || string(got) != string(tpl) {
-		t.Errorf("saved copy not returned: src=%q err=%v", src, err)
+	want := append([]byte(nil), d.cfg...)
+	d.failGet = true
+	if err := f.Apply(3, "static", &[3]byte{255, 0, 0}, nil); err != nil {
+		t.Fatalf("Apply with a session copy: %v", err)
 	}
-	_ = os.WriteFile(path, []byte("00ff"), 0o644)
-	if _, err := fwStoredConfig(path, &src); err != nil || src != "template" {
-		t.Errorf("damaged copy: src=%q err=%v", src, err)
+	if f.Source != "session" {
+		t.Errorf("source %q, want session", f.Source)
+	}
+	got := d.writes[len(d.writes)-1]
+	o4, _ := fwBlock(4)
+	o3, _ := fwBlock(3)
+	if string(got[o4:o4+fwBlockLen]) != string(want[o4:o4+fwBlockLen]) {
+		t.Error("output 4's block changed: the write didn't start from the session copy")
+	}
+	if string(got[o3:o3+fwBlockLen]) == string(want[o3:o3+fwBlockLen]) {
+		t.Error("output 3 wasn't changed")
 	}
 }
 
@@ -378,6 +390,7 @@ func TestFarbwerkTempModesTwoColors(t *testing.T) {
 // fakeFW is a Farbwerk stand-in: it refuses the first `refuse` config writes with a broken
 // pipe and records writes and saves.
 type fakeFW struct {
+	failGet bool // config reads fail with a broken pipe
 	mu      sync.Mutex
 	cfg     []byte
 	refuse  int
@@ -389,6 +402,9 @@ type fakeFW struct {
 func (d *fakeFW) GetFeatureReport(p []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.failGet {
+		return 0, syscall.EPIPE
+	}
 	return copy(p, d.cfg), nil
 }
 
@@ -426,7 +442,7 @@ func fastFWTiming(t *testing.T) {
 func newFakeFW(t *testing.T) (*Farbwerk, *fakeFW) {
 	fx, _ := loadFW(t)
 	d := &fakeFW{cfg: fwCopy(fx["options2-7"])}
-	return &Farbwerk{dev: d, ConfigPath: filepath.Join(t.TempDir(), "cfg.hex")}, d
+	return &Farbwerk{dev: d}, d
 }
 
 // CoolerControl re-applying every channel at once (All + 4 outputs) becomes one config write
@@ -671,21 +687,107 @@ func TestFarbwerkPresetAndSector(t *testing.T) {
 	}
 }
 
-// System Load on a Farbwerk output is software sensor 3 with white at 0 and orange at 100.
+// The load modes on a Farbwerk output: System Load is software sensor 3, Gaming Load
+// sensor 4, each with the idle color at 0 and the busy color at 100 (defaults, or the
+// request's colors).
 func TestFarbwerkStatusMode(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		sensor byte
+		c1, c2 *[3]byte
+		busy   [3]byte
+	}{
+		{"sysload", 3, nil, nil, [3]byte{0xff, 0x66, 0x00}},
+		{"status", 4, nil, nil, [3]byte{0x66, 0x00, 0xff}},
+		{"status", 4, &[3]byte{0, 0, 255}, &[3]byte{0, 255, 0}, [3]byte{0, 255, 0}},
+	} {
+		cfg := make([]byte, fwLen)
+		if err := fwApply(cfg, 2, tc.mode, tc.c1, tc.c2); err != nil {
+			t.Fatal(err)
+		}
+		o, _ := fwBlock(2)
+		if m := cfg[o] & 0x7f; m != FwModeSoftware1+tc.sensor-1 {
+			t.Errorf("%s: mode 0x%02x, want software sensor %d", tc.mode, m, tc.sensor)
+		}
+		if from, to := get16(cfg, o+fwOffFromTemp), get16(cfg, o+fwOffToTemp); from != 0 || to != 10000 {
+			t.Errorf("%s: range %d-%d, want 0-10000", tc.mode, from, to)
+		}
+		want := make([]byte, fwLen)
+		fwPutColor(want, o+fwOffColor2, tc.busy[0], tc.busy[1], tc.busy[2])
+		if string(cfg[o+fwOffColor2:o+fwOffColor2+6]) != string(want[o+fwOffColor2:o+fwOffColor2+6]) {
+			t.Errorf("%s: busy color % x, want #%02x%02x%02x", tc.mode, cfg[o+fwOffColor2:o+fwOffColor2+6], tc.busy[0], tc.busy[1], tc.busy[2])
+		}
+	}
+	SetFarbwerkLoad("sysload", false)
+	SetFarbwerkLoad("status", false)
+	if v := farbwerkLoad("sysload"); v == v {
+		t.Errorf("sensor 3 = %v while no output is in System Load, want unset", v)
+	}
+}
+
+// While outputs are in the load modes, sensors 3 and 4 carry them and are listed as taken.
+func TestFarbwerkLoadSensors(t *testing.T) {
+	defer SetFarbwerkLoad("sysload", false)
+	defer SetFarbwerkLoad("status", false)
+	SetFarbwerkLoad("status", true)
+	got := FarbwerkLoadSensors()
+	if got[4] != "Gaming Load" || got[3] != "" {
+		t.Errorf("taken sensors %v, want only 4 (Gaming Load)", got)
+	}
+	SetFarbwerkLoad("sysload", true)
+	if got := FarbwerkLoadSensors(); got[3] != "System Load" {
+		t.Errorf("taken sensors %v, want 3 (System Load) too", got)
+	}
+	if v := FarbwerkSensors()[2]; v != 0 && v != 100 {
+		t.Errorf("sensor 3 = %v, want 0 or 100", v)
+	}
+}
+
+// The CPU load comes from /proc/stat's counters between two calls.
+func TestCPUSampler(t *testing.T) {
+	f := t.TempDir() + "/stat"
+	old := procStat
+	procStat = f
+	defer func() { procStat = old }()
+	write := func(s string) {
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1 2 3 4\n")
+	sample := newCPUSampler()
+	if u := sample(); u != -1 {
+		t.Errorf("first sample %d, want -1", u)
+	}
+	// 300 more busy, 100 more idle: 75%.
+	write("cpu  250 0 250 900 0 0 0 0 0 0\n")
+	if u := sample(); u != 75 {
+		t.Errorf("load %d%%, want 75", u)
+	}
+}
+
+// Rotating color change after System Load: color 1 (white) gets full saturation, or the
+// rotation would stay white (reported 2026-12-03).
+func TestFarbwerkRotatingAfterStatus(t *testing.T) {
 	cfg := make([]byte, fwLen)
-	if err := fwApply(cfg, 2, "status", nil, nil); err != nil {
+	if err := fwApply(cfg, 1, "status", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	o, _ := fwBlock(2)
-	if m := cfg[o] & 0x7f; m != FwModeSoftware1+2 {
-		t.Errorf("mode 0x%02x, want software sensor 3", m)
+	if err := fwApply(cfg, 1, "rotating", nil, nil); err != nil {
+		t.Fatal(err)
 	}
-	if from, to := get16(cfg, o+fwOffFromTemp), get16(cfg, o+fwOffToTemp); from != 0 || to != 10000 {
-		t.Errorf("range %d-%d, want 0-10000", from, to)
+	o, _ := fwBlock(1)
+	if sat := get16(cfg, o+fwOffColor1+2); sat != fwScale {
+		t.Errorf("color 1 saturation %d, want %d", sat, fwScale)
 	}
-	SetFarbwerkStatus(false)
-	if v := farbwerkLoad(); v == v {
-		t.Errorf("sensor 3 = %v while no output is in System Load, want unset", v)
+	if val := get16(cfg, o+fwOffColor1+4); val != fwScale {
+		t.Errorf("color 1 brightness %d, want %d (kept)", val, fwScale)
+	}
+	// A saturated color 1 is left as it is.
+	fwPutColor(cfg, o+fwOffColor1, 0, 0, 128)
+	before := append([]byte(nil), cfg...)
+	_ = fwApply(cfg, 1, "rotating", nil, nil)
+	if string(before[o+fwOffColor1:o+fwOffColor1+6]) != string(cfg[o+fwOffColor1:o+fwOffColor1+6]) {
+		t.Error("rotating changed a saturated color 1")
 	}
 }

@@ -615,3 +615,29 @@ func TestLoadPageOwned(t *testing.T) {
 		t.Errorf("missing file: owned %v", s2.pageOwned)
 	}
 }
+
+// The LEAKSHIELD's Strips / brightness are written when set and changed, never while unset.
+func TestApplyLeakshieldLeds(t *testing.T) {
+	var calls []string
+	set := func(strips *bool, bright int) error {
+		st := "unset"
+		if strips != nil {
+			st = fmt.Sprint(*strips)
+		}
+		calls = append(calls, fmt.Sprintf("%s %d", st, bright))
+		return nil
+	}
+	retry := map[string]time.Time{}
+	last := ""
+	applyLeakshieldLeds(aqua.Settings{}, &last, retry, set)
+	if len(calls) != 0 {
+		t.Fatalf("unset values written: %v", calls)
+	}
+	off, on, b := false, true, 40
+	applyLeakshieldLeds(aqua.Settings{LSStrips: &off, LSBrightness: &b}, &last, retry, set)
+	applyLeakshieldLeds(aqua.Settings{LSStrips: &off, LSBrightness: &b}, &last, retry, set)
+	applyLeakshieldLeds(aqua.Settings{LSStrips: &on}, &last, retry, set)
+	if fmt.Sprint(calls) != "[false 40 true -1]" {
+		t.Errorf("calls %v", calls)
+	}
+}

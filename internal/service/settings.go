@@ -2,10 +2,12 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -97,6 +99,10 @@ func (s *Server) rangeTargets() []rangeTarget {
 	return ts
 }
 
+// softSourcesPoll is how often the plugin lists the software sensor sources for the plugin
+// page (hwmon sensors can come and go: a device plugged in, a driver loaded).
+const softSourcesPoll = time.Minute
+
 // settingsPoll is how often the settings file is checked for changes from the plugin page.
 const settingsPoll = 2 * time.Second
 
@@ -110,20 +116,22 @@ const settingsPoll = 2 * time.Second
 func (s *Server) RunSettings(stop <-chan struct{}, path string) {
 	owner := UIOwner(filepath.Dir(path))
 	runSettings(stop, path, settingsPoll, settingsDeps{
-		targets:    s.rangeTargets,
-		openWindow: func() error { return launchWindow(owner) },
+		targets:      s.rangeTargets,
+		openWindow:   func() error { return launchWindow(owner) },
 		windowCopies: func() (string, []string) { return windowCopiesFor(owner) },
-		fwOptions:  s.farbwerkOptions,
-		usbReset:   s.resetUSB,
+		fwOptions:    s.farbwerkOptions,
+		usbReset:     s.resetUSB,
 		brightness: &brightnessTarget{
 			current:  s.cachedBrightness,
 			set:      s.setBrightness,
 			setOwned: s.setBrightnessOwned,
 		},
-		strips:        s.setStrips,
-		setPageOwned:  s.setPageOwned,
-		applyLighting: s.applyPageLighting,
+		strips:          s.setStrips,
+		lsLeds:          s.setLeakshieldLeds,
+		setPageOwned:    s.setPageOwned,
+		applyLighting:   s.applyPageLighting,
 		releaseLighting: s.releaseToCC,
+		softSources:     aqua.SoftSourceNames,
 	})
 }
 
@@ -147,8 +155,13 @@ type settingsDeps struct {
 	brightness *brightnessTarget
 	// strips sets the D5 Next's Strips switch (aquasuite's; on = LEDs on); nil in tests.
 	strips func(on bool) error
+	// lsLeds sets the LEAKSHIELD's Strips switch (if strips is set) and brightness (if
+	// bright >= 0); nil in tests.
+	lsLeds func(strips *bool, bright int) error
 	// usbReset resets a device (an aqua.USBDevices key); nil in tests that don't use it.
 	usbReset func(device string) error
+	// softSources lists the software sensor sources for the plugin page; nil in tests.
+	softSources func() []aqua.SoftSourceName
 }
 
 // brightnessTarget sets the D5 Next's master brightness from the settings.
@@ -203,9 +216,11 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 	retryAt := map[string]time.Time{}                   // failed writes and reads wait until then
 	applied := map[string]string{}                      // page-set lighting last applied per output, as JSON
 	stripsLast := ""                                    // the Strips switch last applied ("on" / "off")
+	lsLedsLast := ""                                    // the LEAKSHIELD's Strips / brightness last applied
 	var knownOpts map[string]aqua.FarbwerkOutputOptions // the Farbwerk's options, once read
 	var lastMod time.Time
 	var cur aqua.Settings
+	var softListedAt time.Time // when the software sensor sources were last listed for the page
 	for first := true; ; first = false {
 		if !first {
 			select {
@@ -246,9 +261,26 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 				}
 			}
 		}
+		aqua.SetSoftSensorConfig(cur.SoftSensors)
+		if d.softSources != nil && time.Since(softListedAt) >= softSourcesPoll {
+			softListedAt = time.Now()
+			if list := d.softSources(); !reflect.DeepEqual(list, cur.SoftSourcesAvailable) {
+				err := aqua.UpdateSettings(path, func(st *aqua.Settings) error {
+					st.SoftSourcesAvailable = list
+					return nil
+				})
+				if err == nil {
+					cur.SoftSourcesAvailable = list
+					if fi, err := os.Stat(path); err == nil {
+						lastMod = fi.ModTime() // our own write isn't a change from the page
+					}
+				}
+			}
+		}
 		applyPageLighting(cur, applied, retryAt, d)
 		applyBrightness(cur, retryAt, d.brightness)
 		applyStrips(cur, &stripsLast, retryAt, d.strips)
+		applyLeakshieldLeds(cur, &lsLedsLast, retryAt, d.lsLeds)
 		if d.fwOptions != nil {
 			if t := d.fwOptions(); t != nil {
 				if st, changed := syncFarbwerkOptions(path, cur, &knownOpts, retryAt, t); changed {
@@ -326,6 +358,12 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 				// The page validates; a bad hand edit is ignored rather than written.
 			case want != have:
 				if err := t.set(want[0], want[1]); err != nil {
+					if errors.Is(err, aqua.ErrNoSensor) {
+						// A range saved for an old sensor mode (the D5 Next and LEAKSHIELD no
+						// longer have them): nothing to apply it to; kept, checked again quietly.
+						retryAt[t.key] = time.Now().Add(time.Minute)
+						continue
+					}
 					log.Printf("settings: setting %s to %g-%g: %v (retrying in a minute)", t.key, want[0], want[1], err)
 					retryAt[t.key] = time.Now().Add(time.Minute)
 					continue
@@ -432,6 +470,26 @@ func handleWindowRequest(path string, at int64, openWindow func() error, copies 
 	}
 }
 
+// pluginStarted is when the plugin started: settings saved before then are applied as the
+// saved settings, not as a change.
+var pluginStarted = time.Now()
+
+// setBy says where cur's settings came from, for the plugin log: the settings window, the
+// plugin page, or (saved before the plugin started, or by an older window or page) the
+// settings file.
+func setBy(cur aqua.Settings) string {
+	if cur.SavedAt == 0 || time.UnixMilli(cur.SavedAt).Before(pluginStarted) {
+		return "from the settings file"
+	}
+	switch cur.SavedBy {
+	case "window":
+		return "set in the settings window"
+	case "page":
+		return "set on the aquapx page"
+	}
+	return "from the settings file"
+}
+
 // applyPageLighting tells the plugin which outputs the page controls and applies any page-set
 // lighting that changed since it was last applied (all of it, the first time).
 func applyPageLighting(cur aqua.Settings, applied map[string]string, retryAt map[string]time.Time, d settingsDeps) {
@@ -478,7 +536,7 @@ func applyPageLighting(cur aqua.Settings, applied map[string]string, retryAt map
 		if l.Off {
 			log.Printf("settings: lighting %s -> off (keeping %s %v for when it's on)", key, l.Mode, l.Colors)
 		} else {
-			log.Printf("settings: lighting %s -> %s %v (set on the aquapx page)", key, l.Mode, l.Colors)
+			log.Printf("settings: lighting %s -> %s %v (%s)", key, l.Mode, l.Colors, setBy(cur))
 		}
 	}
 }
@@ -599,7 +657,38 @@ func applyStrips(cur aqua.Settings, last *string, retryAt map[string]time.Time, 
 		return
 	}
 	*last = want
-	log.Printf("settings: D5 Next strips %s (set in the settings window)", want)
+	log.Printf("settings: D5 Next strips %s (%s)", want, setBy(cur))
+}
+
+// applyLeakshieldLeds writes the LEAKSHIELD's Strips switch and brightness from the settings
+// when they change. Unset (nil), they aren't written: the LEAKSHIELD keeps its own.
+func applyLeakshieldLeds(cur aqua.Settings, last *string, retryAt map[string]time.Time, set func(strips *bool, bright int) error) {
+	if set == nil {
+		return
+	}
+	bright := -1
+	if cur.LSBrightness != nil {
+		bright = *cur.LSBrightness
+	}
+	strips := "unset"
+	if cur.LSStrips != nil {
+		strips = fmt.Sprint(*cur.LSStrips)
+	}
+	want := fmt.Sprintf("strips %s, brightness %d", strips, bright)
+	if *last == "" && cur.LSStrips == nil && bright < 0 {
+		*last = want // nothing set here: left alone
+		return
+	}
+	if *last == want || time.Now().Before(retryAt["ls-leds"]) {
+		return
+	}
+	if err := set(cur.LSStrips, bright); err != nil {
+		log.Printf("settings: LEAKSHIELD %s: %v (retrying in a minute)", want, err)
+		retryAt["ls-leds"] = time.Now().Add(time.Minute)
+		return
+	}
+	*last = want
+	log.Printf("settings: LEAKSHIELD %s (%s)", want, setBy(cur))
 }
 
 // applyBrightness writes the settings' D5 Next brightness when it differs from what the D5 Next
@@ -622,5 +711,5 @@ func applyBrightness(cur aqua.Settings, retryAt map[string]time.Time, t *brightn
 		retryAt["d5-brightness"] = time.Now().Add(time.Minute)
 		return
 	}
-	log.Printf("settings: D5 Next brightness -> %d%% (set in the settings window)", want)
+	log.Printf("settings: D5 Next brightness -> %d%% (%s)", want, setBy(cur))
 }
