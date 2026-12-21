@@ -202,6 +202,7 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			return uiResponse{Error: err.Error()}
 		}
 		log.Printf("settings: saved from a settings window")
+		s.wakeSettings() // apply it now, not at the next poll
 		return uiResponse{OK: true}
 	default:
 		return uiResponse{Error: fmt.Sprintf("unknown op %q", req.Op)}
