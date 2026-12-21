@@ -1250,14 +1250,29 @@ private:
             value->setMinimumWidth(QFontMetrics(value->font()).horizontalAdvance(QStringLiteral("100")) + 4);
             auto *label = new QLabel(st.label);
             const QString key = st.key;
-            connect(sl, &QSlider::valueChanged, this, [this, key, value](int v) {
+            // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
+            QLabel *warn = nullptr;
+            if (key == QLatin1String("rotation")) {
+                warn = new QLabel(QStringLiteral("\u26a0 Above %1 the colors move very fast and flash, which can be "
+                                                 "uncomfortable to look at and can trigger seizures in people with "
+                                                 "photosensitive epilepsy.")
+                                      .arg(kFastRotation));
+                warn->setWordWrap(true);
+                warn->setStyleSheet(QStringLiteral("color: #e0a030;"));
+                warn->setVisible(sl->value() > kFastRotation);
+            }
+            connect(sl, &QSlider::valueChanged, this, [this, key, value, warn](int v) {
                 fxValues_.insert(key, v);
                 value->setText(QString::number(v));
+                if (warn)
+                    warn->setVisible(v > kFastRotation);
                 effectEdited();
             });
             grid->addWidget(label, r, 0);
             grid->addWidget(sl, r, 1);
             grid->addWidget(value, r++, 2);
+            if (warn)
+                grid->addWidget(warn, r++, 1, 1, 2);
             fxRows_[st.key] = {label, sl, value}; // hidden while a data-source switch takes it over
         }
         for (const FxSwitch &sw : m->fx.switches) {
@@ -1868,7 +1883,7 @@ private:
             return;
         }
         if (auto leds = rangeLeds(*m)) { // Color switch, Bar graph, Color gradient: as aquasuite shows them
-            s->setStatic(*leds);
+            s->setStatic(*leds, rangeTurn(*m));
             return;
         }
         const int n = colorCount();
@@ -1930,6 +1945,20 @@ private:
         if (m.name == QLatin1String("colorgradient"))
             return true;
         return fxOn(m, m.name == QLatin1String("bargraph") ? QStringLiteral("fade_ranges") : QStringLiteral("fade"));
+    }
+
+    // rangeTurn is how fast Bar graph's / Color gradient's LEDs move round the strip, in LEDs a
+    // second: aquasuite turns them left to right (Reverse rotation: right to left), already
+    // quick at Rotation 15 (checked 2026-12-21). One LED a second per step is a guess.
+    double rangeTurn(const ModeInfo &m) const
+    {
+        if (m.name != QLatin1String("bargraph") && m.name != QLatin1String("colorgradient"))
+            return 0;
+        int rot = 0;
+        for (const FxSetting &st : m.fx.settings)
+            if (st.key == QLatin1String("rotation"))
+                rot = fxValues_.value(st.key).toInt(st.def);
+        return fxOn(m, QStringLiteral("reverse_rotation")) ? -rot : rot;
     }
 
     // updateFxBar redraws the drawn range bar from the current settings and reading.
@@ -2442,6 +2471,7 @@ private:
     bool picker_ = false;
     std::vector<ModeInfo> unavailable_; // aquasuite modes aquapx can't offer (shown grayed out)
     static constexpr int kStripLeds = 30;
+    static constexpr int kFastRotation = 20; // Rotation above this gets a photosensitivity warning
     QSlider *brightSlider_ = nullptr;
     QWidget *fxSettings_ = nullptr;       // the current effect's colors and sliders
     QString fxTarget_;                           // the effect color the picker edits ("list:<i>" / "key:<k>")

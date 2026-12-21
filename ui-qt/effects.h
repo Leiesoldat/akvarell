@@ -242,11 +242,19 @@ public:
             timer_.start();
         update();
     }
-    void setStatic(const std::vector<QColor> &leds)
+    // setStatic shows fixed LED colors; with turn (LEDs a second, negative = right to left)
+    // they move round the strip (Bar graph's and Color gradient's Rotation).
+    void setStatic(const std::vector<QColor> &leds, double turn = 0)
     {
         static_ = leds;
         static_.resize(leds_, fx::kDark);
-        timer_.stop();
+        turn_ = turn;
+        if (turn_ != 0 && isVisible()) {
+            if (!timer_.isActive())
+                timer_.start();
+        } else {
+            timer_.stop();
+        }
         update();
     }
     void setDimmed(bool dim)
@@ -258,7 +266,7 @@ public:
 protected:
     void showEvent(QShowEvent *) override
     {
-        if (static_.empty() && !name_.isEmpty())
+        if ((static_.empty() && !name_.isEmpty()) || turn_ != 0)
             timer_.start();
     }
     void hideEvent(QHideEvent *) override { timer_.stop(); }
@@ -266,7 +274,11 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const std::vector<QColor> leds = static_.empty() ? fx::effectFrame(name_, t_, leds_, color_, color2_) : static_;
+        std::vector<QColor> leds = static_.empty() ? fx::effectFrame(name_, t_, leds_, color_, color2_) : static_;
+        if (!static_.empty() && turn_ != 0) { // moved round the strip, left to right for turn > 0
+            const int shift = int(std::floor(t_ * turn_)) % leds_;
+            std::rotate(leds.begin(), leds.begin() + (leds_ - (shift + leds_) % leds_) % leds_, leds.end());
+        }
         for (int i = 0; i < leds_; i++) {
             const QRectF r(1 + i * (cell_ + 3), 1, cell_, cell_);
             p.setPen(QPen(QColor(0, 0, 0, 160), 1));
@@ -282,6 +294,6 @@ private:
     QColor color2_;
     std::vector<QColor> static_;
     QTimer timer_;
-    double t_ = 0;
+    double t_ = 0, turn_ = 0;
     bool dim_ = false;
 };

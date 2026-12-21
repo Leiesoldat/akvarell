@@ -83,6 +83,7 @@
   #window-note:empty { display: none; }
   #window-note.ok { color: rgb(var(--ok)); }
   #window-note.warn { color: rgb(var(--warn)); }
+  .fxrow .warn { grid-column: 2; color: rgb(var(--warn)); font-size: .85em; }
   #window-note.err { color: rgb(var(--err)); }
   #window-note code { font-size: .8rem; }
   /* USB reset: a red box, for when a device stops responding. */
@@ -592,6 +593,7 @@ function effectSettings(e, onEdit, sources) {
   const inputs = [];
   let enabled = true, mode = null;
   const edited = () => { touched = true; fit(); onEdit(); };
+  const FAST_ROTATION = 20; // Rotation above this gets a photosensitivity warning
   const slider = (v, def, min = 0, max = 100, onInput = null) => {
     const r = document.createElement('input');
     r.type = 'range'; r.min = String(min); r.max = String(max); r.step = '1';
@@ -802,8 +804,19 @@ function effectSettings(e, onEdit, sources) {
     }
     for (const st of d.settings || []) {
       const label = text(st.label);
-      const sl = slider(vals[st.key], st.default, st.min, st.max, v => { vals[st.key] = v; });
+      // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
+      let warn = null;
+      const sl = slider(vals[st.key], st.default, st.min, st.max, v => {
+        vals[st.key] = v;
+        if (warn) warn.hidden = v <= FAST_ROTATION;
+      });
       dyn.append(label, sl.line);
+      if (st.key === 'rotation') {
+        warn = Object.assign(document.createElement('div'), { className: 'warn',
+          textContent: `⚠ Above ${FAST_ROTATION} the colors move very fast and flash, which can be uncomfortable to look at and can trigger seizures in people with photosensitive epilepsy.` });
+        warn.hidden = Number(sl.r.value) <= FAST_ROTATION;
+        sl.line.after(warn);
+      }
       rows[st.key] = [label, sl.line]; // hidden while a data-source switch takes it over
     }
     for (const sw of d.switches || []) {
