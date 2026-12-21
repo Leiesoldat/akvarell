@@ -300,8 +300,10 @@ public:
         // The options column keeps a readable width; it doesn't take the window's extra width.
         auto *rightBox = new QWidget;
         rightBox->setLayout(right);
-        rightBox->setMinimumWidth(320);
-        rightBox->setMaximumWidth(aq_ ? 560 : 440);
+        // Wide enough on the effect tabs for the switches in two columns and the color swatches
+        // apart (asked 2026-12-21).
+        rightBox->setMinimumWidth(aq_ ? 520 : 320);
+        rightBox->setMaximumWidth(aq_ ? 760 : 440);
 
         // The color section (fields, wheel, brightness, palette) stays its default size; extra
         // width goes to the gap before the options column, extra height below everything.
@@ -1065,6 +1067,7 @@ private:
             updateFxBar();
         };
         grid->addWidget(fxBar_, r++, 1, 1, 2);
+        grid->setRowMinimumHeight(r++, 10); // room for the dragged value, clear of the rows below
         updateFxBar();
 
         // Color gradient's colors are points, not ranges: the first at the bar's start, each
@@ -1191,6 +1194,7 @@ private:
             auto *row = new QWidget;
             auto *h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
+            h->setSpacing(8);
             const QStringList list = fxListColors(*m);
             for (int i = 0; i < list.size(); i++) {
                 auto *b = new QPushButton;
@@ -1275,6 +1279,9 @@ private:
                 grid->addWidget(warn, r++, 1, 1, 2);
             fxRows_[st.key] = {label, sl, value}; // hidden while a data-source switch takes it over
         }
+        // The switches in two columns, in aquasuite's order (row by row), so effects with many
+        // (Bar graph) don't run far down the column.
+        std::vector<QWidget *> toggles;
         for (const FxSwitch &sw : m->fx.switches) {
             if (m->fx.rangeSwitches.contains(sw.key))
                 continue; // on its range's row (buildRanges)
@@ -1284,7 +1291,7 @@ private:
                 auto *rv = new ToggleSwitch(reverse_->text());
                 rv->setChecked(reverse_->isChecked());
                 connect(rv, &QAbstractButton::toggled, this, [this](bool on) { reverse_->setChecked(on); });
-                grid->addWidget(rv, r++, 0, 1, 3);
+                toggles.push_back(rv);
             }
             auto *t = new ToggleSwitch(sw.label);
             t->setChecked(fxSwitches_.contains(sw.key) ? fxSwitches_.value(sw.key).toBool() : sw.def);
@@ -1293,7 +1300,18 @@ private:
                 fxSwitches_.insert(key, on);
                 effectEdited();
             });
-            grid->addWidget(t, r++, 0, 1, 3);
+            toggles.push_back(t);
+        }
+        if (!toggles.empty()) {
+            auto *box = new QWidget;
+            auto *tg = new QGridLayout(box);
+            tg->setContentsMargins(0, 4, 0, 0);
+            tg->setHorizontalSpacing(24);
+            for (int i = 0; i < int(toggles.size()); i++)
+                tg->addWidget(toggles[i], i / 2, i % 2);
+            tg->setColumnStretch(0, 1);
+            tg->setColumnStretch(1, 1);
+            grid->addWidget(box, r++, 0, 1, 3);
         }
         grid->setColumnStretch(1, 1);
     }
@@ -1949,7 +1967,8 @@ private:
 
     // rangeTurn is how fast Bar graph's / Color gradient's LEDs move round the strip, in LEDs a
     // second: aquasuite turns them left to right (Reverse rotation: right to left), already
-    // quick at Rotation 15 (checked 2026-12-21). One LED a second per step is a guess.
+    // quick at Rotation 15 (checked 2026-12-21). Two LEDs a second per step; one looked about a
+    // third of aquasuite's speed (compare again).
     double rangeTurn(const ModeInfo &m) const
     {
         if (m.name != QLatin1String("bargraph") && m.name != QLatin1String("colorgradient"))
@@ -1958,7 +1977,7 @@ private:
         for (const FxSetting &st : m.fx.settings)
             if (st.key == QLatin1String("rotation"))
                 rot = fxValues_.value(st.key).toInt(st.def);
-        return fxOn(m, QStringLiteral("reverse_rotation")) ? -rot : rot;
+        return 2.0 * (fxOn(m, QStringLiteral("reverse_rotation")) ? -rot : rot);
     }
 
     // updateFxBar redraws the drawn range bar from the current settings and reading.

@@ -488,11 +488,11 @@ public:
 
     explicit LimitBar(QWidget *parent = nullptr) : QWidget(parent)
     {
-        setMinimumHeight(44);
+        setMinimumHeight(56);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         setMouseTracking(true);
     }
-    QSize sizeHint() const override { return {360, 44}; }
+    QSize sizeHint() const override { return {360, 56}; }
 
     // setBar: the bar's ends, the limits (ascending), the selected range (from the start or
     // limit at its index to the next) and the reading, if any.
