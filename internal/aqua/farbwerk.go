@@ -25,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -123,7 +122,7 @@ type fwBatch struct {
 // Farbwerk is an open connection to the Farbwerk's HID interface.
 type Farbwerk struct {
 	dev fwDevice
-	mu  sync.Mutex // serializes feature/output report traffic on the handle
+	mu  devLock // serializes feature/output report traffic on the handle, also with other programs
 
 	// Source is where the last config came from: "device", or "session" (the last config read
 	// from or written to this Farbwerk since it was opened, when a read failed).
@@ -162,7 +161,8 @@ func OpenFarbwerk() (*Farbwerk, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open Farbwerk: %w", err)
 	}
-	return &Farbwerk{dev: newReopening("Farbwerk", dev, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))}, nil
+	r := newReopening("Farbwerk", pathDev{dev, path}, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))
+	return &Farbwerk{dev: r, mu: devLock{label: "Farbwerk", path: r.Path}}, nil
 }
 
 // Close releases the device.

@@ -451,8 +451,9 @@ writes through the kernel driver or liquidctl. When the pump refuses a write bec
 those was writing at the same moment, aquapx reads the config again and redoes only its own
 change, so a duty CoolerControl just set isn't undone. A write that lands in the few
 milliseconds between another program's read and write can still be lost without an error;
-fixing that needs a lock shared between programs, which CoolerControl is looking at. Until
-then, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
+aquapx takes an exclusive lock (`flock`) on the device's hidraw node around each
+read-modify-write, so the plugin and the `aquapx` CLI never write over each other; CoolerControl
+is looking at the same kind of lock, and until it takes it too, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
 example, avoid System Load and Gaming Load on its outputs and keep D5 Next Brightness at a fixed value), and
 check the pump duty after changing its lighting. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
 read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from the last

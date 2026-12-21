@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"sync"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -63,7 +62,8 @@ type D5Next struct {
 	// mu serializes whole read-modify-write cycles. hidapi handles are NOT safe for concurrent
 	// feature-report access — overlapping GET_FEATUREs on one handle make the device EPIPE
 	// ("Broken pipe") and wedge until a USB reset.
-	mu sync.Mutex
+	// It also takes the lock shared with other programs (devLock).
+	mu devLock
 	// pausedUntil: after a request still fails once retried, the pump isn't asked again until
 	// then (guarded by mu). See d5Pause.
 	pausedUntil time.Time
@@ -147,7 +147,8 @@ func OpenD5Next() (*D5Next, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open D5 Next: %w", err)
 	}
-	return &D5Next{dev: newReopening("D5 Next", dev, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))}, nil
+	r := newReopening("D5 Next", pathDev{dev, path}, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))
+	return &D5Next{dev: r, mu: devLock{label: "D5 Next", path: r.Path}}, nil
 }
 
 // Close releases the device.

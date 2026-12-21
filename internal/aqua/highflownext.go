@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sync"
 
 	ghid "github.com/sstallion/go-hid"
 )
@@ -44,8 +43,8 @@ const (
 type HighFlowNext struct {
 	dev hidDev
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
-	// one hidapi handle EPIPE and wedge the device).
-	mu sync.Mutex
+	// one hidapi handle EPIPE and wedge the device); also with other programs (devLock).
+	mu devLock
 }
 
 // OpenHighFlowNext opens the High Flow Next (Enumerate+OpenPath — see OpenD5Next).
@@ -73,7 +72,8 @@ func OpenHighFlowNext() (*HighFlowNext, error) {
 		_ = hidExit()
 		return nil, fmt.Errorf("open High Flow Next: %w", err)
 	}
-	return &HighFlowNext{dev: newReopening("High Flow Next", dev, reopener(OpenHighFlowNext, func(f *HighFlowNext) hidDev { return f.dev }))}, nil
+	r := newReopening("High Flow Next", pathDev{dev, path}, reopener(OpenHighFlowNext, func(f *HighFlowNext) hidDev { return f.dev }))
+	return &HighFlowNext{dev: r, mu: devLock{label: "High Flow Next", path: r.Path}}, nil
 }
 
 // Close releases the device.
