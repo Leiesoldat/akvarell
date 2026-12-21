@@ -694,12 +694,18 @@ function effectSettings(e, onEdit, sources) {
     if (!d) return;
     if (d.color_list) {
       const cl = d.color_list;
-      const cur = () => (list || cl.default).slice(0, cl.max);
+      const cur = () => {
+        // At least the list's minimum (a list saved before 1.1 may be shorter), padded with red.
+        const l = (list || cl.default).slice(0, cl.max);
+        while (l.length < (cl.min || 1)) l.push('#ff0000');
+        return l;
+      };
       const add = Object.assign(document.createElement('button'), { className: 'small', textContent: '+' });
       const drop = Object.assign(document.createElement('button'), { className: 'small', textContent: '−' });
       add.disabled = cur().length >= cl.max;
       drop.disabled = cur().length <= (cl.min || 1);
-      add.onclick = () => { list = cur(); list.push(list[list.length - 1]); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
+      // A plain list adds red at the end, as aquasuite does; a range list copies its last color.
+      add.onclick = () => { list = cur(); list.push(d.limits ? list[list.length - 1] : '#ff0000'); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
       drop.onclick = () => { list = cur(); list.pop(); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
       inputs.push(add, drop);
       const colorPick = (c, i) => {

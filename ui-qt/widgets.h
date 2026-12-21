@@ -474,6 +474,155 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------
+// LimitBar: Color switch's / Bar graph's / Color gradient's bar as aquasuite draws it: the bar
+// from its start to its end in the ranges' colors (colorAt), a round handle at each limit
+// (drag it along the bar), a line under the selected range, and the reading as a tick. Click a
+// range to select it.
+
+class LimitBar : public QWidget
+{
+public:
+    std::function<QColor(double)> colorAt;          // the bar's color at a value
+    std::function<void(int index, int value)> onLimit; // a handle dropped at value
+    std::function<void(int range)> onSelect;         // a range clicked
+
+    explicit LimitBar(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setMinimumHeight(44);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setMouseTracking(true);
+    }
+    QSize sizeHint() const override { return {360, 44}; }
+
+    // setBar: the bar's ends, the limits (ascending), the selected range (from the start or
+    // limit at its index to the next) and the reading, if any.
+    void setBar(int lo, int hi, const QList<int> &limits, int selected, std::optional<double> reading)
+    {
+        lo_ = lo;
+        hi_ = std::max(hi, lo + 1);
+        limits_ = limits;
+        selected_ = selected;
+        reading_ = reading;
+        update();
+    }
+
+protected:
+    QRectF track() const { return QRectF(kPad, 10, width() - 2 * kPad, 14); }
+    double xOf(double v) const
+    {
+        const QRectF t = track();
+        return t.left() + t.width() * std::clamp((v - lo_) / double(hi_ - lo_), 0.0, 1.0);
+    }
+    double valueAt(double x) const
+    {
+        const QRectF t = track();
+        return lo_ + (hi_ - lo_) * std::clamp((x - t.left()) / t.width(), 0.0, 1.0);
+    }
+    int handleAt(const QPointF &p) const
+    {
+        for (int i = int(limits_.size()) - 1; i >= 0; i--)
+            if (std::abs(p.x() - xOf(limits_.at(i))) <= 8 && std::abs(p.y() - track().center().y()) <= 12)
+                return i;
+        return -1;
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPalette pal = palette();
+        const QRectF t = track();
+        QLinearGradient g(t.topLeft(), t.topRight());
+        constexpr int kSteps = 120;
+        for (int i = 0; i <= kSteps; i++) {
+            const double f = double(i) / kSteps;
+            g.setColorAt(f, colorAt ? colorAt(lo_ + f * (hi_ - lo_)) : pal.color(QPalette::Mid));
+        }
+        QPainterPath path;
+        path.addRoundedRect(t, t.height() / 2, t.height() / 2);
+        p.fillPath(path, g);
+
+        // The selected range, underlined.
+        if (selected_ >= 0) {
+            const double a = selected_ == 0 ? lo_ : limits_.value(selected_ - 1, hi_);
+            const double b = selected_ < limits_.size() ? limits_.at(selected_) : hi_;
+            p.setPen(QPen(pal.color(QPalette::Highlight), 3, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(QPointF(xOf(a), t.bottom() + 4), QPointF(xOf(b), t.bottom() + 4));
+        }
+        // The reading.
+        if (reading_) {
+            const double rx = xOf(*reading_);
+            p.setPen(QPen(pal.color(QPalette::Text), 2));
+            p.drawLine(QPointF(rx, t.top() - 4), QPointF(rx, t.top() + 3));
+        }
+        // The handles, at the limits (the dragged one where it's being dragged).
+        for (int i = 0; i < limits_.size(); i++) {
+            const double v = i == drag_ ? dragValue_ : limits_.at(i);
+            const QPointF c(xOf(v), t.center().y());
+            p.setPen(QPen(QColor(255, 255, 255), 2));
+            p.setBrush(QColor(40, 40, 40, 200));
+            p.drawEllipse(c, 7, 7);
+        }
+        // The value of a handle being dragged.
+        if (drag_ >= 0) {
+            p.setPen(pal.color(QPalette::Text));
+            const QString text = QString::number(int(std::round(dragValue_)));
+            const QFontMetrics fm(font());
+            const double tx = std::clamp(xOf(dragValue_) - fm.horizontalAdvance(text) / 2.0, 0.0,
+                                         width() - double(fm.horizontalAdvance(text)));
+            p.drawText(QPointF(tx, t.bottom() + 8 + fm.ascent()), text);
+        }
+    }
+
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        const QPointF pos = e->position();
+        drag_ = handleAt(pos);
+        if (drag_ >= 0) {
+            dragValue_ = limits_.at(drag_);
+            update();
+            return;
+        }
+        // A range clicked: the one the value there lies in.
+        const double v = valueAt(pos.x());
+        int r = 0;
+        while (r < limits_.size() && v >= limits_.at(r))
+            r++;
+        if (onSelect)
+            onSelect(r);
+    }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (drag_ < 0) {
+            setCursor(handleAt(e->position()) >= 0 ? Qt::SizeHorCursor : Qt::PointingHandCursor);
+            return;
+        }
+        // Between its neighbors, so the limits stay ascending.
+        const double lo = drag_ > 0 ? limits_.at(drag_ - 1) : lo_;
+        const double hi = drag_ + 1 < limits_.size() ? limits_.at(drag_ + 1) : hi_;
+        dragValue_ = std::clamp(std::round(valueAt(e->position().x())), lo, hi);
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent *) override
+    {
+        if (drag_ < 0)
+            return;
+        const int i = drag_, v = int(dragValue_);
+        drag_ = -1;
+        update();
+        if (onLimit && v != limits_.at(i))
+            onLimit(i, v); // may rebuild the settings, and with them this bar
+    }
+
+private:
+    static constexpr double kPad = 9;
+    int lo_ = 0, hi_ = 100, selected_ = -1, drag_ = -1;
+    double dragValue_ = 0;
+    QList<int> limits_;
+    std::optional<double> reading_;
+};
+
+// ---------------------------------------------------------------------------------------------
 // BrightnessBar: black to the color at full brightness; click or drag to set the brightness.
 
 class BrightnessBar : public QWidget
