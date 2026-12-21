@@ -30,23 +30,21 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Status (as of 2026-12-21)
 
-- **v1.0.0 released** on 2026-12-06 (PR #9 merged). `test/qt-farbwerk` was deleted.
-- **Current work branch: `test/release-1.1`.**
+- **v1.1.0 released** on 2026-12-21 (PR #15 merged; v1.0.0 on 2026-12-06, PR #9).
+- **Current work branch: `test/release-1.2`** (copied from `test/release-1.1`).
 - D5 Next hardware testing is done.
-- 1.1 work is done and tested on hardware; v1.1.0-rc1 is the release candidate. The to-do list (`claude/todo.md`) has the details.
+- Next: Release 1.2 (profile backup and restore); the to-do list (`claude/todo.md`) has the details.
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
 - During development I run the distrobox-compiled Qt window, not the AppImage.
 
 ## Roadmap
 
-### Release 1.1
-- D5 Next: user-selectable software sensors (not hard-coded), an extra color wheel, Cooling Delta.
-  - In my aquasuite, soft sensor 1 = Cooling Delta (ambient vs water), soft sensor 2 = GPU Core.
-- RGB accessories on the D5 Next's RGB output.
-- System Load options (colors etc.). For 1.0 it stays white when idle and orange when busy.
-- System Status needs AMD GPU support.
-- The plugin/CoolerControl backlog.
+### Release 1.2
+- Profile backup and restore: the plugin's own settings and the devices' configs (needed before the 2.0 rename).
+- Adjustable System Load / Gaming Load thresholds and smoothing.
+- The refactors deferred from the 1.0 review; watch for liquidctl pump-speed clashes.
+- Cooling Delta once the aquaero is back in CoolerControl (soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water).
 
 ### Backlog / later
 - Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
