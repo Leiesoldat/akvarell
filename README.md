@@ -387,7 +387,12 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
   Or shut down fully and switch the PSU off. After a reset the plugin's open handle keeps
   working (the Farbwerk is asked for its config again within a minute). If a device still
   fails afterwards, restart CoolerControl (`sudo systemctl restart coolercontrold`), which
-  reopens every device.
+  reopens every device. The buttons stay disabled until the device is back on the bus (the
+  Farbwerk drops off for a few seconds after a reset).
+- **"some temp sensors cannot be read from aquacomputer_d5next kernel driver" every second**
+  in CoolerControl's log, after a D5 Next or Farbwerk reset (or unplug): CoolerControl also
+  reads those through liquidctl, which keeps reading the device as it was before it left the
+  bus. Restart CoolerControl (`sudo systemctl restart coolercontrold`) to stop it.
 - **"permission denied"** from `aquapx blend range` or a Farbwerk command: run it with
   `sudo ~/.local/bin/aquapx …`.
 - **After an update the old behavior is still there**: check the build line above, and that

@@ -65,7 +65,7 @@ static QString socketPath()
 }
 
 // call sends one request and returns the response, or an error message in *err.
-static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
+static std::optional<QJsonObject> call(const QJsonObject &req, QString *err, int answerMs = 5000)
 {
     QLocalSocket s;
     s.connectToServer(socketPath());
@@ -81,7 +81,7 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err)
         return std::nullopt;
     }
     while (!s.canReadLine()) {
-        if (!s.waitForReadyRead(5000)) {
+        if (!s.waitForReadyRead(answerMs)) {
             *err = QStringLiteral("No answer from the aquapx plugin");
             return std::nullopt;
         }
@@ -469,12 +469,30 @@ private:
             return;
         QString err;
         status(QStringLiteral("Resetting the %1\u2026").arg(label));
-        if (!call(QJsonObject{{QStringLiteral("op"), QStringLiteral("usb_reset")}, {QStringLiteral("device"), key}}, &err)) {
+        resetUSB_->setEnabled(false); // until the device is back on the bus (the plugin waits)
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QApplication::processEvents();
+        const auto resp =
+            call(QJsonObject{{QStringLiteral("op"), QStringLiteral("usb_reset")}, {QStringLiteral("device"), key}}, &err,
+                 25000);
+        QApplication::restoreOverrideCursor();
+        resetUSB_->setEnabled(true);
+        if (!resp) {
             status(QStringLiteral("USB reset failed: %1").arg(err), true);
             return;
         }
-        status(QStringLiteral("Reset the %1's USB connection at %2.")
-                   .arg(label, QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
+        QString msg = QStringLiteral("Reset the %1's USB connection at %2; it's back on the bus.")
+                          .arg(label, QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
+        // CoolerControl also reads these through liquidctl, which keeps reading the device's old
+        // hwmon entry after a reset until coolercontrold restarts.
+        if (key == QLatin1String("d5next") || key == QLatin1String("farbwerk"))
+            QMessageBox::information(
+                this, QStringLiteral("Reset USB"),
+                msg + QStringLiteral("\n\nIf CoolerControl's log then repeats \"some temp sensors cannot be read from "
+                                     "aquacomputer_d5next kernel driver\" every second, restart CoolerControl:\n\n"
+                                     "sudo systemctl restart coolercontrold\n\nIt keeps reading the device as it was "
+                                     "before the reset."));
+        status(msg);
     }
 
     void refreshReadings()

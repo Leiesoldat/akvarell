@@ -1543,6 +1543,12 @@ popout.onclick = async () => {
 const RESET_DEVICES = [['d5next', 'D5 Next'], ['leakshield', 'LEAKSHIELD'], ['farbwerk', 'Farbwerk'],
   ['highflownext', 'High Flow Next']];
 const resetNote = document.getElementById('reset-note');
+// Devices CoolerControl also reads through liquidctl: after one is reset, CoolerControl's
+// liquidctl part keeps reading its old hwmon entry until coolercontrold restarts.
+const LIQUIDCTL_DEVICES = new Set(['d5next', 'farbwerk']);
+const RESET_LIQCTLD_NOTE = 'If CoolerControl\'s log then repeats "some temp sensors cannot be read from ' +
+  'aquacomputer_d5next kernel driver" every second, restart CoolerControl (sudo systemctl restart ' +
+  'coolercontrold): it keeps reading the device as it was before the reset.';
 const resetButtons = [];
 for (const [key, label] of RESET_DEVICES) {
   const b = document.createElement('button');
@@ -1575,7 +1581,9 @@ for (const [key, label] of RESET_DEVICES) {
     try {
       await sendRequest('usb_reset', { device: key, at });
       let result = null;
-      for (let i = 0; i < 10 && !result; i++) { // the plugin checks the file every 2 seconds
+      // The plugin checks the file every 2 seconds, then waits until the device is back on
+      // the bus (up to 15 s): the buttons stay disabled until then.
+      for (let i = 0; i < 22 && !result; i++) {
         await new Promise(r => setTimeout(r, 1500));
         const c = await loadConfig();
         if (c.usb_reset_result && c.usb_reset_result.at === at) { result = c.usb_reset_result; config = c; }
@@ -1586,7 +1594,8 @@ for (const [key, label] of RESET_DEVICES) {
         resetNote.textContent = `USB reset failed: ${result.error}`;
         resetNote.style.color = 'rgb(var(--err))';
       } else {
-        resetNote.textContent = `Reset the ${label}'s USB connection at ${new Date().toLocaleTimeString()}.`;
+        resetNote.textContent = `Reset the ${label}'s USB connection at ${new Date().toLocaleTimeString()}; it's back on the bus.` +
+          (LIQUIDCTL_DEVICES.has(key) ? ' ' + RESET_LIQCTLD_NOTE : '');
       }
     } catch (e) {
       resetNote.textContent = String(e.message || e);

@@ -62,6 +62,9 @@ type Server struct {
 	// page; CoolerControl's lighting requests for them are ignored. Guarded by pageMu.
 	pageMu    sync.Mutex
 	pageOwned map[string]bool
+	// resetting: devices a USB reset is under way for (resetUSB). Guarded by resetMu.
+	resetMu   sync.Mutex
+	resetting map[string]bool
 	// ccLighting: CoolerControl's last lighting request per output, including ones ignored
 	// because the page owned the output, so the output can go back to it when the page lets
 	// go, and the settings window can show it. Guarded by pageMu.
@@ -780,19 +783,60 @@ func (s *Server) lighting(_ context.Context, req *dsv1.LightingRequest) (*dsv1.L
 	return &dsv1.LightingResponse{}, nil
 }
 
+// usbBackWait is how long resetUSB waits for a reset device to be back on the bus;
+// usbBackSettle how long it waits before deciding the device didn't drop off at all.
+var (
+	usbBackWait   = 15 * time.Second
+	usbBackSettle = 3 * time.Second
+)
+
 // resetUSB resets a device on the USB bus (the same as `usbreset`), for when it stops
-// answering. The plugin's open handles keep working afterwards.
+// answering, and returns once the device is back on the bus: some (the Farbwerk) drop off
+// for a few seconds after a reset and come back with a new device number, and a second reset
+// meanwhile fails with "no such device". So the settings window's and the plugin page's
+// buttons, which wait for the answer, stay disabled until then, and a reset asked for while
+// one is still under way is refused. The plugin's open handles keep working afterwards.
 func (s *Server) resetUSB(device string) error {
-	if _, ok := aqua.USBDeviceByKey(device); !ok {
+	d, ok := aqua.USBDeviceByKey(device)
+	if !ok {
 		return fmt.Errorf("unknown device %q", device)
 	}
+	s.resetMu.Lock()
+	if s.resetting == nil {
+		s.resetting = map[string]bool{}
+	}
+	if s.resetting[device] {
+		s.resetMu.Unlock()
+		return fmt.Errorf("the %s is still coming back from the last reset; try again in a few seconds", d.Label)
+	}
+	s.resetting[device] = true
+	s.resetMu.Unlock()
+	defer func() {
+		s.resetMu.Lock()
+		delete(s.resetting, device)
+		s.resetMu.Unlock()
+	}()
+
+	before, _ := aqua.USBNodeOf(d)
 	log.Printf("usb reset: %s", device)
 	if err := aqua.USBReset(device); err != nil {
 		log.Printf("usb reset: %v", err)
 		return err
 	}
-	log.Printf("usb reset: %s done", device)
-	return nil
+	start := time.Now()
+	for {
+		time.Sleep(250 * time.Millisecond)
+		node, err := aqua.USBNodeOf(d)
+		back := err == nil && (node != before || time.Since(start) >= usbBackSettle)
+		if back {
+			log.Printf("usb reset: %s done, back on the bus after %v", device, time.Since(start).Round(100*time.Millisecond))
+			return nil
+		}
+		if time.Since(start) >= usbBackWait {
+			log.Printf("usb reset: %s hasn't come back on the bus after %v", device, usbBackWait)
+			return fmt.Errorf("the %s was reset but hasn't come back on the USB bus after %v", d.Label, usbBackWait)
+		}
+	}
 }
 
 // noteSensorSource records the source output's sensor mode follows (src "": not a sensor

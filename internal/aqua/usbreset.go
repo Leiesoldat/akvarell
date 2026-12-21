@@ -68,6 +68,10 @@ func usbNode(vid, pid uint16) (string, error) {
 	return "", fmt.Errorf("%04x:%04x isn't connected", vid, pid)
 }
 
+// USBNodeOf is the device's node under /dev/bus/usb (its bus and device number: a device
+// that drops off the bus and comes back gets a new device number).
+func USBNodeOf(d USBDevice) (string, error) { return usbNode(d.VID, d.PID) }
+
 // USBConnected reports whether the device is on the USB bus.
 func USBConnected(d USBDevice) bool {
 	_, err := usbNode(d.VID, d.PID)
