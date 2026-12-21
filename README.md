@@ -19,9 +19,9 @@ Link hub, aquapx drives the Aquacomputer RGB that `liquidctl` and OpenRGB don't.
 | **Farbwerk** (original, 4 outputs) | `0c70:f00a` | Per-output modes incl. CPU/GPU temperature, fading and output options, All on/off |
 | **High Flow Next** | `0c70:f012` | Flow indicator color (untested: no High Flow Next to test with yet) |
 
-1.0 brings aquasuite's lighting to Linux: set an output from CoolerControl (its curves and
+aquapx brings aquasuite's lighting to Linux: set an output from CoolerControl (its curves and
 profiles can drive it), or in the **settings window**, which lays each device out like
-aquasuite.
+aquasuite. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 `aquacomputer_d5next` driver; aquapx only adds lighting.
@@ -423,21 +423,22 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 
 ## Roadmap
 
-**1.0** (this release): the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the
-settings window as two AppImages (X11 and Wayland).
+**1.0**: the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the settings window
+as two AppImages (X11 and Wayland).
 
-**1.1** (planned):
-- D5 Next: software sensors fed by the plugin (Soft. Sensor 1–8 as data sources), from sensors
-  you choose (CPU or GPU temperature, a cooling delta, any hwmon or CoolerControl sensor); the
-  same choice for the Farbwerk's software sensors, which adds its Software Sensor 3 and 4
-  modes.
-- System Load (CPU) and Gaming Load (GPU) with their own colors (done); adjustable
-  thresholds and smoothing later.
-- High Flow Next: choosing the effect (only the color can be set today) and a settings window
-  tab, once there's one to test with.
-- Plugin: applying window changes as soon as they're saved, and coordination between the CLI
-  and the plugin when both write to a device.
-- A decision on keeping both AppImages, from their download counts.
+**1.1** (this release): software sensors fed by the plugin (D5 Next and Farbwerk), System Load
+(CPU) and Gaming Load (GPU) with their own colors, the LED row and range bar as aquasuite shows
+them, devices reopened after they leave the USB bus, a lock shared with the CLI, and the fixes
+for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
+
+**1.2** (planned): profile backup and restore (the plugin's settings and the devices' own),
+adjustable System Load / Gaming Load thresholds, and the refactors deferred from the 1.0 review.
+
+**2.0** (planned): the plugin renamed to Akvarell with stable device IDs, and a settings window
+that brings in some of CoolerControl's functions (first: the LEAKSHIELD's alarms).
+
+**2.1** (planned): High Flow Next: choosing the effect (only the color can be set today) and a
+settings window tab, once there's one to test with.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only. A later 2.0 may rename the plugin
