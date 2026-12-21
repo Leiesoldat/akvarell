@@ -233,6 +233,10 @@ type OutputMode struct {
 	Effect *EffectDef `json:"effect,omitempty"`
 	// Attenuation: the mode follows a data source, so EffectParams' Rising / Falling apply.
 	Attenuation bool `json:"attenuation,omitempty"`
+	// Defaults and ColorLabels: a mode whose colors each have a fixed role (the load modes:
+	// idle, busy) lists them with its default colors; settings UIs show exactly these.
+	Defaults    []string `json:"defaults,omitempty"`
+	ColorLabels []string `json:"color_labels,omitempty"`
 }
 
 // Outputs lists every lighting output aquapx drives.
@@ -242,7 +246,7 @@ func Outputs() []OutputInfo {
 			Unavailable: outputModes(D5HostDrivenModes(), nil), Sources: sourceInfos(D5NextSources)},
 		{Key: "d5rgbpx", Label: "D5 Next RGBpx LED", Modes: outputModes(StripLightingModes(), D5NextSources),
 			Unavailable: outputModes(D5HostDrivenModes(), nil), Sources: sourceInfos(D5NextSources)},
-		{Key: "hfn", Label: "High Flow Next", Modes: outputModes([]LightingMode{{"static", "Color", 1, 1}, {"status", "System Load", 0, 0}}, nil)},
+		{Key: "hfn", Label: "High Flow Next", Modes: outputModes([]LightingMode{{"static", "Color", 1, 1}, {"sysload", "System Load", 0, 2}, {"status", "Gaming Load", 0, 2}}, nil)},
 		{Key: "leakshield", Label: "LEAKSHIELD", Modes: outputModes(LeakshieldLightingModes(), LeakshieldSources),
 			Sources: sourceInfos(LeakshieldEffectSources)},
 	}
@@ -266,6 +270,9 @@ func Outputs() []OutputInfo {
 	return outs
 }
 
+// hexColor is c as "#RRGGBB".
+func hexColor(c [3]byte) string { return fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2]) }
+
 // outputModes adds each mode's kind and source; srcs are the output's on-device sources.
 func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 	out := make([]OutputMode, 0, len(ms))
@@ -280,6 +287,10 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 				om.Kind, om.Source = "sensor", s.Name
 				om.Desc = "Follows " + s.Label + " on the device"
 			}
+		}
+		if l := LoadSpecOf(m.Name); l != nil {
+			om.Defaults = []string{hexColor(StatusIdle), hexColor(l.Busy)}
+			om.ColorLabels = []string{"Idle", "Busy"}
 		}
 		switch {
 		case fwSoftModes[m.Name] > 0:
@@ -296,7 +307,8 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 // LEAKSHIELD effects (aquasuite has none for Single color, Rain, Snowfall and Stardust), and
 // aquapx's own for the rest.
 var modeDescriptions = map[string]string{
-	"status":         "Added by aquapx, not in aquasuite: white when idle, orange under GPU load (for troubleshooting)",
+	"sysload":        "Added by aquapx, not in aquasuite: white when idle, orange while the CPU is busy (colors can be changed: color 1 idle, color 2 busy)",
+	"status":         "Added by aquapx, not in aquasuite: white when idle, purple while the GPU is busy, e.g. gaming (colors can be changed: color 1 idle, color 2 busy)",
 	"off":            "LEDs off",
 	"rainbow":        "Circulating color change",
 	"swipingrainbow": "Continuous color change",

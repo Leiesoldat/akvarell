@@ -344,17 +344,26 @@ func fwApply(cfg []byte, n int, mode string, c1, c2 *[3]byte) error {
 			cfg[o+fwOffColor1+2], cfg[o+fwOffColor1+3] = byte(fwScale>>8), byte(fwScale&0xff)
 		}
 		return nil
-	case "status":
-		// System Load: software sensor 3, which aquapx feeds 0 (idle) or 100 (GPU busy; see
-		// FarbwerkSensors), with white at 0 and orange at 100. The mode is saved once; the
-		// color then follows the sensor on the device, with no config writes.
-		if err := fwSetMode(cfg, n, FwModeSoftware1+2); err != nil {
+	case "status", "sysload":
+		// The load modes: the mode's software sensor (System Load 3, Gaming Load 4), which
+		// aquapx feeds 0 (idle) or 100 (busy; see FarbwerkSensors), with the idle color at 0
+		// and the busy color at 100. The mode is saved once; the color then follows the
+		// sensor on the device, with no config writes.
+		spec := LoadSpecOf(mode)
+		if err := fwSetMode(cfg, n, FwModeSoftware1+byte(spec.FWSensor-1)); err != nil {
 			return err
 		}
 		put16(cfg, o+fwOffFromTemp, 0)
 		put16(cfg, o+fwOffToTemp, 100*100)
-		fwPutColor(cfg, o+fwOffColor1, StatusIdle[0], StatusIdle[1], StatusIdle[2])
-		fwPutColor(cfg, o+fwOffColor2, StatusBusy[0], StatusBusy[1], StatusBusy[2])
+		var cs [][3]byte
+		for _, c := range []*[3]byte{c1, c2} {
+			if c != nil {
+				cs = append(cs, *c)
+			}
+		}
+		idle, busy := spec.LoadColors(cs)
+		fwPutColor(cfg, o+fwOffColor1, idle[0], idle[1], idle[2])
+		fwPutColor(cfg, o+fwOffColor2, busy[0], busy[1], busy[2])
 		return nil
 	case "preset", "sector":
 		// aquasuite's Color preset (one color, which the fading effect pulses) and Rotating
@@ -447,7 +456,8 @@ func FarbwerkLightingModes() []LightingMode {
 		{"preset", "Color Preset", 1, 1},
 		{"rotating", "Rotating Color Change", 0, 0},
 		{"sector", "Rotating Color Change Within Sector", 2, 2},
-		{"status", "System Load", 0, 0},
+		{"sysload", "System Load", 0, 2},
+		{"status", "Gaming Load", 0, 2},
 		{"sensor1", "Temperature Sensor 1", 2, 2},
 		{"sensor2", "Temperature Sensor 2", 2, 2},
 		{"sensor3", "Temperature Sensor 3", 2, 2},

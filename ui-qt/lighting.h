@@ -82,6 +82,9 @@ struct ModeInfo {
     bool params = false;      // its effect settings (speed, color range, ...) can be set
     bool attenuation = false; // it follows a data source, so Attenuation can be set
     FxDef fx;                 // its settings, when params
+    // A mode whose colors have fixed roles (System Load, Gaming Load: "Idle", "Busy") shows
+    // exactly these, starting from its defaults.
+    QStringList defaults, colorLabels;
 };
 
 // A range for one kind of mode, as shown and as loaded.
@@ -352,6 +355,7 @@ public:
         });
         connect(mode_, &QComboBox::currentIndexChanged, this, [this] {
             saveRangeEdits(); // the old mode's kind
+            useRoleDefaults();
             kind_ = currentMode() ? currentMode()->kind : QString();
             fitCount();
             showRange();
@@ -482,6 +486,7 @@ public:
         }
         if (!cs.isEmpty())
             n_ = int(cs.size());
+        fitRoles(int(cs.size()));
         kind_ = currentMode() ? currentMode()->kind : QString();
         fitCount();
     }
@@ -541,6 +546,7 @@ public:
                         col_[k] = c;
                 }
                 n_ = int(cs.size());
+                fitRoles(int(cs.size()));
             }
             setEffect(l.value(QStringLiteral("effect")).toObject());
             if (l.isEmpty())
@@ -1626,7 +1632,7 @@ private:
         risingValue_->setText(QString::number(rising_->value()));
         fallingValue_->setText(QString::number(falling_->value()));
         effectNote_->setVisible(m && m->kind.isEmpty() && !params && m->name != QLatin1String("off") &&
-                                m->name != QLatin1String("static") && m->name != QLatin1String("status"));
+                                m->name != QLatin1String("static") && m->colorLabels.isEmpty());
         effectBox_->setEnabled(own_->isChecked());
         // A slider a data-source switch takes over (same key, e.g. speed) is hidden while it's on.
         for (const auto &[key, row] : fxRows_) {
@@ -1809,6 +1815,10 @@ private:
             return;
         }
         const int n = colorCount();
+        if (!m->colorLabels.isEmpty()) { // the load modes: idle and busy in turn
+            s->setEffect(m->name, col_[0], col_[1]);
+            return;
+        }
         if (n >= 2) {
             s->setStatic(ledColors());
             return;
@@ -1907,9 +1917,36 @@ private:
                 return &m;
         return nullptr;
     }
+    // useRoleDefaults sets the colors to the current mode's defaults when it has fixed color
+    // roles (the load modes) and the mode changed (or always, with force).
+    void useRoleDefaults(bool force = false)
+    {
+        const ModeInfo *m = currentMode();
+        const QString name = m ? m->name : QString();
+        if (m && !m->colorLabels.isEmpty() && (force || name != roleMode_)) {
+            for (int k = 0; k < 4 && k < m->defaults.size(); k++)
+                col_[k] = QColor(m->defaults.at(k));
+            n_ = int(m->colorLabels.size());
+            sel_ = 0;
+        }
+        roleMode_ = name;
+    }
+
+    // fitRoles notes the mode shown after loading it with given colors: a load mode given
+    // fewer or more than its roles (none: CoolerControl's or a 1.0 setting) shows its defaults.
+    void fitRoles(int given)
+    {
+        const ModeInfo *m = currentMode();
+        if (m && !m->colorLabels.isEmpty() && given != int(m->colorLabels.size()))
+            useRoleDefaults(true);
+        roleMode_ = m ? m->name : QString();
+    }
+
     int colorCount() const
     {
         const ModeInfo *m = currentMode();
+        if (m && !m->colorLabels.isEmpty())
+            return int(std::min<qsizetype>(m->colorLabels.size(), 4));
         if (!m || m->maxColors == 0)
             return 0;
         return std::clamp(n_, std::max(m->minColors, 1), std::min(m->maxColors, 4));
@@ -1931,11 +1968,14 @@ private:
         fadeShown_ = !rotating;
         fading_->setVisible(fadeShown_);
         fadeEnabled(fading_->isChecked());
-        // System Load has fixed colors (white idle, orange busy) and none of these options apply
-        // to it yet (more options planned for 1.1).
-        const bool load = mode_->currentData().toString() == QLatin1String("status"); // also when CoolerControl sets it
+        // None of these options apply to System Load or Gaming Load (also when CoolerControl
+        // sets them).
+        const QString cur = mode_->currentData().toString();
+        const bool load = cur == QLatin1String("status") || cur == QLatin1String("sysload");
         fwOpts_->setEnabled(!load);
-        fwOpts_->setToolTip(load ? QStringLiteral("Not used by System Load (white when idle, orange under GPU load)")
+        fwOpts_->setToolTip(load ? QStringLiteral("Not used by %1 (the idle color, or the busy color under %2 load)")
+                                       .arg(cur == QLatin1String("status") ? QStringLiteral("Gaming Load") : QStringLiteral("System Load"),
+                                            cur == QLatin1String("status") ? QStringLiteral("GPU") : QStringLiteral("CPU"))
                                  : QString());
     }
 
@@ -1954,7 +1994,9 @@ private:
     void fitCount()
     {
         const ModeInfo *m = currentMode();
-        const int lo = m ? std::max(m->minColors, 1) : 1, hi = m ? std::min(m->maxColors, 4) : 0;
+        int lo = m ? std::max(m->minColors, 1) : 1, hi = m ? std::min(m->maxColors, 4) : 0;
+        if (m && !m->colorLabels.isEmpty())
+            lo = hi = int(std::min<qsizetype>(m->colorLabels.size(), 4));
         n_ = hi == 0 ? 0 : std::clamp(n_, lo, hi);
         const QSignalBlocker b(count_);
         count_->clear();
@@ -1967,6 +2009,8 @@ private:
     // The label of color i of n for the current mode.
     QString colorLabel(int i, int n) const
     {
+        if (const ModeInfo *m = currentMode(); m && i < m->colorLabels.size())
+            return m->colorLabels.at(i);
         if (n < 2)
             return QStringLiteral("Color");
         if (kind_ == QLatin1String("temp") || kind_ == QLatin1String("blend")) {
@@ -2167,6 +2211,7 @@ private:
     std::map<QString, RangeState> ranges_;
     QColor col_[4] = {QColor(Qt::blue), QColor(Qt::red), QColor(Qt::green), QColor(Qt::white)};
     int n_ = 1, sel_ = 0;
+    QString roleMode_; // the mode useRoleDefaults last saw
     bool hasOptions_ = false;
     QJsonObject readings_;
 

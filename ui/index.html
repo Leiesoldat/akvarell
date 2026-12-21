@@ -259,7 +259,8 @@ settings here.</p>
     second, as aquasuite does on Windows: the CPU or GPU temperature, or any temperature sensor
     the system lists. D5 Next effects can follow them as Soft. Sensor 1–8 (choose the data source
     in the settings window); the Farbwerk's Software Sensor 1–4 modes follow its four. While a
-    Farbwerk output is in System Load, its software sensor 3 carries the load instead.</p>
+    Farbwerk output is in System Load, its software sensor 3 carries the CPU load instead, and
+    while one is in Gaming Load, software sensor 4 carries the GPU load.</p>
     <p class="note" id="soft-none" hidden>The plugin hasn't listed the sources yet (it does
     within a minute of starting); press Reload in a moment.</p>
     <table>
@@ -450,20 +451,34 @@ function renderLighting() {
         colors = [];
         return;
       }
-      let n = Math.min(Math.max(colors.length, m.min), m.max);
+      // Modes whose colors have fixed roles (System Load and Gaming Load: idle, busy) always
+      // show exactly those, starting from their defaults.
+      const roles = Array.isArray(m.color_labels) ? m.color_labels : null;
+      if (roles && (colors.length !== roles.length || draw.mode !== m.name && draw.mode !== undefined)) {
+        colors = (m.defaults || []).slice();
+      }
+      draw.mode = m.name;
+      let n = roles ? roles.length : Math.min(Math.max(colors.length, m.min), m.max);
       if (n === 0) n = m.max === 1 ? 1 : m.min; // a color picker for optional single-color modes
       while (colors.length < n) colors.push(DEFAULT_COLORS[colors.length % DEFAULT_COLORS.length]);
       colors = colors.slice(0, n);
       colors.forEach((c, i) => {
         const pick = document.createElement('input');
         pick.type = 'color';
-        pick.value = c;
+        pick.value = c.toLowerCase();
         pick.disabled = !check.checked;
-        pick.title = m.max > 1 ? `Color ${i + 1}${i === 0 ? ' (low end)' : i === n - 1 ? ' (high end)' : ''}` : 'Color';
+        pick.title = roles ? roles[i] : m.max > 1 ? `Color ${i + 1}${i === 0 ? ' (low end)' : i === n - 1 ? ' (high end)' : ''}` : 'Color';
         pick.addEventListener('input', () => { colors[i] = pick.value; status('Unsaved changes'); });
-        swatches.appendChild(pick);
+        if (roles) {
+          const lab = document.createElement('label');
+          lab.className = 'hint';
+          lab.append(document.createTextNode(roles[i] + ' '), pick);
+          swatches.appendChild(lab);
+        } else {
+          swatches.appendChild(pick);
+        }
       });
-      if (m.max > m.min) {
+      if (!roles && m.max > m.min) {
         const count = document.createElement('select');
         count.disabled = !check.checked;
         for (let k = Math.max(m.min, 1); k <= m.max; k++) {
@@ -530,6 +545,11 @@ function renderLighting() {
       const strip = ledCanvas(30, 6);
       animate(strip, () => {
         const m = out.modes.find(x => x.name === mode.value);
+        if (m && m.color_labels && colors.length > 1) {
+          // System Load / Gaming Load: idle and busy in turn.
+          const f = 0.5 - 0.5 * Math.cos(performance.now() / 1000 * 2 * Math.PI / 6);
+          return { name: '', leds: Array(30).fill(mix(rgb(colors[0]), rgb(colors[1]), f)) };
+        }
         if (m && m.max > 1 && colors.length > 1) return { name: '', leds: spread(colors, 30) };
         return { name: mode.value, color: colors.length ? colors[0] : demoColor(mode.value) };
       });
@@ -906,7 +926,8 @@ function effectFrame(name, t, n, c) {
   const fill = col => out.fill(col);
   switch (name) {
     case 'off': return out;
-    case 'status': return fill(mix([0.92, 0.92, 0.92], [1, 0.43, 0], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)));
+    case 'sysload': return fill(mix([0.92, 0.92, 0.92], [1, 0.4, 0], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)));
+    case 'status': return fill(mix([0.92, 0.92, 0.92], [0.4, 0, 1], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)));
     case 'rainbow': return out.map((_, i) => hue(i / n - t * 0.15));
     case 'swipingrainbow': {
       const step = Math.floor(t / 1.6), front = (t % 1.6) / 1.6 * (n + 4);

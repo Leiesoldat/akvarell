@@ -91,22 +91,28 @@ public:
         out.insert(QStringLiteral("soft_sensors"), soft);
     }
 
-    // setFed shows what the plugin last sent (soft_fed[device]); loadOn: the Farbwerk's System
-    // Load has sensor 3.
-    void setFed(const QJsonObject &fed, bool loadOn)
+    // setFed shows what the plugin last sent (soft_fed[device]); loads: the Farbwerk sensors a
+    // load mode has taken over, by number ("3": "System Load", "4": "Gaming Load").
+    void setFed(const QJsonObject &fed, const QJsonObject &loads)
     {
         const QJsonArray vs = fed.value(device_).toArray();
+        const bool fw = device_ == QLatin1String("farbwerk");
+        QStringList taken;
         for (int i = 0; i < int(rows_.size()); i++) {
             const QJsonValue v = vs.at(i);
             QString text = v.isDouble() ? QStringLiteral("%1 °C").arg(v.toDouble(), 0, 'f', 1) : QStringLiteral("- - -");
-            if (device_ == QLatin1String("farbwerk") && i == 2 && loadOn)
-                text = QStringLiteral("System Load (%1)").arg(v.isDouble() && v.toDouble() > 0 ? QStringLiteral("busy")
-                                                                                                 : QStringLiteral("idle"));
+            const QString load = fw ? loads.value(QString::number(i + 1)).toString() : QString();
+            if (!load.isEmpty()) {
+                text = QStringLiteral("%1 (%2)").arg(load, v.isDouble() && v.toDouble() > 0 ? QStringLiteral("busy")
+                                                                                             : QStringLiteral("idle"));
+                taken << QStringLiteral("software sensor %1 carries %2").arg(i + 1).arg(load);
+            }
             rows_[i].sent->setText(text);
         }
-        if (device_ == QLatin1String("farbwerk") && loadOn)
-            note_->setText(QStringLiteral("A Farbwerk output is in System Load, so software sensor 3 carries the load "
-                                          "(0 idle / 100 busy) instead of its source until no output uses System Load."));
+        if (!taken.isEmpty())
+            note_->setText(QStringLiteral("A Farbwerk output is in a load mode, so %1 (0 idle / 100 busy) instead of "
+                                          "its source until no output uses it.")
+                               .arg(taken.join(QStringLiteral(" and "))));
         else
             note_->setText(QString());
     }

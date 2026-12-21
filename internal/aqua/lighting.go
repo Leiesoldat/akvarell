@@ -16,7 +16,8 @@ type LightingMode struct {
 // d5HostDriven).
 func LightingModes() []LightingMode {
 	return []LightingMode{
-		{"status", "System Load", 0, 0}, // GPU-load driven: white idle / theme-orange busy
+		{"sysload", "System Load", 0, 2}, // CPU load: white idle / orange busy (status.go)
+		{"status", "Gaming Load", 0, 2},  // GPU load: white idle / purple busy
 		{"off", "Off", 0, 0},
 		{"rainbow", "Rotating Rainbow", 0, 0},
 		{"swipingrainbow", "Swiping Rainbow", 0, 0},

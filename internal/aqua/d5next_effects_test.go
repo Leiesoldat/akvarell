@@ -119,7 +119,7 @@ func TestD5EffectColor(t *testing.T) {
 // take a color have a primary slot.
 func TestD5LightingModes(t *testing.T) {
 	for _, m := range LightingModes() {
-		if m.Name == "off" || m.Name == "status" {
+		if m.Name == "off" || LoadSpecOf(m.Name) != nil {
 			continue
 		}
 		if _, ok := d5EffectBlock(m.Name); !ok {

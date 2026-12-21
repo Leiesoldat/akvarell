@@ -162,8 +162,8 @@ header), plus a **D5 Next Brightness** channel.
 
 - **Modes**: aquasuite's effects in its order: Rotating Rainbow, Swiping Rainbow, Single Color,
   Breathing, Color Shift, Color Change, Blinking, Color Sequence, Sequence, Scanner, Laser,
-  Wave, Flame, Rain, Snowfall, Stardust, Color Switch and Bar Graph, plus Off and
-  [System Load](#system-load).
+  Wave, Flame, Rain, Snowfall, Stardust, Color Switch and Bar Graph, plus Off,
+  [System Load and Gaming Load](#system-load-and-gaming-load).
 - **D5 Next Brightness**: CoolerControl's lighting settings have no brightness, so it's a
   0–100% channel that appears like a fan; set a fixed value. It dims both the pump ring and the
   RGBpx LEDs. The settings window has the same slider, and the **Strips** switch that turns
@@ -182,7 +182,7 @@ header), plus a **D5 Next Brightness** channel.
 One lighting channel.
 
 - **Modes**: the D5 Next's list without Rain, Snowfall and Stardust, plus **Color Gradient**
-  (up to 4 colors spread over a range of the data source, with rotation), Off and System Load.
+  (up to 4 colors spread over a range of the data source, with rotation), Off, System Load and Gaming Load.
 - Effects follow the LEAKSHIELD's Pressure or the pump speed; pressure ranges can go below
   zero. Choose them in the settings window, which also has the LEAKSHIELD's Strips switch and
   brightness.
@@ -192,7 +192,7 @@ One lighting channel.
 Channels **RGB Output 1**–**RGB Output 4** and **All**.
 
 - **Modes**: Off, Single Color, Color Preset, Rotating Color Change, Rotating Color Change
-  Within Sector, System Load, Temperature Sensor 1–4, Software Sensor 1–4.
+  Within Sector, System Load, Gaming Load, Temperature Sensor 1–4, Software Sensor 1–4.
   Temperature modes take two colors: the cold and the hot end; the Farbwerk blends between them
   up the hues (red → yellow → green → cyan → blue → purple → red), so green → red passes
   through blue, as the arc on the settings window's color wheel shows. Color Preset is aquasuite's own
@@ -226,7 +226,8 @@ Software sensors, Farbwerk → Software sensors) or on the plugin page under All
 - An effect that follows an unset software sensor shows its top color (Color Switch: the last
   range): the D5 Next reads "unset" as above every range. So if a sensor's feed stops, its
   effects go to their top color.
-- The Farbwerk's sensor 3 carries [System Load](#system-load) while an output is in it.
+- The Farbwerk's sensor 3 carries [System Load](#system-load-and-gaming-load) while an output
+  is in it, and sensor 4 carries Gaming Load.
 - `sudo aquapx d5 softsensor <n> <°C>` sends values by hand, for testing.
 
 ### Settings window
@@ -283,14 +284,29 @@ seconds, writing a device only when its range changed. The CLI's `range` command
 same file (they need `sudo` for that; otherwise the plugin restores the saved range at its
 next start).
 
-### System Load
+### System Load and Gaming Load
 
-On every output (D5 Next pump ring and RGBpx LED, LEAKSHIELD, Farbwerk, High Flow Next):
-**white when idle, orange when the GPU averages 20% load or more**, matching coolerlink's iCUE
-fan effect. The load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most
-VRAM, so a discrete card wins over an integrated one), else NVIDIA GPU 0 (`nvidia-smi`).
-Without either it stays white. It isn't an aquasuite mode, but helps to see at a glance that
-the plugin is running. The plugin log shows each busy / idle change.
+Two modes on every output (D5 Next pump ring and RGBpx LED, LEAKSHIELD, Farbwerk, High Flow
+Next) that show one color while the PC is idle and another while it's busy. They aren't
+aquasuite modes, but show at a glance what the PC is doing and that the plugin is running.
+
+| Mode | Follows | Busy at | Idle | Busy |
+|---|---|---|---|---|
+| **System Load** | CPU load (`/proc/stat`, all cores) | 50% or more | white | orange `#FF6600` |
+| **Gaming Load** | GPU load | 20% or more | white | purple `#6600FF` |
+
+- Both colors can be changed per output: color 1 is idle, color 2 busy (in CoolerControl, on
+  the plugin page or in the settings window). Without colors the defaults above are used.
+  Purple, because the other colors of a loop's lighting are mostly temperatures (where purple
+  would be very cold), and red is kept for errors.
+- The load is averaged over the last few seconds, so a short spike doesn't flip the color.
+- The GPU load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most VRAM,
+  so a discrete card wins over an integrated one), else NVIDIA GPU 0 (`nvidia-smi`). Without
+  either, Gaming Load stays idle.
+- On the Farbwerk they use its software sensors: System Load sensor 3 and Gaming Load sensor 4,
+  each only while an output is in that mode (see [software sensors](#software-sensors)).
+- The plugin log shows each busy / idle change.
+- Gaming Load is 1.0's System Load (it followed the GPU), so outputs set to it keep working.
 
 ### Channel names
 
@@ -411,8 +427,8 @@ settings window as two AppImages (X11 and Wayland).
   you choose (CPU or GPU temperature, a cooling delta, any hwmon or CoolerControl sensor); the
   same choice for the Farbwerk's software sensors, which adds its Software Sensor 3 and 4
   modes.
-- System Load options: its colors, the load source (CPU, GPU or both), threshold and
-  smoothing.
+- System Load (CPU) and Gaming Load (GPU) with their own colors (done); adjustable
+  thresholds and smoothing later.
 - High Flow Next: choosing the effect (only the color can be set today) and a settings window
   tab, once there's one to test with.
 - Plugin: applying window changes as soon as they're saved, and coordination between the CLI
@@ -433,7 +449,7 @@ change, so a duty CoolerControl just set isn't undone. A write that lands in the
 milliseconds between another program's read and write can still be lost without an error;
 fixing that needs a lock shared between programs, which CoolerControl is looking at. Until
 then, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
-example, avoid System Load on its outputs and keep D5 Next Brightness at a fixed value), and
+example, avoid System Load and Gaming Load on its outputs and keep D5 Next Brightness at a fixed value), and
 check the pump duty after changing its lighting. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
 read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from the last
 config it read from or wrote to that Farbwerk since the plugin opened it. If it has none yet,

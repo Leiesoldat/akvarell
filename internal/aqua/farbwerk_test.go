@@ -687,22 +687,82 @@ func TestFarbwerkPresetAndSector(t *testing.T) {
 	}
 }
 
-// System Load on a Farbwerk output is software sensor 3 with white at 0 and orange at 100.
+// The load modes on a Farbwerk output: System Load is software sensor 3, Gaming Load
+// sensor 4, each with the idle color at 0 and the busy color at 100 (defaults, or the
+// request's colors).
 func TestFarbwerkStatusMode(t *testing.T) {
-	cfg := make([]byte, fwLen)
-	if err := fwApply(cfg, 2, "status", nil, nil); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		mode   string
+		sensor byte
+		c1, c2 *[3]byte
+		busy   [3]byte
+	}{
+		{"sysload", 3, nil, nil, [3]byte{0xff, 0x66, 0x00}},
+		{"status", 4, nil, nil, [3]byte{0x66, 0x00, 0xff}},
+		{"status", 4, &[3]byte{0, 0, 255}, &[3]byte{0, 255, 0}, [3]byte{0, 255, 0}},
+	} {
+		cfg := make([]byte, fwLen)
+		if err := fwApply(cfg, 2, tc.mode, tc.c1, tc.c2); err != nil {
+			t.Fatal(err)
+		}
+		o, _ := fwBlock(2)
+		if m := cfg[o] & 0x7f; m != FwModeSoftware1+tc.sensor-1 {
+			t.Errorf("%s: mode 0x%02x, want software sensor %d", tc.mode, m, tc.sensor)
+		}
+		if from, to := get16(cfg, o+fwOffFromTemp), get16(cfg, o+fwOffToTemp); from != 0 || to != 10000 {
+			t.Errorf("%s: range %d-%d, want 0-10000", tc.mode, from, to)
+		}
+		want := make([]byte, fwLen)
+		fwPutColor(want, o+fwOffColor2, tc.busy[0], tc.busy[1], tc.busy[2])
+		if string(cfg[o+fwOffColor2:o+fwOffColor2+6]) != string(want[o+fwOffColor2:o+fwOffColor2+6]) {
+			t.Errorf("%s: busy color % x, want #%02x%02x%02x", tc.mode, cfg[o+fwOffColor2:o+fwOffColor2+6], tc.busy[0], tc.busy[1], tc.busy[2])
+		}
 	}
-	o, _ := fwBlock(2)
-	if m := cfg[o] & 0x7f; m != FwModeSoftware1+2 {
-		t.Errorf("mode 0x%02x, want software sensor 3", m)
-	}
-	if from, to := get16(cfg, o+fwOffFromTemp), get16(cfg, o+fwOffToTemp); from != 0 || to != 10000 {
-		t.Errorf("range %d-%d, want 0-10000", from, to)
-	}
-	SetFarbwerkStatus(false)
-	if v := farbwerkLoad(); v == v {
+	SetFarbwerkLoad("sysload", false)
+	SetFarbwerkLoad("status", false)
+	if v := farbwerkLoad("sysload"); v == v {
 		t.Errorf("sensor 3 = %v while no output is in System Load, want unset", v)
+	}
+}
+
+// While outputs are in the load modes, sensors 3 and 4 carry them and are listed as taken.
+func TestFarbwerkLoadSensors(t *testing.T) {
+	defer SetFarbwerkLoad("sysload", false)
+	defer SetFarbwerkLoad("status", false)
+	SetFarbwerkLoad("status", true)
+	got := FarbwerkLoadSensors()
+	if got[4] != "Gaming Load" || got[3] != "" {
+		t.Errorf("taken sensors %v, want only 4 (Gaming Load)", got)
+	}
+	SetFarbwerkLoad("sysload", true)
+	if got := FarbwerkLoadSensors(); got[3] != "System Load" {
+		t.Errorf("taken sensors %v, want 3 (System Load) too", got)
+	}
+	if v := FarbwerkSensors()[2]; v != 0 && v != 100 {
+		t.Errorf("sensor 3 = %v, want 0 or 100", v)
+	}
+}
+
+// The CPU load comes from /proc/stat's counters between two calls.
+func TestCPUSampler(t *testing.T) {
+	f := t.TempDir() + "/stat"
+	old := procStat
+	procStat = f
+	defer func() { procStat = old }()
+	write := func(s string) {
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1 2 3 4\n")
+	sample := newCPUSampler()
+	if u := sample(); u != -1 {
+		t.Errorf("first sample %d, want -1", u)
+	}
+	// 300 more busy, 100 more idle: 75%.
+	write("cpu  250 0 250 900 0 0 0 0 0 0\n")
+	if u := sample(); u != 75 {
+		t.Errorf("load %d%%, want 75", u)
 	}
 }
 

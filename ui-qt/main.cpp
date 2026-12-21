@@ -229,7 +229,8 @@ public:
             QStringLiteral("farbwerk"), 4,
             QStringList(4, QString()),
             QStringLiteral("The plugin sends these to the Farbwerk once a second; its Software Sensor 1\u20134 modes "
-                           "follow them. While an output is in System Load, software sensor 3 carries the load instead."));
+                           "follow them. While an output is in System Load, software sensor 3 carries the CPU load instead, "
+                           "and while one is in Gaming Load, software sensor 4 carries the GPU load."));
         softPanels_ = {d5Soft, fwSoft};
         for (SoftSensorPanel *sp : softPanels_)
             sp->onChanged = [this] { scheduleSave(); };
@@ -384,6 +385,10 @@ private:
                                      m.value(QStringLiteral("desc")).toString(), m.value(QStringLiteral("params")).toBool(),
                                      m.value(QStringLiteral("attenuation")).toBool(),
                                      parseFx(m.value(QStringLiteral("effect")).toObject())});
+                    for (const QJsonValue &d : m.value(QStringLiteral("defaults")).toArray())
+                        modes.back().defaults << d.toString();
+                    for (const QJsonValue &d : m.value(QStringLiteral("color_labels")).toArray())
+                        modes.back().colorLabels << d.toString();
                 }
                 return modes;
             };
@@ -431,7 +436,7 @@ private:
         }
         const QJsonArray softSources = resp->value(QStringLiteral("soft_sources")).toArray();
         const QJsonObject softFed = resp->value(QStringLiteral("soft_fed")).toObject();
-        const bool fwLoad = resp->value(QStringLiteral("farbwerk_load_on")).toBool();
+        const QJsonObject fwLoad = resp->value(QStringLiteral("farbwerk_loads")).toObject();
         for (SoftSensorPanel *sp : softPanels_) {
             sp->setSources(softSources);
             sp->load(settings_);
@@ -515,7 +520,7 @@ private:
         }
         const QJsonArray softSources = resp->value(QStringLiteral("soft_sources")).toArray();
         const QJsonObject softFed = resp->value(QStringLiteral("soft_fed")).toObject();
-        const bool fwLoad = resp->value(QStringLiteral("farbwerk_load_on")).toBool();
+        const QJsonObject fwLoad = resp->value(QStringLiteral("farbwerk_loads")).toObject();
         for (SoftSensorPanel *sp : softPanels_) {
             sp->refreshReadings(softSources);
             sp->setFed(softFed, fwLoad);

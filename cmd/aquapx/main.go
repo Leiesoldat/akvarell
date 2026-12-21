@@ -317,7 +317,7 @@ func runLeakshield(args []string) {
 	case "effects":
 		for _, m := range aqua.LeakshieldLightingModes() {
 			// off has its own command; System Load and Blend run only inside the plugin.
-			if _, blend := aqua.BlendModeSource(m.Name); m.Name == "off" || m.Name == "status" || blend {
+			if _, blend := aqua.BlendModeSource(m.Name); m.Name == "off" || aqua.LoadSpecOf(m.Name) != nil || blend {
 				continue
 			}
 			note := "self-colored"
