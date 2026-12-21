@@ -189,7 +189,11 @@ func RunFarbwerkSensors(f *Farbwerk, stop <-chan struct{}) {
 		}
 		if err != nil {
 			if !failing {
-				log.Printf("farbwerk: software sensors: %v (the Farbwerk may need a USB reset)", err)
+				hint := "the Farbwerk may need a USB reset"
+				if deviceGone(err) {
+					hint = "the Farbwerk is off the USB bus; they're sent again once it's back"
+				}
+				log.Printf("farbwerk: software sensors: %v (%s)", err, hint)
 			}
 			failing = true
 		} else {
