@@ -28,11 +28,12 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2026-12-09)
+## Status (as of 2026-12-21)
 
 - **v1.0.0 released** on 2026-12-06 (PR #9 merged). `test/qt-farbwerk` was deleted.
 - **Current work branch: `test/release-1.1`.**
 - D5 Next hardware testing is done.
+- 1.1 work is done and tested on hardware; v1.1.0-rc1 is the release candidate. The to-do list (`claude/todo.md`) has the details.
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
 - During development I run the distrobox-compiled Qt window, not the AppImage.
@@ -45,11 +46,11 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - RGB accessories on the D5 Next's RGB output.
 - System Load options (colors etc.). For 1.0 it stays white when idle and orange when busy.
 - System Status needs AMD GPU support.
-- High Flow Next support (I don't own one yet).
 - The plugin/CoolerControl backlog.
 
 ### Backlog / later
 - Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.
-- 2.0: rename the plugin and add features beyond RGB.
+- 2.0: rename the plugin (Akvarell) with stable device IDs, and add features beyond RGB (some CoolerControl functions in the window, first the LEAKSHIELD's alarms).
+- 2.1: High Flow Next support (I don't own one yet).
 - 2.0: consider rewriting the settings window from Qt6 to Floem (Rust).
