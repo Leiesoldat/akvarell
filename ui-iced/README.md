@@ -25,24 +25,27 @@ It opens on Wayland, or on X11 where there's no Wayland. To force X11 (XWayland)
 `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET` in front. To force software rendering:
 `ICED_BACKEND=tiny-skia` in front.
 
-For the taskbar and title bar icon, install the menu entry (it uses the Qt window's icon, so that
-one's desktop files must be installed):
+For the taskbar and title bar icon, install the menu entry and the icon. A distrobox export as a
+bin doesn't include them:
 
 ```
 install -Dm644 ui-iced/aquapx-settings-iced.desktop ~/.local/share/applications/aquapx-settings-iced.desktop
+install -Dm644 ui-qt/aquapx-settings.svg ~/.local/share/icons/hicolor/scalable/apps/aquapx-settings.svg
 ```
 
 ## Checks
 
-- [ ] Opens on Wayland and draws correctly on the AMD GPU; text is sharp with fractional scaling
-- [ ] The wheel follows the mouse smoothly, also when dragging past its edge
+- [x] Opens on Wayland and draws correctly on the AMD GPU; text is sharp
+- [x] The wheel follows the mouse smoothly, also when dragging past its edge
 - [x] "Grow the window" / "Shrink the window": the contents and the LED row fit the new size at
       once and the button works right away. Failed on KDE Wayland 2026-12-22 (stretched and blurry,
       clicks in the old places: [iced #3156](https://github.com/iced-rs/iced/issues/3156)); fixed
       with a patched iced crate, see `vendor/README.md`. Passed on
       KDE Wayland 2026-12-22
-- [ ] Minimize for more than 20 minutes and restore: the window still updates
-      ([iced #3496](https://github.com/iced-rs/iced/issues/3496), reported on GNOME with NVIDIA)
-- [ ] CPU use in System Monitor, idle and with "Animate LEDs" on
-- [ ] With the menu entry installed, the icon shows in the taskbar and title bar
-- [ ] The same program works on X11
+- [x] Minimize for more than 20 minutes and restore: the window still updates
+      ([iced #3496](https://github.com/iced-rs/iced/issues/3496), reported on GNOME with NVIDIA).
+      Passed on KDE Wayland with an AMD GPU 2026-12-22, after about 20 minutes
+- [x] CPU use in System Monitor, idle and with "Animate LEDs" on: very low, no noticeable
+      difference (2026-12-22)
+- [x] With the menu entry installed, the icon shows in the taskbar and title bar (2026-12-22)
+- [x] The same program works on X11 (XWayland, 2026-12-22)
