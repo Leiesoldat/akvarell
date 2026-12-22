@@ -122,6 +122,9 @@ type Farbwerk struct {
 	dev fwDevice
 	mu  devLock // serializes feature/output report traffic on the handle, also with other programs
 
+	// Serial is the USB serial read when the device was opened ("" if it reports none).
+	Serial string
+
 	// Source is where the last config came from: "device", or "session" (the last config read
 	// from or written to this Farbwerk since it was opened, when a read failed).
 	Source     string
@@ -144,7 +147,7 @@ func OpenFarbwerk() (*Farbwerk, error) {
 		return nil, err
 	}
 	r := newReopening("Farbwerk", dev, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))
-	return &Farbwerk{dev: r, mu: devLock{label: "Farbwerk", path: r.Path}}, nil
+	return &Farbwerk{dev: r, Serial: dev.serial, mu: devLock{label: "Farbwerk", path: r.Path}}, nil
 }
 
 // Close releases the device.

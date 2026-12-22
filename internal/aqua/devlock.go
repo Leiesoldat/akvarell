@@ -86,10 +86,12 @@ func (l *devLock) warn(format string, args ...any) {
 	log.Printf(label+": "+format, args...)
 }
 
-// pathDev is a HID handle that knows its hidraw node (for the lock).
+// pathDev is a HID handle that knows its hidraw node (for the lock) and the USB serial it was
+// listed with ("" if none).
 type pathDev struct {
 	hidDev
-	path string
+	path   string
+	serial string
 }
 
 func (p pathDev) Path() string { return p.path }

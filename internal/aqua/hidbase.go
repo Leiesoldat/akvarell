@@ -10,29 +10,30 @@ package aqua
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	ghid "github.com/sstallion/go-hid"
 )
 
 // openHID opens the HID interface of the device vid:pid called label, as one hidraw node
 // wrapped so it reopens the device after it leaves the bus and comes back (reopen) and knows
-// its path (for devLock). pick chooses the interface when the device has several (nil: the
-// first; a device with no match falls back to the first too). Enumerate+OpenPath rather than
-// Open(vid, pid, ""): go-hid treats an empty serial as a filter (not NULL), so Open fails to
-// match. hint is added to an open error. It returns the raw handle with its path and
+// its path (for devLock) and USB serial. pick chooses the interface when the device has
+// several (nil: the first; a device with no match falls back to the first too).
+// Enumerate+OpenPath rather than Open(vid, pid, ""): go-hid treats an empty serial as a filter
+// (not NULL), so Open fails to match. hint is added to an open error. It returns the raw handle with its path and
 // interface number; the caller wraps it with newReopening.
 func openHID(label string, vid, pid uint16, pick func(*ghid.DeviceInfo) bool, hint string) (pathDev, int, error) {
 	if err := hidInit(); err != nil {
 		return pathDev{}, -1, fmt.Errorf("hid init: %w", err)
 	}
-	var path, first string
+	var path, serial, first, firstSerial string
 	iface, firstIface := -1, -1
 	err := ghid.Enumerate(vid, pid, func(info *ghid.DeviceInfo) error {
 		if first == "" {
-			first, firstIface = info.Path, info.InterfaceNbr
+			first, firstIface, firstSerial = info.Path, info.InterfaceNbr, strings.TrimSpace(info.SerialNbr)
 		}
 		if path == "" && pick != nil && pick(info) {
-			path, iface = info.Path, info.InterfaceNbr
+			path, iface, serial = info.Path, info.InterfaceNbr, strings.TrimSpace(info.SerialNbr)
 		}
 		return nil
 	})
@@ -41,7 +42,7 @@ func openHID(label string, vid, pid uint16, pick func(*ghid.DeviceInfo) bool, hi
 		return pathDev{}, -1, fmt.Errorf("enumerate %04x:%04x: %w", vid, pid, err)
 	}
 	if path == "" {
-		path, iface = first, firstIface
+		path, iface, serial = first, firstIface, firstSerial
 	}
 	if path == "" {
 		_ = hidExit()
@@ -52,7 +53,7 @@ func openHID(label string, vid, pid uint16, pick func(*ghid.DeviceInfo) bool, hi
 		_ = hidExit()
 		return pathDev{}, -1, fmt.Errorf("open %s: %w%s", label, err, hint)
 	}
-	return pathDev{dev, path}, iface, nil
+	return pathDev{dev, path, serial}, iface, nil
 }
 
 // closeHID closes a device opened with openHID (nil-safe) and releases hidapi.

@@ -420,10 +420,10 @@ func (s *Server) restartLoad(mode string) {
 }
 
 const (
-	deviceID = "aquapx-d5next"
-	hfnID    = "aquapx-highflownext"
-	lsID     = "aquapx-leakshield"
-	fwID     = "aquapx-farbwerk"
+	deviceID = aqua.CCD5Next
+	hfnID    = aqua.CCHighFlowNext
+	lsID     = aqua.CCLeakshield
+	fwID     = aqua.CCFarbwerk
 	// fwAllChannel turns every Farbwerk output off (brightness 0) or back on.
 	fwAllChannel = "All"
 
@@ -461,7 +461,7 @@ func protoModes(ms []aqua.LightingMode) *mv1.LightingModes {
 }
 
 // d5Device describes the D5 Next to CoolerControl.
-func (s *Server) d5Device() *mv1.Device {
+func (s *Server) d5Device(d *aqua.D5Next) *mv1.Device {
 	lm := protoModes(aqua.PumpLightingModes())
 	slm := protoModes(aqua.StripLightingModes())
 	channels := map[string]*mv1.ChannelInfo{
@@ -481,8 +481,9 @@ func (s *Server) d5Device() *mv1.Device {
 		},
 	}
 	return &mv1.Device{
-		Id:   deviceID,
-		Name: "Aquacomputer D5 Next (RGB)",
+		Id:      deviceID,
+		Name:    "Aquacomputer D5 Next (RGB)",
+		UidInfo: strp(aqua.UIDInfo(d.Serial, deviceID)),
 		Info: &mv1.DeviceInfo{
 			Channels: channels,
 			Model:    strp("D5 Next"),
@@ -498,12 +499,12 @@ func (s *Server) d5Device() *mv1.Device {
 // lighting channels plus a brightness channel), High Flow Next, LEAKSHIELD and Farbwerk.
 func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*dsv1.ListDevicesResponse, error) {
 	var devs []*mv1.Device
-	if s.waitDev(deviceWait) != nil {
-		devs = append(devs, s.d5Device())
+	if d := s.waitDev(deviceWait); d != nil {
+		devs = append(devs, s.d5Device(d))
 	}
 	// High Flow Next: its color records are decoded, not its effect, so it advertises a solid
 	// color (the onboard flow-indicator effect keeps running in it) and System Load.
-	if s.getHFN() != nil {
+	if f := s.getHFN(); f != nil {
 		hlm := &mv1.LightingModes{}
 		fn := "Color"
 		hlm.LightingMode = append(hlm.LightingMode,
@@ -514,8 +515,9 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				&mv1.LightingModes_LightingMode{Name: m, FrontendName: &label, MinColors: 0, MaxColors: 2})
 		}
 		devs = append(devs, &mv1.Device{
-			Id:   hfnID,
-			Name: "Aquacomputer High Flow Next (RGB)",
+			Id:      hfnID,
+			Name:    "Aquacomputer High Flow Next (RGB)",
+			UidInfo: strp(aqua.UIDInfo(f.Serial, hfnID)),
 			Info: &mv1.DeviceInfo{
 				Channels: map[string]*mv1.ChannelInfo{"lighting": {
 					Label:   strp("Flow Meter RGB"),
@@ -531,11 +533,12 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 	}
 	// LEAKSHIELD: its onboard effects (decoded from aquasuite captures), sensor and Blend
 	// modes, and System Load.
-	if s.getLS() != nil {
+	if l := s.getLS(); l != nil {
 		llm := protoModes(aqua.LeakshieldLightingModes())
 		devs = append(devs, &mv1.Device{
-			Id:   lsID,
-			Name: "Aquacomputer LEAKSHIELD (RGB)",
+			Id:      lsID,
+			Name:    "Aquacomputer LEAKSHIELD (RGB)",
+			UidInfo: strp(aqua.UIDInfo(l.Serial, lsID)),
 			Info: &mv1.DeviceInfo{
 				Channels: map[string]*mv1.ChannelInfo{"lighting": {
 					Label:   strp("LEAKSHIELD RGB"),
@@ -552,7 +555,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 	// Farbwerk: one lighting channel per RGB output ("RGB Output 1".."RGB Output 4", which
 	// CoolerControl title-cases to "Rgb Output N"; rename in CoolerControl) plus "All", which
 	// turns every output off or back on.
-	if s.getFW() != nil {
+	if f := s.getFW(); f != nil {
 		fwlm := protoModes(aqua.FarbwerkLightingModes())
 		chs := map[string]*mv1.ChannelInfo{}
 		for n := 1; n <= 4; n++ {
@@ -568,8 +571,9 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 			Options: &mv1.ChannelInfo_LightingModes{LightingModes: alm},
 		}
 		devs = append(devs, &mv1.Device{
-			Id:   fwID,
-			Name: "Aquacomputer Farbwerk (RGB)",
+			Id:      fwID,
+			Name:    "Aquacomputer Farbwerk (RGB)",
+			UidInfo: strp(aqua.UIDInfo(f.Serial, fwID)),
 			Info: &mv1.DeviceInfo{
 				Channels: chs,
 				Model:    strp("Farbwerk"),

@@ -41,7 +41,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ### Release 2.0 (current)
 - Rename to **Akvarell** (plugin, CLI, settings window, sockets, folders, release files), with a migration for existing installs. Keep the CoolerControl channel names unchanged.
-- Stable device UIDs (`uid_info`: device type and USB serial), in the same release as the rename.
+- Stable device UIDs (`uid_info`: the USB serial, or the plugin's device ID if there is none), in the same release as the rename. The installer moves the saved CoolerControl settings to the new UIDs (`internal/aqua/ccmigrate.go`; `aquapx cc-plan` shows the plan without changing anything).
 - LEAKSHIELD alarms: decoding, plugin and CLI (needs aquasuite captures on Windows).
 - The settings window stays Qt6.
 
