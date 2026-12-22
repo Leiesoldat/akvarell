@@ -197,7 +197,7 @@ settings here.</p>
     once but leaves the D5 Next's pump and fan settings alone, and takes a backup first so it can be undone.</p>
   <div id="backup-status" class="note"></div>
   <div class="line" style="margin:.4rem 0">
-    <button class="small" id="backup-now">Back up now</button>
+    <button class="primary small" id="backup-now">Back up now</button>
     <button class="secondary small" id="backup-refresh">&#8635; Refresh</button>
     <span class="note" style="margin:0" id="backup-note"></span>
   </div>
@@ -220,7 +220,7 @@ settings here.</p>
           <label>Script time limit <input type="number" min="-1" data-bk="script_timeout"> s (0 = none)</label>
           <label><input type="checkbox" data-bk="no_inconsistent_snapshot"> Skip the backup when the pre-backup script fails</label>
           <label><input type="checkbox" data-bk="force_post_snapshot_script"> Run the post-backup script even when the pre-backup script failed</label>
-          <div id="bk-scripts" class="note"></div>
+          <div id="bk-scripts" class="note bk-warn"></div>
           <label><input type="checkbox" data-bk="monitor"> Monitor the backups</label>
           <label><input type="checkbox" data-bk="monitor_dont_warn"> Don't warn</label>
           <label><input type="checkbox" data-bk="monitor_dont_crit"> Don't report critical</label>
@@ -229,7 +229,7 @@ settings here.</p>
             critical at <input type="number" min="0" max="100" data-bk="capacity_crit"> %</label>
         </div>
       </details>
-      <div class="line"><button class="small" id="bk-save">Save options</button></div>
+      <div class="line"><button class="primary" id="bk-save">Save options</button></div>
     </div>
   </details>
 </details>

@@ -69,6 +69,7 @@ public:
         lv->addWidget(list_);
         auto *lb = new QHBoxLayout;
         auto *now = new QPushButton(QStringLiteral("Back up now"));
+        primary(now);
         restore_ = new QPushButton(QStringLiteral("Restore\u2026"));
         restore_->setEnabled(false);
         auto *refresh = new QPushButton(QStringLiteral("Refresh"));
@@ -196,6 +197,7 @@ public:
                                     QStringLiteral("Run the post-backup script even when the pre-backup script failed")));
         scripts_ = new QLabel;
         scripts_->setWordWrap(true);
+        scripts_->setStyleSheet(QStringLiteral("color: #e0a030;")); // the sudo note stands out, like the rotation warning
         scripts_->setTextFormat(Qt::RichText);
         af->addRow(QStringLiteral("Scripts"), scripts_);
         af->addRow(QString(), check(QStringLiteral("monitor"), QStringLiteral("Monitor the backups (status above, plugin log)")));
@@ -227,6 +229,7 @@ public:
         ov->addWidget(advBox);
 
         auto *save = new QPushButton(QStringLiteral("Save options"));
+        primary(save);
         auto *sb = new QHBoxLayout;
         sb->addStretch(1);
         sb->addWidget(save);
@@ -240,6 +243,15 @@ public:
     void refresh() { request(QStringLiteral("status")); }
 
 private:
+    // primary makes a button stand out in the theme's accent color, like the plugin page's
+    // main buttons.
+    static void primary(QPushButton *b)
+    {
+        b->setStyleSheet(QStringLiteral("QPushButton { background: palette(highlight); color: palette(highlighted-text); "
+                                        "font-weight: bold; padding: 4px 14px; border-radius: 4px; }"
+                                        "QPushButton:disabled { background: palette(mid); }"));
+    }
+
     QSpinBox *spin(const QString &key, int lo, int hi)
     {
         auto *s = new QSpinBox;
