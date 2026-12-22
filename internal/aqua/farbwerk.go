@@ -26,8 +26,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
-
-	ghid "github.com/sstallion/go-hid"
 )
 
 const (
@@ -136,42 +134,21 @@ type Farbwerk struct {
 	batch      *fwBatch  // the batched write pending will go out in
 }
 
-// OpenFarbwerk opens the Farbwerk's HID interface (Enumerate+OpenPath, see OpenD5Next).
+// fwConfig is the Farbwerk's config report.
+var fwConfig = configReport{fwReport, fwLen, fwOffCRC}
+
+// OpenFarbwerk opens the Farbwerk's HID interface (the first enumerated path).
 func OpenFarbwerk() (*Farbwerk, error) {
-	if err := hidInit(); err != nil {
-		return nil, fmt.Errorf("hid init: %w", err)
-	}
-	var path string
-	err := ghid.Enumerate(fwVID, fwPID, func(info *ghid.DeviceInfo) error {
-		if path == "" {
-			path = info.Path
-		}
-		return nil
-	})
+	dev, _, err := openHID("Farbwerk", fwVID, fwPID, nil, "")
 	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("enumerate %04x:%04x: %w", fwVID, fwPID, err)
+		return nil, err
 	}
-	if path == "" {
-		_ = hidExit()
-		return nil, fmt.Errorf("Farbwerk %04x:%04x not found", fwVID, fwPID)
-	}
-	dev, err := ghid.OpenPath(path)
-	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("open Farbwerk: %w", err)
-	}
-	r := newReopening("Farbwerk", pathDev{dev, path}, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))
+	r := newReopening("Farbwerk", dev, reopener(OpenFarbwerk, func(f *Farbwerk) hidDev { return f.dev }))
 	return &Farbwerk{dev: r, mu: devLock{label: "Farbwerk", path: r.Path}}, nil
 }
 
 // Close releases the device.
-func (f *Farbwerk) Close() error {
-	if f.dev != nil {
-		_ = f.dev.Close()
-	}
-	return hidExit()
-}
+func (f *Farbwerk) Close() error { return closeHID(f.dev) }
 
 // readConfig returns the current config. The original Farbwerk sometimes stalls GET_FEATURE
 // 0x03 ("broken pipe"), most likely while it is still handling the once-a-second software
@@ -195,8 +172,7 @@ func (f *Farbwerk) readConfig() ([]byte, error) {
 			if try > 0 {
 				time.Sleep(fwRetryDelay)
 			}
-			buf := make([]byte, fwLen)
-			buf[0] = fwReport
+			buf := fwConfig.newBuf()
 			n, err := f.dev.GetFeatureReport(buf)
 			if err == nil && n == fwLen && fwCRCOK(buf) {
 				f.readFails = 0
@@ -227,8 +203,8 @@ func (f *Farbwerk) readConfig() ([]byte, error) {
 }
 
 func (f *Farbwerk) writeConfig(cfg []byte) error {
-	if len(cfg) != fwLen {
-		return fmt.Errorf("bad config length %d", len(cfg))
+	if err := fwConfig.checkLength(cfg); err != nil {
+		return err
 	}
 	fwFixCRC(cfg)
 	if d := fwSaveGap - time.Since(f.lastSave); d > 0 {
@@ -268,14 +244,9 @@ func saveFile(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
-func fwCRCOK(b []byte) bool {
-	return CRC16USB(b[1:fwOffCRC]) == uint16(b[fwOffCRC])<<8|uint16(b[fwOffCRC+1])
-}
+func fwCRCOK(b []byte) bool { return fwConfig.crcOK(b) }
 
-func fwFixCRC(b []byte) {
-	c := CRC16USB(b[1:fwOffCRC])
-	b[fwOffCRC], b[fwOffCRC+1] = byte(c>>8), byte(c)
-}
+func fwFixCRC(b []byte) { fwConfig.seal(b) }
 
 // fwBlock returns the offset of output (1-based) n's block.
 func fwBlock(n int) (int, error) {
