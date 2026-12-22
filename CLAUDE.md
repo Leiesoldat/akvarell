@@ -28,25 +28,25 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2026-12-21)
+## Status (as of 2026-12-22)
 
 - **v1.1.0 released** on 2026-12-21 (PR #15 merged; v1.0.0 on 2026-12-06, PR #9).
 - **Current work branch: `test/release-1.2`** (copied from `test/release-1.1`).
 - D5 Next hardware testing is done.
-- Next: Release 1.2 (profile backup and restore); the to-do list (`claude/todo.md`) has the details.
+- **Release 1.2 is feature-complete and tested on hardware**; the release candidate `v1.2.0-rc1` comes next, then the PR `test/release-1.2` → main. The to-do list (`claude/todo.md`) has the details.
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
 - During development I run the distrobox-compiled Qt window, not the AppImage.
 
 ## Roadmap
 
-### Release 1.2
-- Profile backup and restore: the plugin's own settings and the devices' configs (needed before the 2.0 rename).
+### Release 1.2 (done, release candidate next)
+- Profile backup and restore: the plugin's own settings and the devices' configs (needed before the 2.0 rename), with Sanoid-style schedules and pruning.
 - Adjustable System Load / Gaming Load thresholds and smoothing.
-- The refactors deferred from the 1.0 review; watch for liquidctl pump-speed clashes.
-- Cooling Delta once the aquaero is back in CoolerControl (soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water).
+- The refactors deferred from the 1.0 review (one device base, one sensor table); liquidctl pump speed steady over long runs.
 
 ### Backlog / later
+- Cooling Delta (not blocking): soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water. Needs the aquaero back in CoolerControl; watch for a kernel fix to the d5next driver.
 - Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.
 - 2.0: rename the plugin (Akvarell) with stable device IDs, and add features beyond RGB (some CoolerControl functions in the window, first the LEAKSHIELD's alarms).

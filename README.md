@@ -489,13 +489,14 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 **1.0**: the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the settings window
 as two AppImages (X11 and Wayland).
 
-**1.1** (this release): software sensors fed by the plugin (D5 Next and Farbwerk), System Load
+**1.1**: software sensors fed by the plugin (D5 Next and Farbwerk), System Load
 (CPU) and Gaming Load (GPU) with their own colors, the LED row and range bar as aquasuite shows
 them, devices reopened after they leave the USB bus, a lock shared with the CLI, and the fixes
 for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 
-**1.2** (planned): profile backup and restore (the plugin's settings and the devices' own),
-adjustable System Load / Gaming Load thresholds, and the refactors deferred from the 1.0 review.
+**1.2** (this release): profile backup and restore (the plugin's settings and the devices' own)
+with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
+averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
 **2.0** (planned): the plugin renamed to Akvarell with stable device IDs, and a settings window
 that brings in some of CoolerControl's functions (first: the LEAKSHIELD's alarms).

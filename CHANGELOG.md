@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (in progress)
+## 1.2.0
 
 ### New
 - **Profile backup and restore.** Back up aquapx's settings and the configs of the devices it
@@ -17,6 +17,22 @@
   is averaged over, per mode, in the settings window and on the plugin page (defaults: CPU 50%,
   GPU 20%, 8 s). The Farbwerk now averages over the same 8 s as the other devices (it was
   about 3 s), so its outputs switch together with them.
+
+### Changed
+- The four devices share one piece of code for opening the device and reading, checking and
+  writing its config, and every sensor is read from one table, for Blend modes and on-device
+  data sources alike. Nothing changes in use; error messages now read the same on every device.
+
+### Fixed
+- The settings window's D5 Next data source picker listed Soft. Sensor 1–8 twice (a grayed-out
+  set left over from before 1.1); each is now listed once.
+
+### Known issues
+- After a Farbwerk USB reset that gives it new device numbers, CoolerControl's liquidctl part
+  can log "some temp sensors cannot be read" every second until coolercontrold restarts.
+- CoolerControl gives plugin devices new IDs when one of them is missing (for example the D5
+  Next unplugged), so their CoolerControl settings don't apply until it's back. Stable IDs come
+  with 2.0.
 
 ## 1.1.0
 
