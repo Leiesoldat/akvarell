@@ -313,9 +313,10 @@ func uiReadings() map[string]uiReading {
 		}
 		out[src.Name] = r
 	}
-	// The D5 Next's other sensors, for its sensor modes (the rest are Blend sources above).
+	// The D5 Next's other sensors, for its sensor modes (those that are Blend sources too are
+	// listed above, with the Blend range).
 	for _, src := range aqua.D5NextSources {
-		if src.Read == nil {
+		if _, ok := out[src.Name]; ok {
 			continue
 		}
 		r := uiReading{Unit: src.Unit, Label: src.Label, From: float64(src.From), To: float64(src.To)}
