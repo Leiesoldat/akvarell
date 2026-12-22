@@ -185,8 +185,9 @@ func farbwerkLoad(mode string) float64 {
 	if st == nil || !st.on || spec == nil {
 		return math.NaN()
 	}
-	st.ema = smoothUtil(st.ema, st.sample())
-	if busy := st.ema >= spec.Threshold; busy != st.busy {
+	threshold, alpha := spec.Tuned(time.Second) // called once a second
+	st.ema = smoothUtil(st.ema, st.sample(), alpha)
+	if busy := st.ema >= threshold; busy != st.busy {
 		st.busy = busy
 		log.Printf("farbwerk: %s %s (%s %.0f%%)", spec.Label, map[bool]string{true: "busy", false: "idle"}[busy], spec.Source, st.ema)
 	}

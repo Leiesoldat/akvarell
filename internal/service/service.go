@@ -28,13 +28,19 @@ import (
 // High Flow Next, LEAKSHIELD, Farbwerk).
 type Server struct {
 	dsv1.UnimplementedDeviceServiceServer
-	mu    sync.RWMutex
-	dev   *aqua.D5Next
-	hfn   *aqua.HighFlowNext
-	ls    *aqua.Leakshield
-	fw    *aqua.Farbwerk
-	ready chan struct{}
-	start time.Time
+	// settingsWake wakes the settings loop when a settings window saves (wakeSettings).
+	settingsWake chan struct{}
+	wakeOnce     sync.Once
+	// backups is the backup scheduler (backupRunner).
+	backups    *aqua.BackupRunner
+	backupOnce sync.Once
+	mu         sync.RWMutex
+	dev        *aqua.D5Next
+	hfn        *aqua.HighFlowNext
+	ls         *aqua.Leakshield
+	fw         *aqua.Farbwerk
+	ready      chan struct{}
+	start      time.Time
 
 	// status holds the running load loops by mode ("sysload" System Load, "status" Gaming
 	// Load); a mode has none while no output is in it. statusOuts holds the outputs in a load

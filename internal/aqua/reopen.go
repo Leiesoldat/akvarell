@@ -90,6 +90,14 @@ func (r *reopening) reopen(old hidDev) (hidDev, error) {
 	return dev, nil
 }
 
+// Path is the current handle's hidraw node ("" if it doesn't know it), for the device's lock.
+func (r *reopening) Path() string {
+	if p, ok := r.current().(interface{ Path() string }); ok {
+		return p.Path()
+	}
+	return ""
+}
+
 // take hands the handle over (for a throwaway device struct whose handle is reused).
 func (r *reopening) take() hidDev {
 	r.mu.Lock()

@@ -19,7 +19,6 @@ package aqua
 import (
 	"fmt"
 	"math"
-	"sync"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -63,54 +62,32 @@ type Leakshield struct {
 	Path      string
 	Interface int
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
-	// one hidapi handle EPIPE and wedge the device).
-	mu sync.Mutex
+	// one hidapi handle EPIPE and wedge the device); also with other programs (devLock).
+	mu devLock
 }
 
-// OpenLeakshield opens the LEAKSHIELD's config interface (Enumerate+OpenPath — see OpenD5Next).
-// It picks the HID interface numbered lsInterface; if the platform doesn't report interface
-// numbers (InterfaceNbr == -1), it falls back to the first enumerated path.
+// lsConfig is the LEAKSHIELD's config report.
+var lsConfig = configReport{lsReport, lsLen, lsOffCRC}
+
+// lsProbeHint is added to a config read that doesn't match the known layout.
+const lsProbeHint = " (run 'aquapx ls probe')"
+
+// OpenLeakshield opens the LEAKSHIELD's config interface: the HID interface numbered
+// lsInterface, or the first enumerated path if the platform doesn't report interface numbers
+// (InterfaceNbr == -1).
 func OpenLeakshield() (*Leakshield, error) {
-	if err := hidInit(); err != nil {
-		return nil, fmt.Errorf("hid init: %w", err)
-	}
-	var path, first string
-	iface, firstIface := -1, -1
-	err := ghid.Enumerate(lsVID, lsPID, func(info *ghid.DeviceInfo) error {
-		if first == "" {
-			first, firstIface = info.Path, info.InterfaceNbr
-		}
-		if path == "" && info.InterfaceNbr == lsInterface {
-			path, iface = info.Path, info.InterfaceNbr
-		}
-		return nil
-	})
+	dev, iface, err := openHID("LEAKSHIELD", lsVID, lsPID,
+		func(info *ghid.DeviceInfo) bool { return info.InterfaceNbr == lsInterface },
+		" (permissions? try sudo or the udev rule)")
 	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("enumerate %04x:%04x: %w", lsVID, lsPID, err)
+		return nil, err
 	}
-	if path == "" {
-		path, iface = first, firstIface
-	}
-	if path == "" {
-		_ = hidExit()
-		return nil, fmt.Errorf("LEAKSHIELD %04x:%04x not found", lsVID, lsPID)
-	}
-	dev, err := ghid.OpenPath(path)
-	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("open LEAKSHIELD %s (interface %d): %w (permissions? try sudo or the udev rule)", path, iface, err)
-	}
-	return &Leakshield{dev: newReopening("LEAKSHIELD", dev, reopener(OpenLeakshield, func(l *Leakshield) hidDev { return l.dev })), Path: path, Interface: iface}, nil
+	r := newReopening("LEAKSHIELD", dev, reopener(OpenLeakshield, func(l *Leakshield) hidDev { return l.dev }))
+	return &Leakshield{dev: r, Path: dev.path, Interface: iface, mu: devLock{label: "LEAKSHIELD", path: r.Path}}, nil
 }
 
 // Close releases the device.
-func (l *Leakshield) Close() error {
-	if l.dev != nil {
-		_ = l.dev.Close()
-	}
-	return hidExit()
-}
+func (l *Leakshield) Close() error { return closeHID(l.dev) }
 
 // ProbeResult is the raw, unvalidated result of a GET_FEATURE on the config report, for
 // confirming (or decoding) the live layout before trusting it for writes.
@@ -150,8 +127,7 @@ func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 	}
 	p := &ProbeResult{Data: append([]byte(nil), buf[:n]...), N: n, LenOK: n == lsLen}
 	if n >= 4 {
-		p.CRCCalc = CRC16USB(buf[1 : n-2])
-		p.CRCStore = uint16(buf[n-2])<<8 | uint16(buf[n-1])
+		p.CRCCalc, p.CRCStore = configReport{rid, n, n - 2}.crc(buf)
 		p.CRCOK = p.CRCCalc == p.CRCStore
 	}
 	return p, nil
@@ -164,7 +140,7 @@ func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 // seen 2026-12-04 when an effect's settings followed its mode), so a failed read is retried a
 // few times, about 1.5 s in all.
 func (l *Leakshield) readConfig() ([]byte, error) {
-	buf := make([]byte, lsLen)
+	buf := lsConfig.newBuf()
 	var n int
 	var err error
 	for try := 0; ; try++ {
@@ -177,13 +153,8 @@ func (l *Leakshield) readConfig() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get report 0x03: %w", err)
 	}
-	if n != lsLen {
-		return nil, fmt.Errorf("unexpected config length %d (want %d): live layout not confirmed, refusing (run 'aquapx ls probe')", n, lsLen)
-	}
-	calc := CRC16USB(buf[1:lsOffCRC])
-	stored := uint16(buf[lsOffCRC])<<8 | uint16(buf[lsOffCRC+1])
-	if calc != stored {
-		return nil, fmt.Errorf("config CRC self-check failed (calc=%04x stored=%04x): framing/offsets not confirmed, refusing (run 'aquapx ls probe')", calc, stored)
+	if err := lsConfig.check(buf, n, lsProbeHint); err != nil {
+		return nil, err
 	}
 	return buf, nil
 }
@@ -194,12 +165,10 @@ func (l *Leakshield) writeConfig(cfg []byte) error { return l.writeConfigSave(cf
 
 // writeConfigSave writes the config and, if save, the save report.
 func (l *Leakshield) writeConfigSave(cfg []byte, save bool) error {
-	if len(cfg) != lsLen {
-		return fmt.Errorf("bad config length %d", len(cfg))
+	if err := lsConfig.checkLength(cfg); err != nil {
+		return err
 	}
-	c := CRC16USB(cfg[1:lsOffCRC])
-	cfg[lsOffCRC] = byte(c >> 8)
-	cfg[lsOffCRC+1] = byte(c)
+	lsConfig.seal(cfg)
 	if _, err := l.dev.SendFeatureReport(cfg); err != nil {
 		return fmt.Errorf("set report 0x03: %w", err)
 	}

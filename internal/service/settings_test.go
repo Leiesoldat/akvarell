@@ -102,6 +102,30 @@ func TestRunSettingsFillsThenApplies(t *testing.T) {
 	}
 }
 
+// A settings window's save wakes the loop: the change is applied at once, not at the next poll.
+func TestRunSettingsWake(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"sensor":{"leakshield":[0,1000]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ls := &fakeRange{val: [2]float64{0, 1000}}
+	stop := make(chan struct{})
+	defer close(stop)
+	wake := make(chan struct{}, 1)
+	d := testDeps(func() []rangeTarget { return []rangeTarget{ls.target("leakshield")} }, nil)
+	d.wake = wake
+	go runSettings(stop, path, time.Hour, d) // no poll during the test
+	time.Sleep(50 * time.Millisecond)        // the first pass, and a later modification time
+	if err := aqua.UpdateSettings(path, func(s *aqua.Settings) error {
+		s.Sensor["leakshield"] = [2]float64{0, 20}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wake <- struct{}{}
+	waitFor(t, "the range to be applied after the wake", func() bool { v, _ := ls.get(); return v == [2]float64{0, 20} })
+}
+
 // A range changed while the plugin wasn't running is applied at start.
 func TestRunSettingsAppliesAtStart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")

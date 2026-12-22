@@ -19,9 +19,9 @@ Link hub, aquapx drives the Aquacomputer RGB that `liquidctl` and OpenRGB don't.
 | **Farbwerk** (original, 4 outputs) | `0c70:f00a` | Per-output modes incl. CPU/GPU temperature, fading and output options, All on/off |
 | **High Flow Next** | `0c70:f012` | Flow indicator color (untested: no High Flow Next to test with yet) |
 
-1.0 brings aquasuite's lighting to Linux: set an output from CoolerControl (its curves and
+aquapx brings aquasuite's lighting to Linux: set an output from CoolerControl (its curves and
 profiles can drive it), or in the **settings window**, which lays each device out like
-aquasuite.
+aquasuite. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 `aquacomputer_d5next` driver; aquapx only adds lighting.
@@ -288,6 +288,56 @@ seconds, writing a device only when its range changed. The CLI's `range` command
 same file (they need `sudo` for that; otherwise the plugin restores the saved range at its
 next start).
 
+### Backups
+
+aquapx backs up its own settings and the configs of the devices it touches (D5 Next, LEAKSHIELD,
+Farbwerk, High Flow Next), each backup one JSON file. CoolerControl's own settings aren't
+included: CoolerControl has its own backup.
+
+- **Back up and restore** from the settings window's **Backups** tab, the plugin page's
+  **Backups** section, or the CLI (`sudo ~/.local/bin/aquapx backup`, `aquapx backup list`,
+  `sudo ~/.local/bin/aquapx restore <name>`).
+- **A restore puts everything back at once**, but on the devices only what aquapx owns: the
+  lighting, effects, ranges, brightness and Strips. The D5 Next's pump and fan settings belong
+  to CoolerControl and stay as they are. A backup is taken just before each restore, so a
+  restore can be undone. A device in the backup that isn't connected is skipped and reported.
+- **Scheduled backups** work like [Sanoid](https://github.com/jimsalterjrs/sanoid)'s
+  snapshots: six levels (frequently, hourly, daily, weekly, monthly, yearly), each taken once
+  per period at its set time and keeping its own number of backups; older ones are removed.
+  The default keeps **4 weekly** (Monday 23:30) and **6 monthly** (the 1st, 00:00), the other
+  levels off. A scheduled backup is skipped when nothing changed since that level's last one
+  (skip unchanged, on by default). Manual and pre-restore backups are never removed.
+- **Every Sanoid option that applies** can be set in the window, on the page, or with
+  `sudo ~/.local/bin/aquapx backup set name=value`: the counts and times of each level,
+  `frequent_period`, `autosnap`, `autoprune`, `prune_defer`, monitoring (`<level>_warn` /
+  `<level>_crit` ages such as `28h`, `capacity_warn` / `capacity_crit`, `monitor_dont_warn` /
+  `monitor_dont_crit`), presets (`use_template`: `default`, `production`, `backup`,
+  `frequent`, `none`, or your own under `templates`), the scripts below, and `path`.
+  `aquapx backup options` lists them all with their values.
+- **Location:** `backups/` in the plugin's folder (`/var/lib/coolercontrol/plugins/aquapx`)
+  by default; set another in the window, on the page, or with `path=`. Changing it moves the
+  backups there. The plugin runs as root, so it can write to most folders; if it can't (an
+  SELinux label, a drive that isn't mounted), it says so and keeps the backups where they were.
+- **Scripts** (`pre_snapshot_script`, `post_snapshot_script`, `pre_pruning_script`,
+  `pruning_script`, with `script_timeout`, `no_inconsistent_snapshot` and
+  `force_post_snapshot_script`) run as root, so they're set only with `sudo`, never from the
+  window or the page, and only from files root put in the plugin folder's `backup-scripts/`:
+  give the file's name, not a path. The folder and the file must be owned by root and not
+  writable by group or others, or the script isn't run (logged). A script gets
+  `AQUAPX_SCRIPT` (which script), `AQUAPX_BACKUP_TYPE` (the level) and, where there's one,
+  `AQUAPX_BACKUP_FILE`. For example, to copy each new backup elsewhere:
+
+  ```sh
+  sudo install -d -m 755 /var/lib/coolercontrol/plugins/aquapx/backup-scripts
+  printf '#!/bin/sh\ncp "$AQUAPX_BACKUP_FILE" /mnt/nas/aquapx/\n' |
+    sudo tee /var/lib/coolercontrol/plugins/aquapx/backup-scripts/copy.sh >/dev/null
+  sudo chmod 755 /var/lib/coolercontrol/plugins/aquapx/backup-scripts/copy.sh
+  sudo ~/.local/bin/aquapx backup set post_snapshot_script=copy.sh
+  ```
+- **Status:** the Backups tab and section show each level's backups, the next one due, and
+  ok / warning / critical by the age of the newest one and the disk use; changes are also in
+  the plugin log.
+
 ### System Load and Gaming Load
 
 Two modes on every output (D5 Next pump ring and RGBpx LED, LEAKSHIELD, Farbwerk, High Flow
@@ -303,7 +353,13 @@ aquasuite modes, but show at a glance what the PC is doing and that the plugin i
   the plugin page or in the settings window). Without colors the defaults above are used.
   Purple, because the other colors of a loop's lighting are mostly temperatures (where purple
   would be very cold), and red is kept for errors.
-- The load is averaged over the last few seconds, so a short spike doesn't flip the color.
+- The load is averaged over the last 8 seconds by default, so a short spike doesn't flip the
+  color.
+- **Adjustable:** the busy threshold (1–100%) and how many seconds the load is averaged over
+  (0–300; 0 follows each sample) can be set per mode, in the settings window (shown while an
+  output is in System Load or Gaming Load) or on the plugin page (All Settings → Load modes).
+  They're shared by every output in that mode and saved as `"load"` in the plugin's settings:
+  `"load": {"sysload": {"threshold": 70, "smoothing": 15}, "status": {"threshold": 30}}`.
 - The GPU load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most VRAM,
   so a discrete card wins over an integrated one), else NVIDIA GPU 0 (`nvidia-smi`). Without
   either, Gaming Load stays idle.
@@ -359,6 +415,13 @@ names in `overrides.toml`); the IDs don't change, so names and settings survive 
 | | `aquapx fw feed` | Feed the software sensors in the foreground |
 | Blend modes | `aquapx blend sources` | Each sensor reading and its default range |
 | | `aquapx blend range <output> <from> <to>` | Set an output's range: `leakshield`, `d5pump` or `d5rgbpx` (needs `sudo`) |
+| Backups | `aquapx backup [now]` | Back up aquapx's settings and the connected devices (needs `sudo`) |
+| | `aquapx backup list` | List the backups, newest first |
+| | `aquapx restore <name>` | Restore a backup (takes a backup first; needs `sudo`) |
+| | `aquapx backup options` | Show every backup option and its value |
+| | `aquapx backup set <name>=<value> ...` | Set backup options (needs `sudo`; an empty value goes back to the preset or default) |
+
+`sudo` doesn't search `~/.local/bin`, so give the full path: `sudo ~/.local/bin/aquapx backup`.
 
 ## How it works
 
@@ -423,21 +486,23 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 
 ## Roadmap
 
-**1.0** (this release): the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the
-settings window as two AppImages (X11 and Wayland).
+**1.0**: the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the settings window
+as two AppImages (X11 and Wayland).
 
-**1.1** (planned):
-- D5 Next: software sensors fed by the plugin (Soft. Sensor 1–8 as data sources), from sensors
-  you choose (CPU or GPU temperature, a cooling delta, any hwmon or CoolerControl sensor); the
-  same choice for the Farbwerk's software sensors, which adds its Software Sensor 3 and 4
-  modes.
-- System Load (CPU) and Gaming Load (GPU) with their own colors (done); adjustable
-  thresholds and smoothing later.
-- High Flow Next: choosing the effect (only the color can be set today) and a settings window
-  tab, once there's one to test with.
-- Plugin: applying window changes as soon as they're saved, and coordination between the CLI
-  and the plugin when both write to a device.
-- A decision on keeping both AppImages, from their download counts.
+**1.1**: software sensors fed by the plugin (D5 Next and Farbwerk), System Load
+(CPU) and Gaming Load (GPU) with their own colors, the LED row and range bar as aquasuite shows
+them, devices reopened after they leave the USB bus, a lock shared with the CLI, and the fixes
+for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
+
+**1.2** (this release): profile backup and restore (the plugin's settings and the devices' own)
+with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
+averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
+
+**2.0** (planned): the plugin renamed to Akvarell with stable device IDs, and a settings window
+that brings in some of CoolerControl's functions (first: the LEAKSHIELD's alarms).
+
+**2.1** (planned): High Flow Next: choosing the effect (only the color can be set today) and a
+settings window tab, once there's one to test with.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only. A later 2.0 may rename the plugin
@@ -451,8 +516,9 @@ writes through the kernel driver or liquidctl. When the pump refuses a write bec
 those was writing at the same moment, aquapx reads the config again and redoes only its own
 change, so a duty CoolerControl just set isn't undone. A write that lands in the few
 milliseconds between another program's read and write can still be lost without an error;
-fixing that needs a lock shared between programs, which CoolerControl is looking at. Until
-then, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
+aquapx takes an exclusive lock (`flock`) on the device's hidraw node around each
+read-modify-write, so the plugin and the `aquapx` CLI never write over each other; CoolerControl
+is looking at the same kind of lock, and until it takes it too, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
 example, avoid System Load and Gaming Load on its outputs and keep D5 Next Brightness at a fixed value), and
 check the pump duty after changing its lighting. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
 read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from the last

@@ -104,6 +104,9 @@
   .log .s { color: rgb(var(--accent)); font-weight: 600; }
   .log .ln.bad .m { color: rgb(var(--err)); }
   .log .ln.dim .m { color: rgb(var(--muted)); }
+  .bkform { display: grid; gap: .35rem; margin: .4rem 0; }
+  .bkform input[type=number] { width: 4.5rem; }
+  .bk-ok { color: rgb(var(--ok)); } .bk-warn { color: rgb(var(--warn)); } .bk-crit { color: rgb(var(--err)); }
   #reset-note { color: rgb(var(--muted)); font-size: .85rem; margin-top: .35rem; }
   details { color: rgb(var(--muted)); margin-top: .5rem; }
   details table td, details table th { padding: .15rem .75rem .15rem 0; }
@@ -185,6 +188,50 @@ settings here.</p>
       <code>journalctl -u cc-plugin-aquapx</code>).</span>
   </div>
   <div id="log-text" class="log"></div>
+</details>
+
+<details class="all" id="backup-box">
+  <summary>Backups</summary>
+  <p class="note">Backups of aquapx's settings and of the devices it touches (their lighting, effects, ranges,
+    brightness and Strips); CoolerControl's own settings aren't included. A restore puts everything back at
+    once but leaves the D5 Next's pump and fan settings alone, and takes a backup first so it can be undone.</p>
+  <div id="backup-status" class="note"></div>
+  <div class="line" style="margin:.4rem 0">
+    <button class="primary small" id="backup-now">Back up now</button>
+    <button class="secondary small" id="backup-refresh">&#8635; Refresh</button>
+    <span class="note" style="margin:0" id="backup-note"></span>
+  </div>
+  <table id="backup-list"><thead><tr><th>Taken</th><th>Kind</th><th>Size</th><th></th></tr></thead><tbody></tbody></table>
+  <details class="sub" id="backup-opts">
+    <summary>Options</summary>
+    <div class="bkform">
+      <label>Location <input type="text" id="bk-path" placeholder="the plugin's folder (default)" style="width:22rem"></label>
+      <label>Preset <select id="bk-preset"></select></label>
+      <label><input type="checkbox" data-bk="autosnap"> Take scheduled backups</label>
+      <label><input type="checkbox" data-bk="autoprune"> Remove old scheduled backups (beyond each level's count)</label>
+      <label><input type="checkbox" data-bk="skip_unchanged"> Skip a scheduled backup when nothing changed since that level's last one</label>
+      <p class="note">Changing the location moves the backups there; a folder outside the plugin's may need its
+        systemd service to be allowed to write there (see README).</p>
+      <table id="bk-sched"><thead><tr><th>Level</th><th>Keep (0 = off)</th><th>When</th></tr></thead><tbody></tbody></table>
+      <details class="sub">
+        <summary>Advanced: pruning, scripts and monitoring</summary>
+        <div class="bkform">
+          <label>Prune only when the disk is at least <input type="number" min="0" max="100" data-bk="prune_defer"> % (0 = always)</label>
+          <label>Script time limit <input type="number" min="-1" data-bk="script_timeout"> s (0 = none)</label>
+          <label><input type="checkbox" data-bk="no_inconsistent_snapshot"> Skip the backup when the pre-backup script fails</label>
+          <label><input type="checkbox" data-bk="force_post_snapshot_script"> Run the post-backup script even when the pre-backup script failed</label>
+          <div id="bk-scripts" class="note bk-warn"></div>
+          <label><input type="checkbox" data-bk="monitor"> Monitor the backups</label>
+          <label><input type="checkbox" data-bk="monitor_dont_warn"> Don't warn</label>
+          <label><input type="checkbox" data-bk="monitor_dont_crit"> Don't report critical</label>
+          <table id="bk-ages"><thead><tr><th>Newest older than</th><th>warn</th><th>critical</th></tr></thead><tbody></tbody></table>
+          <label>Disk use: warn at <input type="number" min="0" max="100" data-bk="capacity_warn"> %,
+            critical at <input type="number" min="0" max="100" data-bk="capacity_crit"> %</label>
+        </div>
+      </details>
+      <div class="line"><button class="primary" id="bk-save">Save options</button></div>
+    </div>
+  </details>
 </details>
 
 <details class="all" id="all">
@@ -269,6 +316,25 @@ settings here.</p>
     <table>
       <thead><tr><th>Device</th><th>Sensor</th><th>Source</th></tr></thead>
       <tbody id="soft"></tbody>
+    </table>
+  </details>
+
+  <details class="card">
+    <summary><h3>Load modes</h3></summary>
+    <p class="note">When System Load and Gaming Load switch to the busy color: the CPU or GPU load
+    at or above which it counts as busy, and how many seconds the load is averaged over (a longer
+    average keeps a short spike from switching the colors; 0 follows each sample). Shared by every
+    output in that mode. Leave a box empty for the default.</p>
+    <table>
+      <thead><tr><th>Mode</th><th>Busy at (%)</th><th>Averaged over (s)</th></tr></thead>
+      <tbody>
+        <tr><td>System Load (CPU)</td>
+          <td><input type="number" min="1" max="100" data-load="sysload" data-field="threshold" placeholder="50"></td>
+          <td><input type="number" min="0" max="300" data-load="sysload" data-field="smoothing" placeholder="8"></td></tr>
+        <tr><td>Gaming Load (GPU)</td>
+          <td><input type="number" min="1" max="100" data-load="status" data-field="threshold" placeholder="20"></td>
+          <td><input type="number" min="0" max="300" data-load="status" data-field="smoothing" placeholder="8"></td></tr>
+      </tbody>
     </table>
   </details>
 
@@ -1134,6 +1200,27 @@ function softShown(dev, defaults) {
   return defaults.map((d, i) => (ids ? (ids[i] || '') : d));
 }
 
+// Load modes (settings "load"): empty inputs are the defaults (shown as placeholders).
+function renderLoad() {
+  const load = config.load || {};
+  document.querySelectorAll('input[data-load]').forEach(inp => {
+    const v = (load[inp.dataset.load] || {})[inp.dataset.field];
+    inp.value = v === undefined ? '' : v;
+  });
+}
+
+function collectLoad(out) {
+  const load = {};
+  document.querySelectorAll('input[data-load]').forEach(inp => {
+    if (inp.value.trim() === '') return;
+    const n = Number(inp.value);
+    if (!Number.isFinite(n)) return;
+    (load[inp.dataset.load] = load[inp.dataset.load] || {})[inp.dataset.field] = n;
+  });
+  if (Object.keys(load).length) out.load = load;
+  else delete out.load;
+}
+
 function renderSoft() {
   const body = document.getElementById('soft');
   body.textContent = '';
@@ -1171,6 +1258,7 @@ function renderSoft() {
 function render() {
   renderLighting();
   renderSoft();
+  renderLoad();
   document.getElementById('farbwerk-more').textContent = '';
   document.getElementById('farbwerk-curve').textContent = '';
   for (const section of Object.keys(ROWS)) {
@@ -1336,6 +1424,9 @@ function collect() {
   delete out.log_request; // only the Plugin log section asks for the log
   delete out.log_result; // the plugin's answer, not a setting
   delete out.window_result; // likewise
+  delete out.backup_request; // only the Backups section asks
+  delete out.backup_result; // the plugin's answer
+  delete out.backup; // the backup options are saved by the Backups section only
   const lighting = {};
   document.querySelectorAll('#lighting .lrow').forEach(row => {
     const l = row.collect();
@@ -1343,6 +1434,7 @@ function collect() {
   });
   if (Object.keys(lighting).length) out.lighting = lighting;
   else delete out.lighting;
+  collectLoad(out);
   // Software sensors: a device's list only once one of its sensors was changed here, so the
   // defaults aren't written for a device nobody touched.
   for (const [dev, , defaults] of SOFT_DEVICES) {
@@ -1455,7 +1547,7 @@ async function reload() {
 }
 
 // The page's own requests and the plugin's answers: never written by Save.
-const REQUEST_KEYS = ['open_window', 'usb_reset', 'log_request', 'log_result', 'window_result'];
+const REQUEST_KEYS = ['open_window', 'usb_reset', 'log_request', 'log_result', 'window_result', 'backup_request', 'backup_result'];
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -1718,6 +1810,142 @@ async function fetchLog() {
 }
 logBox.addEventListener('toggle', () => { if (logBox.open) fetchLog(); });
 logRefresh.onclick = fetchLog;
+
+// --- Backups: everything goes through the plugin (it owns the backup folder), as a request
+// saved into config.json and the plugin's answer there (like the Plugin log).
+const BK_LEVELS = ['frequently', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'];
+const bkBox = document.getElementById('backup-box');
+const bkNote = document.getElementById('backup-note');
+let bkOptions = {}, bkSet = {};
+const bkWhen = v => {
+  const d = v ? new Date(v) : null;
+  return d && d.getFullYear() > 2000 ? d.toLocaleString() : '–';
+};
+const bkState = s => `<span class="bk-${s === 'crit' ? 'crit' : s === 'warn' ? 'warn' : 'ok'}">${s === 'crit' ? 'critical' : s === 'warn' ? 'warning' : s}</span>`;
+function bkNum(key, min, max) {
+  return `<input type="number" min="${min}" max="${max}" data-bk="${key}">`;
+}
+function bkBuildForm() {
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const time = l => `at ${bkNum(l + '_hour', 0, 23)} h ${bkNum(l + '_min', 0, 59)} min`;
+  const when = {
+    frequently: `every ${bkNum('frequent_period', 1, 1440)} minutes`,
+    hourly: `at minute ${bkNum('hourly_min', 0, 59)}`,
+    daily: time('daily'),
+    weekly: `on <select data-bk="weekly_wday">${days.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select> ${time('weekly')}`,
+    monthly: `on day ${bkNum('monthly_mday', 1, 31)} ${time('monthly')}`,
+    yearly: `on <select data-bk="yearly_mon">${months.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}</select> ${bkNum('yearly_mday', 1, 31)} ${time('yearly')}`,
+  };
+  const cap = l => l[0].toUpperCase() + l.slice(1);
+  document.querySelector('#bk-sched tbody').innerHTML = BK_LEVELS.map(l =>
+    `<tr><td>${cap(l)}</td><td>${bkNum(l, 0, 99999)}</td><td>${when[l]}</td></tr>`).join('');
+  document.querySelector('#bk-ages tbody').innerHTML = BK_LEVELS.map(l =>
+    `<tr><td>${cap(l)}</td><td><input type="text" size="6" data-bk="${l}_warn"></td><td><input type="text" size="6" data-bk="${l}_crit"></td></tr>`).join('');
+}
+bkBuildForm();
+function bkShow(rep) {
+  bkNote.style.color = rep.error ? 'rgb(var(--err))' : '';
+  let msg = rep.error ? '⚠ ' + rep.error + (rep.message ? ' — ' + rep.message : '') : (rep.message || '');
+  if (rep.restore) {
+    if ((rep.restore.skipped || []).length) msg += ` Skipped: ${rep.restore.skipped.join(', ')}.`;
+    if ((rep.restore.warnings || []).length) msg += ` ⚠ ${rep.restore.warnings.join('; ')}`;
+  }
+  bkNote.textContent = msg || `Updated ${new Date().toLocaleTimeString()}.`;
+  const st = rep.status || {};
+  const rows = (st.levels || []).filter(l => l.keep > 0).map(l =>
+    `<tr><td>${l.level}</td><td>${l.count} of ${l.keep}</td><td>${bkWhen(l.newest)}</td><td>${bkWhen(l.next)}</td><td>${bkState(l.state)}</td></tr>`).join('');
+  const esc = t => String(t).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+  document.getElementById('backup-status').innerHTML =
+    `<table><thead><tr><th>Level</th><th>Kept</th><th>Newest</th><th>Next</th><th>State</th></tr></thead><tbody>${rows}</tbody></table>` +
+    `<div>Disk use ${st.capacity ?? '?'} % (${bkState(st.capacity_state || 'ok')}) · in <code>${esc(st.dir || '')}</code></div>` +
+    (st.last_error ? `<div class="bk-warn">⚠ ${esc(st.last_error)}</div>` : '');
+  const tbody = document.querySelector('#backup-list tbody');
+  tbody.textContent = '';
+  for (const f of rep.list || []) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${bkWhen(f.taken)}</td><td>${esc(f.reason)}</td><td>${(f.size / 1024).toFixed(1)} KB</td><td></td>`;
+    const b = Object.assign(document.createElement('button'), {className: 'secondary small', textContent: 'Restore'});
+    // Two clicks within 5 s (CoolerControl's frame blocks confirm(), see #13).
+    let armed = 0;
+    b.onclick = () => {
+      if (Date.now() - armed > 5000) {
+        armed = Date.now();
+        b.textContent = 'Click again to restore';
+        bkNote.style.color = '';
+        bkNote.textContent = `Restore ${f.name}? A backup of how things are now is taken first, so it can be undone.`;
+        setTimeout(() => { if (b.isConnected) b.textContent = 'Restore'; }, 5000);
+        return;
+      }
+      bkRequest({action: 'restore', file: f.name});
+    };
+    tr.lastElementChild.append(b);
+    tbody.append(tr);
+  }
+  bkOptions = rep.options || {};
+  bkSet = rep.set || {};
+  document.getElementById('bk-path').value = bkSet.path || '';
+  const sel = document.getElementById('bk-preset');
+  sel.innerHTML = '<option value="">(none)</option>' + (rep.presets || []).map(p => `<option>${esc(p)}</option>`).join('');
+  sel.value = bkOptions.use_template || '';
+  document.querySelectorAll('[data-bk]').forEach(el => {
+    const v = bkOptions[el.dataset.bk];
+    if (el.type === 'checkbox') el.checked = !!v;
+    else el.value = v ?? '';
+  });
+  const scripts = ['pre_snapshot_script', 'post_snapshot_script', 'pre_pruning_script', 'pruning_script']
+    .map(k => `${k}: ${esc(bkOptions[k] || 'none')}`).join('<br>');
+  document.getElementById('bk-scripts').innerHTML = `Scripts (run as root, so set only with sudo: ` +
+    `<code>sudo ~/.local/bin/aquapx backup set post_snapshot_script=NAME</code>, from files root put in the plugin ` +
+    `folder's backup-scripts/):<br>${scripts}`;
+}
+async function bkRequest(op) {
+  const at = Date.now();
+  bkNote.style.color = '';
+  bkNote.textContent = op.action === 'restore' ? 'Restoring…' : op.action === 'now' ? 'Backing up…' : 'Asking the plugin…';
+  document.querySelectorAll('#backup-box button').forEach(b => { b.disabled = true; });
+  try {
+    await sendRequest('backup_request', {...op, at}, ['backup_result']);
+    let result = null;
+    for (let i = 0; i < 30 && !result; i++) { // the plugin checks the file every 2 seconds
+      await new Promise(r => setTimeout(r, 1000));
+      const c = await loadConfig();
+      if (c.backup_result && c.backup_result.at === at) { result = c.backup_result; config = c; }
+    }
+    if (!result) {
+      bkNote.textContent = "The plugin hasn't answered (is it running?).";
+      bkNote.style.color = 'rgb(var(--err))';
+    } else {
+      bkShow(result);
+    }
+  } catch (e) {
+    bkNote.textContent = String(e.message || e);
+    bkNote.style.color = 'rgb(var(--err))';
+  }
+  document.querySelectorAll('#backup-box button').forEach(b => { b.disabled = false; });
+}
+// bkSave sends the options as set, with each value that differs from what's in effect now
+// changed, so values still following the preset or the defaults keep doing so.
+function bkSave() {
+  const out = {...bkSet};
+  const path = document.getElementById('bk-path').value.trim();
+  if (path) out.path = path; else delete out.path;
+  const preset = document.getElementById('bk-preset').value;
+  if (preset) out.use_template = preset; else delete out.use_template;
+  document.querySelectorAll('[data-bk]').forEach(el => {
+    const k = el.dataset.bk;
+    let v;
+    if (el.type === 'checkbox') v = el.checked;
+    else if (el.type === 'number' || el.tagName === 'SELECT') v = Number(el.value);
+    else v = el.value.trim();
+    if (v !== bkOptions[k]) out[k] = v;
+  });
+  bkRequest({action: 'set', options: out});
+}
+bkBox.addEventListener('toggle', () => { if (bkBox.open) bkRequest({action: 'status'}); });
+document.getElementById('backup-now').onclick = () => bkRequest({action: 'now'});
+document.getElementById('backup-refresh').onclick = () => bkRequest({action: 'status'});
+document.getElementById('bk-save').onclick = bkSave;
 
 // runPluginScript loads CoolerControl's styles before running the page (see cc-plugins).
 if (typeof runPluginScript === 'function') runPluginScript(reload);

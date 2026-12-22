@@ -117,6 +117,9 @@ class LightingPanel : public QWidget
 {
 public:
     std::function<void()> onChanged;
+    // onLoadTuning: the load mode's threshold or smoothing was changed here (shared by every
+    // output in that mode, so the window passes it to the others).
+    std::function<void(const QString &mode, int threshold, int smoothing)> onLoadTuning;
     // onStripBar: the Strips switch or the D5 Next's brightness changed here; the other D5 Next
     // tab mirrors it (mirrorStripBar), so both show and save the same values.
     std::function<void()> onStripBar;
@@ -262,6 +265,7 @@ public:
         else
             right->addWidget(source_);
         right->addWidget(rangeBox_);
+        buildLoadTuning(right);
         if (aq_ || key == QLatin1String("d5pump"))
             buildEffectControls(right);
         if (fw_) {
@@ -1455,7 +1459,7 @@ private:
 
     // openSourcePicker is aquasuite's "Select data source" panel: a tile per source, two
     // across, in aquasuite's order (the D5 Next's IDs), with each one's reading. Software
-    // sensors 1-8 come between Flow and Fan; they're shown grayed out until aquapx feeds them.
+    // sensors 1-8 come between Flow and Fan ("- - -" while no source feeds one).
     void openSourcePicker()
     {
         auto *pop = new QFrame(this, Qt::Popup);
@@ -1471,40 +1475,30 @@ private:
         g->setSpacing(8);
         v->addLayout(g);
         const QString cur = fxSource_->currentData().toString();
-        const bool d5 = std::any_of(sources_.begin(), sources_.end(),
-                                    [](const SourceInfo &s) { return s.name == QLatin1String("flow"); });
         int i = 0;
         auto tile = [&](const QString &text, const QString &name, const QString &tip) {
             auto *b = new QPushButton(text);
             b->setMinimumSize(170, 48);
             b->setCheckable(true);
-            b->setChecked(!name.isEmpty() && name == cur);
+            b->setChecked(name == cur);
             // The chosen source stands out: highlight border and tint, as aquasuite marks it.
             b->setStyleSheet(QStringLiteral(
                 "QPushButton { text-align: left; padding: 4px 10px; border: 1px solid palette(mid); border-radius: 6px; }"
                 "QPushButton:hover { border-color: palette(highlight); }"
                 "QPushButton:checked { border: 2px solid palette(highlight); background: palette(highlight);"
-                " color: palette(highlighted-text); }"
-                "QPushButton:disabled { color: palette(mid); }"));
+                " color: palette(highlighted-text); }"));
             b->setToolTip(name == cur ? tip + QStringLiteral(" (selected)") : tip);
-            if (name.isEmpty())
-                b->setEnabled(false);
-            else
-                connect(b, &QPushButton::clicked, pop, [this, pop, name] {
-                    const int k = fxSource_->findData(name);
-                    if (k >= 0)
-                        fxSource_->setCurrentIndex(k); // sets the default range, saves
-                    updateSourceButton();
-                    pop->close();
-                });
+            connect(b, &QPushButton::clicked, pop, [this, pop, name] {
+                const int k = fxSource_->findData(name);
+                if (k >= 0)
+                    fxSource_->setCurrentIndex(k); // sets the default range, saves
+                updateSourceButton();
+                pop->close();
+            });
             g->addWidget(b, i / 2, i % 2);
             i++;
         };
         for (const SourceInfo &src : sources_) {
-            if (d5 && src.name.startsWith(QLatin1String("fanspeed")))
-                for (int n = 1; n <= 8; n++)
-                    tile(QStringLiteral("Soft. Sensor %1\n- - -").arg(n), QString(),
-                         QStringLiteral("Software sensor %1: aquasuite fills it from the PC; aquapx doesn't feed it yet").arg(n));
             tile(sourceTitle(src) + QLatin1Char('\n') + sourceReading(src.name, src.unit), src.name, src.label);
         }
         pop->adjustSize();
@@ -1914,6 +1908,72 @@ private:
             return;
         }
         s->setEffect(m->name, n == 1 ? col_[0] : fx::demoColor(m->name));
+    }
+
+public:
+    // setLoadTuning shows the load modes' threshold and smoothing (settings "load").
+    void setLoadTuning(const QJsonObject &load)
+    {
+        load_ = load;
+        fitLoadTuning();
+    }
+
+private:
+    // buildLoadTuning adds System Load's / Gaming Load's threshold and smoothing, shown while
+    // the output is in one of them (fitLoadTuning).
+    void buildLoadTuning(QVBoxLayout *right)
+    {
+        loadBox_ = new QGroupBox;
+        auto *g = new QGridLayout(loadBox_);
+        loadThreshold_ = new QSpinBox;
+        loadThreshold_->setRange(1, 100);
+        loadThreshold_->setSuffix(QStringLiteral(" %"));
+        loadSmoothing_ = new QSpinBox;
+        loadSmoothing_->setRange(0, 300);
+        loadSmoothing_->setSuffix(QStringLiteral(" s"));
+        loadSmoothing_->setSpecialValueText(QStringLiteral("none"));
+        loadWhat_ = new QLabel;
+        g->addWidget(loadWhat_, 0, 0);
+        g->addWidget(loadThreshold_, 0, 1);
+        g->addWidget(new QLabel(QStringLiteral("averaged over")), 1, 0);
+        g->addWidget(loadSmoothing_, 1, 1);
+        auto *note = new QLabel(QStringLiteral("Shared by every output in this mode. A longer average keeps a short "
+                                               "spike from switching the colors."));
+        note->setWordWrap(true);
+        note->setForegroundRole(QPalette::PlaceholderText);
+        g->addWidget(note, 2, 0, 1, 2);
+        g->setColumnStretch(0, 1);
+        right->addWidget(loadBox_);
+        auto edited = [this] {
+            if (fittingLoad_ || !onLoadTuning)
+                return;
+            onLoadTuning(loadMode_, loadThreshold_->value(), loadSmoothing_->value());
+        };
+        connect(loadThreshold_, &QSpinBox::valueChanged, this, edited);
+        connect(loadSmoothing_, &QSpinBox::valueChanged, this, edited);
+    }
+
+    // fitLoadTuning shows the load tuning for the current mode (hidden in other modes).
+    void fitLoadTuning()
+    {
+        if (!loadBox_)
+            return;
+        const QString cur = mode_ ? mode_->currentData().toString() : QString();
+        const bool sys = cur == QLatin1String("sysload"), gaming = cur == QLatin1String("status");
+        loadBox_->setVisible(sys || gaming);
+        if (!sys && !gaming)
+            return;
+        loadMode_ = cur;
+        fittingLoad_ = true;
+        loadBox_->setTitle(sys ? QStringLiteral("System Load") : QStringLiteral("Gaming Load"));
+        loadWhat_->setText(sys ? QStringLiteral("Busy when the CPU load is at least")
+                               : QStringLiteral("Busy when the GPU load is at least"));
+        const QJsonObject t = load_.value(cur).toObject();
+        loadThreshold_->setValue(t.contains(QStringLiteral("threshold")) ? int(t.value(QStringLiteral("threshold")).toDouble())
+                                                                        : (sys ? 50 : 20));
+        loadSmoothing_->setValue(t.contains(QStringLiteral("smoothing")) ? int(t.value(QStringLiteral("smoothing")).toDouble())
+                                                                        : 8);
+        fittingLoad_ = false;
     }
 
     // fxOn is effect m's switch key as set here, or its default.
@@ -2354,6 +2414,7 @@ private:
 
     void refresh()
     {
+        fitLoadTuning();
         const bool own = own_->isChecked();
         const int n = colorCount();
         mode_->setEnabled(own);
@@ -2471,6 +2532,12 @@ private:
     QFrame *preview_ = nullptr;
     QLabel *source_ = nullptr, *rangeHelp_ = nullptr;
     QLabel *ccNote_ = nullptr; // CoolerControl's setting, while it's ignored (updateCcNote)
+    QGroupBox *loadBox_ = nullptr; // System Load's / Gaming Load's threshold and smoothing
+    QSpinBox *loadThreshold_ = nullptr, *loadSmoothing_ = nullptr;
+    QLabel *loadWhat_ = nullptr;
+    QString loadMode_;
+    QJsonObject load_;
+    bool fittingLoad_ = false;
     QWidget *fwOpts_ = nullptr; // the Farbwerk options (filter, refresh speed, optimized colors, fading)
     QGroupBox *rangeBox_ = nullptr;
     RangeBar *rangeBar_ = nullptr;

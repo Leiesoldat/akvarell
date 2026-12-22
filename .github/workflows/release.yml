@@ -58,7 +58,7 @@ jobs:
         run: |
           ld="-s -w -X aquapx/internal/service.pluginVersion=${VERSION}"
           go build -trimpath -ldflags "$ld" -o bin/aquapx-plugin ./cmd/aquapx-plugin
-          go build -trimpath -ldflags "-s -w" -o bin/aquapx ./cmd/aquapx
+          go build -trimpath -ldflags "-s -w -X main.cliVersion=${VERSION}" -o bin/aquapx ./cmd/aquapx
       - name: Package
         run: |
           d="aquapx-${VERSION}"
@@ -275,6 +275,10 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           else
+            # A version with a dash (1.1.0-rc1) is a release candidate: a pre-release, so it
+            # isn't offered as the latest release.
+            pre=()
+            [[ "$GITHUB_REF_NAME" == *-* ]] && pre=(--prerelease)
             gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-              --title "aquapx ${{ needs.version.outputs.version }}" --generate-notes
+              --title "aquapx ${{ needs.version.outputs.version }}" --generate-notes "${pre[@]}"
           fi

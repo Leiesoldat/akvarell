@@ -103,6 +103,22 @@ func (s *Server) rangeTargets() []rangeTarget {
 // page (hwmon sensors can come and go: a device plugged in, a driver loaded).
 const softSourcesPoll = time.Minute
 
+// settingsWakeCh is the channel that wakes the settings loop (see wakeSettings).
+func (s *Server) settingsWakeCh() chan struct{} {
+	s.wakeOnce.Do(func() { s.settingsWake = make(chan struct{}, 1) })
+	return s.settingsWake
+}
+
+// wakeSettings has the settings loop apply the settings file now: the settings window's saves
+// arrive through the socket, so they needn't wait for the next poll (the plugin page's, written
+// by CoolerControl, still do).
+func (s *Server) wakeSettings() {
+	select {
+	case s.settingsWakeCh() <- struct{}{}:
+	default: // a wake is already pending
+	}
+}
+
 // settingsPoll is how often the settings file is checked for changes from the plugin page.
 const settingsPoll = 2 * time.Second
 
@@ -116,6 +132,8 @@ const settingsPoll = 2 * time.Second
 func (s *Server) RunSettings(stop <-chan struct{}, path string) {
 	owner := UIOwner(filepath.Dir(path))
 	runSettings(stop, path, settingsPoll, settingsDeps{
+		wake:         s.settingsWakeCh(),
+		backup:       s.backupDo,
 		targets:      s.rangeTargets,
 		openWindow:   func() error { return launchWindow(owner) },
 		windowCopies: func() (string, []string) { return windowCopiesFor(owner) },
@@ -137,6 +155,11 @@ func (s *Server) RunSettings(stop <-chan struct{}, path string) {
 
 // settingsDeps is what the settings loop acts on (separate for tests).
 type settingsDeps struct {
+	// wake makes the loop check the file at once instead of at the next poll (a settings
+	// window saved through the socket); nil in tests that don't use it.
+	wake <-chan struct{}
+	// backup answers the plugin page's backup requests (nil in tests that don't use it).
+	backup     func(aqua.BackupOp) aqua.BackupReply
 	targets    func() []rangeTarget
 	openWindow func() error
 	// windowCopies is the window program the button starts and the other copies found; nil in
@@ -227,6 +250,7 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 			case <-stop:
 				return
 			case <-time.After(poll):
+			case <-d.wake:
 			}
 		}
 		if fi, err := os.Stat(path); err == nil && (first || !fi.ModTime().Equal(lastMod)) {
@@ -242,6 +266,23 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 			if r := cur.USBReset; r != nil && d.usbReset != nil {
 				handleUSBResetRequest(path, *r, d.usbReset)
 				cur.USBReset = nil
+				if fi, err := os.Stat(path); err == nil {
+					lastMod = fi.ModTime() // our own write isn't a change from the page
+				}
+			}
+			if r := cur.BackupRequest; r != nil && d.backup != nil {
+				rep := d.backup(*r)
+				err := aqua.UpdateSettings(path, func(st *aqua.Settings) error {
+					if st.BackupRequest != nil && st.BackupRequest.At == r.At {
+						st.BackupRequest = nil
+					}
+					st.BackupResult = &rep
+					return nil
+				})
+				if err != nil {
+					log.Printf("backup: answering the page: %v", err)
+				}
+				cur.BackupRequest = nil
 				if fi, err := os.Stat(path); err == nil {
 					lastMod = fi.ModTime() // our own write isn't a change from the page
 				}
@@ -262,6 +303,9 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 			}
 		}
 		aqua.SetSoftSensorConfig(cur.SoftSensors)
+		if aqua.CheckLoadTuning(cur.Load) == nil {
+			aqua.SetLoadTuning(cur.Load)
+		}
 		if d.softSources != nil && time.Since(softListedAt) >= softSourcesPoll {
 			softListedAt = time.Now()
 			if list := d.softSources(); !reflect.DeepEqual(list, cur.SoftSourcesAvailable) {

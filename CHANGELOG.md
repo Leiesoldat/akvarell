@@ -1,0 +1,90 @@
+# Changelog
+
+## 1.2.0
+
+### New
+- **Profile backup and restore.** Back up aquapx's settings and the configs of the devices it
+  touches into one JSON file, and restore them, from the settings window's Backups tab, the
+  plugin page or the CLI (`aquapx backup`, `aquapx restore`). A restore puts everything back
+  at once but only the parts aquapx owns on the devices (the D5 Next's pump and fan settings
+  stay as they are), and takes a backup first so it can be undone.
+- **Scheduled backups like Sanoid's:** frequently, hourly, daily, weekly, monthly and yearly
+  levels with their own counts and times, pruning, skip unchanged, presets, scripts (root-owned,
+  set only with sudo), monitoring, and a choice of location. Default: 4 weekly and 6 monthly.
+- The backup and restore actions share the device lock, so they never write over the plugin
+  or the CLI.
+- **Adjustable System Load and Gaming Load:** the busy threshold and how many seconds the load
+  is averaged over, per mode, in the settings window and on the plugin page (defaults: CPU 50%,
+  GPU 20%, 8 s). The Farbwerk now averages over the same 8 s as the other devices (it was
+  about 3 s), so its outputs switch together with them.
+
+### Changed
+- The four devices share one piece of code for opening the device and reading, checking and
+  writing its config, and every sensor is read from one table, for Blend modes and on-device
+  data sources alike. Nothing changes in use; error messages now read the same on every device.
+
+### Fixed
+- The settings window's D5 Next data source picker listed Soft. Sensor 1–8 twice (a grayed-out
+  set left over from before 1.1); each is now listed once.
+
+### Known issues
+- After a Farbwerk USB reset that gives it new device numbers, CoolerControl's liquidctl part
+  can log "some temp sensors cannot be read" every second until coolercontrold restarts.
+- CoolerControl gives plugin devices new IDs when one of them is missing (for example the D5
+  Next unplugged), so their CoolerControl settings don't apply until it's back. Stable IDs come
+  with 2.0.
+
+## 1.1.0
+
+### New
+- **Software sensors.** The plugin feeds the D5 Next's eight software sensors and the
+  Farbwerk's four once a second, each from a source you choose in the settings window or on the
+  plugin page: the CPU or GPU temperature or any hwmon temperature (none by default). Effects on
+  the D5 Next can follow them as Soft. Sensor 1–8; the Farbwerk's Software Sensor 1–4 modes
+  follow its four. The CLI can feed the D5 Next's too (`aquapx d5 softsensor`).
+- **System Load and Gaming Load.** Two modes on every output: System Load follows the CPU (busy
+  at 50 %, white / orange #FF6600), Gaming Load follows the GPU (busy at 20 %, white / purple
+  #6600FF). Both colors can be changed per output. Outputs set to 1.0's System Load (which
+  followed the GPU) now show Gaming Load. On the Farbwerk they use software sensors 3 and 4.
+- **Settings window, as aquasuite shows it:**
+  - The LED row shows Color Switch, Bar Graph and Color Gradient live: the color at the reading,
+    the bar filled up to it (with ranges, fade and peak), the gradient along the strip, turning
+    with Rotation.
+  - The ranges are drawn as a bar in their colors, with a handle per limit to drag and the
+    selected range underlined.
+  - Color lists add red at the end, remove the selected color, and keep aquasuite's minimum
+    and maximum (Color Change and Color Sequence take at least 2 colors).
+  - The color picker edits the effect's own colors in place (no color dialog).
+  - The Farbwerk's color wheel and temperature range show its colors blended up the hues, as
+    it blends them, with "Color 1 at" / "Color 2 at" fields.
+  - A warning above Rotation 20: fast rotation flashes and can trigger seizures in people with
+    photosensitive epilepsy.
+  - The window sizes itself to the tab shown, without scroll bars.
+- **Devices that leave the USB bus** (a reset, a replugged cable) are opened again on their own;
+  no plugin restart needed.
+- **Reset USB** waits until the device is back before answering.
+- **A lock shared between programs:** each change to a device takes an exclusive lock on its
+  hidraw node, so the plugin and the CLI can't undo each other's change.
+- Window saves are applied at once; the plugin log says where each setting came from (the
+  settings window, the plugin page or the settings file).
+
+### Fixed
+- #10: the plugin is no longer dropped by CoolerControl at start when the D5 Next is missing.
+- #11: the Farbwerk is never written a config that wasn't read from it (no built-in template).
+- #12: a D5 Next config write the pump refuses is redone on a fresh read, so a pump or fan duty
+  set meanwhile isn't undone.
+- #13: the plugin page's Reset USB buttons work inside CoolerControl.
+- #14: a dark color or black no longer removes the High Flow Next's flow spinner (not tested on
+  hardware).
+
+### Known issues
+- After a Farbwerk USB reset that gives it new device numbers, CoolerControl's liquidctl part
+  can log "some temp sensors cannot be read" every second until coolercontrold restarts.
+- CoolerControl gives plugin devices new IDs when one of them is missing (for example the D5
+  Next unplugged), so their CoolerControl settings don't apply until it's back. Stable IDs come
+  with 2.0.
+
+## 1.0.0
+
+First release: the D5 Next, LEAKSHIELD and Farbwerk in CoolerControl and the settings window,
+tested on hardware; the settings window as two AppImages (X11 and Wayland).
