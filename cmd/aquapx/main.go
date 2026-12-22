@@ -824,6 +824,11 @@ usage:
   aquapx backup [now]                  back up the plugin's settings and the devices it
                                        touches (with sudo; into the plugin's backups folder)
   aquapx backup list                   list the backups, newest first
+  aquapx backup options                show the backup options (schedule, pruning, location,
+                                       scripts, monitoring) with their current values
+  aquapx backup set <name>=<value> ... set backup options (with sudo); an empty value goes
+                                       back to the preset / default. Scripts are names of
+                                       files in the plugin folder's backup-scripts/
   aquapx restore <file|name>           restore a backup (takes a backup first, so it can be
                                        undone); devices: only the parts aquapx owns
   aquapx d5  color <RRGGBB|name>       solid color (static effect)

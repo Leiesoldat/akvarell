@@ -191,7 +191,9 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			open, reset, result := st.OpenWindow, st.USBReset, st.USBResetResult
 			logReq, logRes, winRes := st.LogRequest, st.LogResult, st.WindowResult
 			avail := st.SoftSourcesAvailable
+			backup := aqua.KeepBackupScripts(st.Backup, req.Settings.Backup) // scripts: only with sudo
 			*st = *req.Settings
+			st.Backup = backup
 			st.OpenWindow, st.USBReset, st.USBResetResult = open, reset, result
 			st.LogRequest, st.LogResult, st.WindowResult = logReq, logRes, winRes
 			st.SoftSourcesAvailable = avail // the plugin's, not the window's

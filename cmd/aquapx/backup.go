@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,7 +48,7 @@ func takeBackup(devs aqua.BackupDevices, reason string) string {
 	path, err := aqua.WriteBackup(aqua.BackupDir(), b)
 	if err != nil {
 		if os.IsPermission(err) {
-			fatal(fmt.Errorf("%w (the backups are in the plugin's folder: run with sudo)", err))
+			fatal(fmt.Errorf("%w (the backups are in the plugin's folder: run it with sudo, e.g. sudo ~/.local/bin/aquapx %s)", err, strings.Join(os.Args[1:], " ")))
 		}
 		fatal(err)
 	}
@@ -95,6 +96,10 @@ func runBackup(args []string) {
 		devs, closeAll := openBackupDevices()
 		defer closeAll()
 		takeBackup(devs, aqua.BackupManual)
+	case len(args) == 2 && args[1] == "options":
+		showBackupOptions()
+	case len(args) >= 3 && args[1] == "set":
+		setBackupOptions(args[2:])
 	case len(args) == 2 && args[1] == "list":
 		list, err := aqua.ListBackups(aqua.BackupDir())
 		if err != nil {
@@ -110,4 +115,62 @@ func runBackup(args []string) {
 	default:
 		usage()
 	}
+}
+
+func showBackupOptions() {
+	set, err := aqua.LoadSettings(aqua.SettingsPath())
+	if err != nil {
+		fatal(err)
+	}
+	o, err := aqua.ParseBackupOptions(set.Backup)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	var given map[string]json.RawMessage
+	_ = json.Unmarshal(set.Backup, &given)
+	all := map[string]json.RawMessage{}
+	b, _ := json.Marshal(o)
+	_ = json.Unmarshal(b, &all)
+	for _, name := range aqua.BackupOptionNames() {
+		v := string(all[name])
+		if v == `""` {
+			v = "(none)"
+		}
+		mark := ""
+		if _, ok := given[name]; ok {
+			mark = "  (set)"
+		}
+		fmt.Printf("%-28s %s%s\n", name, v, mark)
+	}
+	fmt.Printf("\nbackups in %s; scripts from %s\n", aqua.BackupDir(), aqua.BackupScriptDir())
+}
+
+func setBackupOptions(pairs []string) {
+	path := aqua.SettingsPath()
+	oldDir := aqua.BackupDir()
+	err := aqua.UpdateSettings(path, func(s *aqua.Settings) error {
+		raw := s.Backup
+		for _, p := range pairs {
+			name, value, ok := strings.Cut(p, "=")
+			if !ok {
+				return fmt.Errorf("%q: give name=value", p)
+			}
+			var err error
+			if raw, err = aqua.SetBackupOption(raw, strings.TrimSpace(name), strings.TrimSpace(value)); err != nil {
+				return err
+			}
+		}
+		s.Backup = raw
+		return nil
+	})
+	if err != nil {
+		fatal(err)
+	}
+	if newDir := aqua.BackupDir(); newDir != oldDir {
+		if err := aqua.MoveBackups(oldDir, newDir); err != nil {
+			fatal(fmt.Errorf("the location is set, but %v; the plugin will keep using %s and retry", err, oldDir))
+		}
+		fmt.Printf("moved the backups to %s\n", newDir)
+	}
+	showBackupOptions()
 }
