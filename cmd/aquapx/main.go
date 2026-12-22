@@ -94,6 +94,10 @@ func main() {
 		fmt.Print(strings.Replace(string(tmpl), marker, js, 1))
 		return
 	}
+	if len(args) >= 1 && (args[0] == "backup" || args[0] == "restore") {
+		runBackup(args)
+		return
+	}
 	if len(args) < 2 || (args[0] != "d5" && args[0] != "hfn" && args[0] != "ls" && args[0] != "fw" && args[0] != "blend") {
 		usage()
 	}
@@ -817,6 +821,11 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `aquapx — Aquacomputer RGB control
 
 usage:
+  aquapx backup [now]                  back up the plugin's settings and the devices it
+                                       touches (with sudo; into the plugin's backups folder)
+  aquapx backup list                   list the backups, newest first
+  aquapx restore <file|name>           restore a backup (takes a backup first, so it can be
+                                       undone); devices: only the parts aquapx owns
   aquapx d5  color <RRGGBB|name>       solid color (static effect)
   aquapx d5  effect <name> [color]    onboard effect (see 'effects')
   aquapx d5  off                       LEDs off

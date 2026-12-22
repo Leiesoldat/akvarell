@@ -51,6 +51,9 @@ type Settings struct {
 	// plugin doesn't touch them and the window shows the LEAKSHIELD's own values.
 	LSStrips     *bool `json:"ls_strips,omitempty"`
 	LSBrightness *int  `json:"ls_brightness,omitempty"`
+	// Backup holds the backup options (schedule, pruning, location; see backup.go and
+	// BackupOptions). Kept as it is by a restore.
+	Backup json.RawMessage `json:"backup,omitempty"`
 	// SavedBy and SavedAt (Unix ms) say who saved the file last: "window" (the settings
 	// window, through the plugin) or "page" (the plugin page), for the plugin log.
 	SavedBy string `json:"saved_by,omitempty"`
