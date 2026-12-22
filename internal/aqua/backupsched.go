@@ -191,12 +191,12 @@ func (r *BackupRunner) Tick() BackupStatus {
 		dir = filepath.Join(filepath.Dir(SettingsPath()), "backups")
 	}
 	if state.Dir != "" && state.Dir != dir {
-		if err := MoveBackups(state.Dir, dir); err != nil {
+		if n, err := MoveBackups(state.Dir, dir); err != nil {
 			st.LastError = fmt.Sprintf("can't use %s: %v; backups stay in %s", dir, err, state.Dir)
 			r.logf("backup: %s", st.LastError)
 			dir = state.Dir
-		} else {
-			r.logf("backup: moved the backups from %s to %s", state.Dir, dir)
+		} else if n > 0 {
+			r.logf("backup: moved %d backups from %s to %s", n, state.Dir, dir)
 		}
 	}
 	state.Dir = dir
@@ -240,9 +240,12 @@ func (r *BackupRunner) take(o BackupOptions, dir, level string) error {
 	if err != nil {
 		r.logf("backup: %s: %v", level, err) // a device that couldn't be read; the rest is kept
 	}
+	// Skip unchanged compares with the same level's newest backup only: each level keeps its
+	// own copies, so the first weekly and monthly backups are both taken even when they're
+	// alike, and pruning one level never leaves another without its backup.
 	if o.SkipUnchanged {
-		if newest := newestBackup(dir); newest != nil && newest.ContentKey() == b.ContentKey() {
-			r.logf("backup: %s: nothing changed since the last backup; skipped", level)
+		if newest := newestBackupOf(dir, level); newest != nil && newest.ContentKey() == b.ContentKey() {
+			r.logf("backup: %s: nothing changed since the last %s backup; skipped", level, level)
 			return nil
 		}
 	}
@@ -270,13 +273,16 @@ func (r *BackupRunner) take(o BackupOptions, dir, level string) error {
 	return nil
 }
 
-// newestBackup reads the newest backup in dir (nil if none can be read).
-func newestBackup(dir string) *Backup {
+// newestBackupOf reads the newest backup of reason in dir (nil if none can be read).
+func newestBackupOf(dir, reason string) *Backup {
 	list, err := ListBackups(dir)
 	if err != nil {
 		return nil
 	}
 	for _, f := range list {
+		if f.Reason != reason {
+			continue
+		}
 		if b, err := ReadBackup(f.Path); err == nil {
 			return b
 		}
@@ -490,37 +496,49 @@ func backupScriptPath(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
+// SetBackupDir records that the backups are now in dir (after the CLI moved them), so the
+// plugin doesn't try to move them again.
+func SetBackupDir(dir string) error {
+	st := loadBackupState()
+	st.Dir = dir
+	return saveBackupState(st)
+}
+
 // MoveBackups moves the backups from old to dir (created if missing), after checking aquapx
-// can write there. Across filesystems they're copied, then removed from old.
-func MoveBackups(old, dir string) error {
+// can write there, and returns how many it moved. Across filesystems they're copied, then
+// removed from old.
+func MoveBackups(old, dir string) (int, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return 0, err
 	}
 	probe := filepath.Join(dir, ".aquapx-write-test")
 	if err := os.WriteFile(probe, nil, 0o600); err != nil {
-		return fmt.Errorf("can't write there (%w); if it's outside the plugin's folder, the plugin's systemd service may need to be allowed to write to it (see README)", err)
+		return 0, fmt.Errorf("can't write there (%w); if it's outside the plugin's folder, the plugin's systemd service may need to be allowed to write to it (see README)", err)
 	}
 	_ = os.Remove(probe)
 	list, err := ListBackups(old)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Taken.Before(list[j].Taken) })
+	n := 0
 	for _, f := range list {
 		to := filepath.Join(dir, f.Name)
 		if err := os.Rename(f.Path, to); err == nil {
+			n++
 			continue
 		}
 		raw, err := os.ReadFile(f.Path)
 		if err != nil {
-			return err
+			return n, err
 		}
 		if err := saveFile(to, raw); err != nil {
-			return err
+			return n, err
 		}
 		if err := os.Remove(f.Path); err != nil {
-			return err
+			return n, err
 		}
+		n++
 	}
-	return nil
+	return n, nil
 }

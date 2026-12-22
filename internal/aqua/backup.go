@@ -269,9 +269,16 @@ func backupFiles() map[string]string {
 	}
 }
 
+// settingsRuntimeKeys are config.json's keys the plugin, the window and the plugin page use to
+// talk to each other (requests, results, the plugin log, who saved last): not part of a
+// profile, so a backup leaves them out and a restore keeps them as they are.
+var settingsRuntimeKeys = []string{"saved_by", "saved_at", "soft_sources_available", "open_window",
+	"usb_reset", "usb_reset_result", "window_result", "log_request", "log_result"}
+
 // settingsKeepOnRestore are config.json's keys a restore leaves as they are now: the backup
-// options (schedule, location) belong to the backups, not to what they hold.
-var settingsKeepOnRestore = []string{"backup"}
+// options (schedule, location) belong to the backups, not to what they hold, and the
+// runtime keys.
+var settingsKeepOnRestore = append([]string{"backup"}, settingsRuntimeKeys...)
 
 // TakeBackup reads the devices and aquapx's files into a backup. A device that can't be read
 // is left out and reported in the error (joined), but the backup is still returned.
@@ -299,6 +306,9 @@ func TakeBackup(devs BackupDevices, reason, version string) (*Backup, error) {
 		if !json.Valid(raw) {
 			errs = append(errs, fmt.Errorf("%s: not valid JSON, left out", name))
 			continue
+		}
+		if name == "config.json" {
+			raw = withoutKeys(raw, settingsRuntimeKeys)
 		}
 		var buf bytes.Buffer
 		if json.Compact(&buf, raw) == nil {
@@ -344,7 +354,7 @@ func (b *Backup) ContentKey() string {
 	for _, n := range names {
 		raw := b.Files[n]
 		if n == "config.json" {
-			raw = withoutKeys(raw, append(settingsKeepOnRestore, "saved_by", "saved_at"))
+			raw = withoutKeys(raw, settingsKeepOnRestore)
 		}
 		fmt.Fprintf(h, "file %s\n", n)
 		h.Write(raw)

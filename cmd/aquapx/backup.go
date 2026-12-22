@@ -167,10 +167,14 @@ func setBackupOptions(pairs []string) {
 		fatal(err)
 	}
 	if newDir := aqua.BackupDir(); newDir != oldDir {
-		if err := aqua.MoveBackups(oldDir, newDir); err != nil {
+		n, err := aqua.MoveBackups(oldDir, newDir)
+		if err != nil {
 			fatal(fmt.Errorf("the location is set, but %v; the plugin will keep using %s and retry", err, oldDir))
 		}
-		fmt.Printf("moved the backups to %s\n", newDir)
+		if err := aqua.SetBackupDir(newDir); err != nil {
+			fmt.Fprintln(os.Stderr, "warning:", err)
+		}
+		fmt.Printf("moved %d backups to %s\n", n, newDir)
 	}
 	showBackupOptions()
 }

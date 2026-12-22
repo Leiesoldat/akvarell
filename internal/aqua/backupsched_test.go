@@ -257,3 +257,35 @@ func TestKeepBackupScripts(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// The first run takes a weekly and a monthly backup even though they're alike (each level
+// keeps its own copies), and the plugin's runtime keys in config.json (the plugin log, results)
+// don't count as a change.
+func TestBackupRunnerLevelsAndRuntimeKeys(t *testing.T) {
+	dir := usePluginDir(t)
+	writeBackupOptions(t, dir, `{}`) // the defaults: 4 weekly, 6 monthly
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.Local)
+	r := &BackupRunner{Devices: func() BackupDevices { return BackupDevices{} }, Now: func() time.Time { return now },
+		Logf: func(string, ...any) {}}
+	r.Tick()
+	list, _ := ListBackups(filepath.Join(dir, "backups"))
+	if len(list) != 2 {
+		t.Fatalf("first run: %d backups, want a weekly and a monthly", len(list))
+	}
+	b, err := ReadBackup(list[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the plugin log changed: the next weekly is skipped.
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"d5_brightness": 50, "backup": {}, "log_result": {"text": "lots"}, "saved_at": 5}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(7 * 24 * time.Hour)
+	r.Tick()
+	if list, _ = ListBackups(filepath.Join(dir, "backups")); len(list) != 2 {
+		t.Errorf("%d backups: the plugin log counted as a change", len(list))
+	}
+	if strings.Contains(string(b.Files["config.json"]), "log_result") {
+		t.Error("the backup holds the plugin's runtime keys")
+	}
+}
