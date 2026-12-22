@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 (in progress)
+
+### New
+- **Profile backup and restore.** Back up aquapx's settings and the configs of the devices it
+  touches into one JSON file, and restore them, from the settings window's Backups tab, the
+  plugin page or the CLI (`aquapx backup`, `aquapx restore`). A restore puts everything back
+  at once but only the parts aquapx owns on the devices (the D5 Next's pump and fan settings
+  stay as they are), and takes a backup first so it can be undone.
+- **Scheduled backups like Sanoid's:** frequently, hourly, daily, weekly, monthly and yearly
+  levels with their own counts and times, pruning, skip unchanged, presets, scripts (root-owned,
+  set only with sudo), monitoring, and a choice of location. Default: 4 weekly and 6 monthly.
+- The backup and restore actions share the device lock, so they never write over the plugin
+  or the CLI.
+
 ## 1.1.0
 
 ### New
