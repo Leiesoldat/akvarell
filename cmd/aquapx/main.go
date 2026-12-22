@@ -98,6 +98,10 @@ func main() {
 		runBackup(args)
 		return
 	}
+	if len(args) >= 1 && args[0] == "cc-plan" {
+		runCCPlan(args[1:])
+		return
+	}
 	if len(args) < 2 || (args[0] != "d5" && args[0] != "hfn" && args[0] != "ls" && args[0] != "fw" && args[0] != "blend") {
 		usage()
 	}
@@ -829,6 +833,8 @@ usage:
   aquapx backup set <name>=<value> ... set backup options (with sudo); an empty value goes
                                        back to the preset / default. Scripts are names of
                                        files in the plugin folder's backup-scripts/
+  aquapx cc-plan [folder]             show what moving the saved CoolerControl settings to the
+                                      devices' new IDs (2.0) would change; changes nothing
   aquapx restore <file|name>           restore a backup (takes a backup first, so it can be
                                        undone); devices: only the parts aquapx owns
   aquapx d5  color <RRGGBB|name>       solid color (static effect)
