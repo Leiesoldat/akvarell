@@ -25,17 +25,14 @@ type BlendSource struct {
 	Read              func() float64
 }
 
-// BlendSources lists every source, for every blend-capable output. Water temperature and pump
-// speed come from the D5 Next's kernel driver (the LEAKSHIELD's driver doesn't expose pump
-// speed); pressure from the LEAKSHIELD's.
+// BlendSources lists every source, for every blend-capable output, with its Blend default
+// range; the readings come from sensorReads.
 var BlendSources = []BlendSource{
-	{"cputemp", "CPU Temp", "°C", 30, 80, CPUTemp},
-	{"gputemp", "GPU Temp", "°C", 30, 80, GPUTemp},
-	{"water", "Water Temp", "°C", 20, 40, func() float64 { return hwmonLabeled("d5next", "temp", "coolant", 1000) }},
-	{"pumpspeed", "Pump Speed", "rpm", 1500, 5000, func() float64 { return hwmonLabeled("d5next", "fan", "pump", 1) }},
-	// The LEAKSHIELD driver reports pressure in thousandths of a mbar (raw 9500 = 9.5 mbar,
-	// checked against the user's loop).
-	{"pressure", "Pressure", "mbar", 0, 20, func() float64 { return hwmonLabeled("leakshield", "", "pressure", 1000) }},
+	{"cputemp", "CPU Temp", "°C", 30, 80, sensorRead("cputemp")},
+	{"gputemp", "GPU Temp", "°C", 30, 80, sensorRead("gputemp")},
+	{"water", "Water Temp", "°C", 20, 40, sensorRead("water")},
+	{"pumpspeed", "Pump Speed", "rpm", 1500, 5000, sensorRead("pumpspeed")},
+	{"pressure", "Pressure", "mbar", 0, 20, sensorRead("pressure")},
 }
 
 // BlendSourceByName finds a source.

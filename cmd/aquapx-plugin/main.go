@@ -136,6 +136,12 @@ func main() {
 		svc.RunSettings(nil, aqua.SettingsPath())
 	}()
 
+	// Scheduled backups (see aqua.BackupRunner), after the devices have opened.
+	go func() {
+		time.Sleep(60 * time.Second)
+		svc.RunBackups(nil)
+	}()
+
 	// The settings socket for aquapx's own settings windows (see service.ServeUI).
 	go func() {
 		dir := filepath.Dir(aqua.SettingsPath())

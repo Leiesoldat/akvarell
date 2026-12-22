@@ -288,6 +288,56 @@ seconds, writing a device only when its range changed. The CLI's `range` command
 same file (they need `sudo` for that; otherwise the plugin restores the saved range at its
 next start).
 
+### Backups
+
+aquapx backs up its own settings and the configs of the devices it touches (D5 Next, LEAKSHIELD,
+Farbwerk, High Flow Next), each backup one JSON file. CoolerControl's own settings aren't
+included: CoolerControl has its own backup.
+
+- **Back up and restore** from the settings window's **Backups** tab, the plugin page's
+  **Backups** section, or the CLI (`sudo ~/.local/bin/aquapx backup`, `aquapx backup list`,
+  `sudo ~/.local/bin/aquapx restore <name>`).
+- **A restore puts everything back at once**, but on the devices only what aquapx owns: the
+  lighting, effects, ranges, brightness and Strips. The D5 Next's pump and fan settings belong
+  to CoolerControl and stay as they are. A backup is taken just before each restore, so a
+  restore can be undone. A device in the backup that isn't connected is skipped and reported.
+- **Scheduled backups** work like [Sanoid](https://github.com/jimsalterjrs/sanoid)'s
+  snapshots: six levels (frequently, hourly, daily, weekly, monthly, yearly), each taken once
+  per period at its set time and keeping its own number of backups; older ones are removed.
+  The default keeps **4 weekly** (Monday 23:30) and **6 monthly** (the 1st, 00:00), the other
+  levels off. A scheduled backup is skipped when nothing changed since that level's last one
+  (skip unchanged, on by default). Manual and pre-restore backups are never removed.
+- **Every Sanoid option that applies** can be set in the window, on the page, or with
+  `sudo ~/.local/bin/aquapx backup set name=value`: the counts and times of each level,
+  `frequent_period`, `autosnap`, `autoprune`, `prune_defer`, monitoring (`<level>_warn` /
+  `<level>_crit` ages such as `28h`, `capacity_warn` / `capacity_crit`, `monitor_dont_warn` /
+  `monitor_dont_crit`), presets (`use_template`: `default`, `production`, `backup`,
+  `frequent`, `none`, or your own under `templates`), the scripts below, and `path`.
+  `aquapx backup options` lists them all with their values.
+- **Location:** `backups/` in the plugin's folder (`/var/lib/coolercontrol/plugins/aquapx`)
+  by default; set another in the window, on the page, or with `path=`. Changing it moves the
+  backups there. The plugin runs as root, so it can write to most folders; if it can't (an
+  SELinux label, a drive that isn't mounted), it says so and keeps the backups where they were.
+- **Scripts** (`pre_snapshot_script`, `post_snapshot_script`, `pre_pruning_script`,
+  `pruning_script`, with `script_timeout`, `no_inconsistent_snapshot` and
+  `force_post_snapshot_script`) run as root, so they're set only with `sudo`, never from the
+  window or the page, and only from files root put in the plugin folder's `backup-scripts/`:
+  give the file's name, not a path. The folder and the file must be owned by root and not
+  writable by group or others, or the script isn't run (logged). A script gets
+  `AQUAPX_SCRIPT` (which script), `AQUAPX_BACKUP_TYPE` (the level) and, where there's one,
+  `AQUAPX_BACKUP_FILE`. For example, to copy each new backup elsewhere:
+
+  ```sh
+  sudo install -d -m 755 /var/lib/coolercontrol/plugins/aquapx/backup-scripts
+  printf '#!/bin/sh\ncp "$AQUAPX_BACKUP_FILE" /mnt/nas/aquapx/\n' |
+    sudo tee /var/lib/coolercontrol/plugins/aquapx/backup-scripts/copy.sh >/dev/null
+  sudo chmod 755 /var/lib/coolercontrol/plugins/aquapx/backup-scripts/copy.sh
+  sudo ~/.local/bin/aquapx backup set post_snapshot_script=copy.sh
+  ```
+- **Status:** the Backups tab and section show each level's backups, the next one due, and
+  ok / warning / critical by the age of the newest one and the disk use; changes are also in
+  the plugin log.
+
 ### System Load and Gaming Load
 
 Two modes on every output (D5 Next pump ring and RGBpx LED, LEAKSHIELD, Farbwerk, High Flow
@@ -303,7 +353,13 @@ aquasuite modes, but show at a glance what the PC is doing and that the plugin i
   the plugin page or in the settings window). Without colors the defaults above are used.
   Purple, because the other colors of a loop's lighting are mostly temperatures (where purple
   would be very cold), and red is kept for errors.
-- The load is averaged over the last few seconds, so a short spike doesn't flip the color.
+- The load is averaged over the last 8 seconds by default, so a short spike doesn't flip the
+  color.
+- **Adjustable:** the busy threshold (1–100%) and how many seconds the load is averaged over
+  (0–300; 0 follows each sample) can be set per mode, in the settings window (shown while an
+  output is in System Load or Gaming Load) or on the plugin page (All Settings → Load modes).
+  They're shared by every output in that mode and saved as `"load"` in the plugin's settings:
+  `"load": {"sysload": {"threshold": 70, "smoothing": 15}, "status": {"threshold": 30}}`.
 - The GPU load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most VRAM,
   so a discrete card wins over an integrated one), else NVIDIA GPU 0 (`nvidia-smi`). Without
   either, Gaming Load stays idle.
@@ -359,6 +415,13 @@ names in `overrides.toml`); the IDs don't change, so names and settings survive 
 | | `aquapx fw feed` | Feed the software sensors in the foreground |
 | Blend modes | `aquapx blend sources` | Each sensor reading and its default range |
 | | `aquapx blend range <output> <from> <to>` | Set an output's range: `leakshield`, `d5pump` or `d5rgbpx` (needs `sudo`) |
+| Backups | `aquapx backup [now]` | Back up aquapx's settings and the connected devices (needs `sudo`) |
+| | `aquapx backup list` | List the backups, newest first |
+| | `aquapx restore <name>` | Restore a backup (takes a backup first; needs `sudo`) |
+| | `aquapx backup options` | Show every backup option and its value |
+| | `aquapx backup set <name>=<value> ...` | Set backup options (needs `sudo`; an empty value goes back to the preset or default) |
+
+`sudo` doesn't search `~/.local/bin`, so give the full path: `sudo ~/.local/bin/aquapx backup`.
 
 ## How it works
 
@@ -426,13 +489,14 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 **1.0**: the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the settings window
 as two AppImages (X11 and Wayland).
 
-**1.1** (this release): software sensors fed by the plugin (D5 Next and Farbwerk), System Load
+**1.1**: software sensors fed by the plugin (D5 Next and Farbwerk), System Load
 (CPU) and Gaming Load (GPU) with their own colors, the LED row and range bar as aquasuite shows
 them, devices reopened after they leave the USB bus, a lock shared with the CLI, and the fixes
 for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 
-**1.2** (planned): profile backup and restore (the plugin's settings and the devices' own),
-adjustable System Load / Gaming Load thresholds, and the refactors deferred from the 1.0 review.
+**1.2** (this release): profile backup and restore (the plugin's settings and the devices' own)
+with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
+averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
 **2.0** (planned): the plugin renamed to Akvarell with stable device IDs, and a settings window
 that brings in some of CoolerControl's functions (first: the LEAKSHIELD's alarms).

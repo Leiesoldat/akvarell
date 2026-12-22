@@ -15,8 +15,6 @@ import (
 	"log"
 	"math"
 	"time"
-
-	ghid "github.com/sstallion/go-hid"
 )
 
 const (
@@ -119,50 +117,27 @@ func D5NextConnected() bool {
 	return err == nil
 }
 
-// OpenD5Next opens the D5 Next's HID interface. Uses Enumerate+OpenPath rather than
-// Open(vid,pid,"") — go-hid treats an empty-string serial as a filter (not NULL), so the
-// vararg Open fails to match. The pump exposes one HID interface (its vendor interface isn't
-// a HID device), so the first enumerated path is the right one.
+// d5Config is the D5 Next's config report.
+var d5Config = configReport{d5nReport, d5nLen, offCRC}
+
+// OpenD5Next opens the D5 Next's HID interface. The pump exposes one HID interface (its vendor
+// interface isn't a HID device), so the first enumerated path is the right one.
 func OpenD5Next() (*D5Next, error) {
-	if err := hidInit(); err != nil {
-		return nil, fmt.Errorf("hid init: %w", err)
-	}
-	var path string
-	err := ghid.Enumerate(d5nVID, d5nPID, func(info *ghid.DeviceInfo) error {
-		if path == "" {
-			path = info.Path
-		}
-		return nil
-	})
+	dev, _, err := openHID("D5 Next", d5nVID, d5nPID, nil, "")
 	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("enumerate %04x:%04x: %w", d5nVID, d5nPID, err)
+		return nil, err
 	}
-	if path == "" {
-		_ = hidExit()
-		return nil, fmt.Errorf("D5 Next %04x:%04x not found", d5nVID, d5nPID)
-	}
-	dev, err := ghid.OpenPath(path)
-	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("open D5 Next: %w", err)
-	}
-	r := newReopening("D5 Next", pathDev{dev, path}, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))
+	r := newReopening("D5 Next", dev, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))
 	return &D5Next{dev: r, mu: devLock{label: "D5 Next", path: r.Path}}, nil
 }
 
 // Close releases the device.
-func (d *D5Next) Close() error {
-	if d.dev != nil {
-		_ = d.dev.Close()
-	}
-	return hidExit()
-}
+func (d *D5Next) Close() error { return closeHID(d.dev) }
 
 // ReadConfig returns the live 809-byte config report, after verifying its CRC self-checks
 // (which also confirms our field offsets line up with this unit's report framing).
 func (d *D5Next) readConfig() ([]byte, error) {
-	buf := make([]byte, d5nLen)
+	buf := d5Config.newBuf()
 	var n int
 	var err error
 	err = d.d5Request("get report 0x03", func() error {
@@ -174,13 +149,8 @@ func (d *D5Next) readConfig() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if n != d5nLen {
-		return nil, fmt.Errorf("unexpected config length %d (want %d)", n, d5nLen)
-	}
-	calc := CRC16USB(buf[1:offCRC])
-	stored := uint16(buf[offCRC])<<8 | uint16(buf[offCRC+1])
-	if calc != stored {
-		return nil, fmt.Errorf("config CRC self-check failed (calc=%04x stored=%04x): framing/offsets not confirmed, refusing", calc, stored)
+	if err := d5Config.check(buf, n, ""); err != nil {
+		return nil, err
 	}
 	d.lastRead = append([]byte(nil), buf...)
 	return buf, nil
@@ -192,8 +162,8 @@ func (d *D5Next) writeConfig(cfg []byte) error { return d.writeConfigSave(cfg, t
 
 // writeConfigSave writes the config and, if save, the save report (EEPROM commit).
 func (d *D5Next) writeConfigSave(cfg []byte, save bool) error {
-	if len(cfg) != d5nLen {
-		return fmt.Errorf("bad config length %d", len(cfg))
+	if err := d5Config.checkLength(cfg); err != nil {
+		return err
 	}
 	if d.stripsOff {
 		cfg[offOnOff] = 0x02
@@ -233,9 +203,7 @@ func (d *D5Next) setConfig(cfg []byte) error {
 			cfg = d5Reapply(fresh, base, cfg)
 			base = fresh
 		}
-		c := CRC16USB(cfg[1:offCRC])
-		cfg[offCRC] = byte(c >> 8)
-		cfg[offCRC+1] = byte(c)
+		d5Config.seal(cfg)
 		if _, err = d.dev.SendFeatureReport(cfg); err == nil {
 			if d.pauseLogged {
 				log.Printf("D5 Next: answering again")

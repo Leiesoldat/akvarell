@@ -45,8 +45,7 @@ type DataSource struct {
 	ID       uint16 // block +3..4
 	From, To uint16 // aquasuite's default range, in Unit
 	Unit     string
-	// Read is the live reading, for the settings window and page (nil: one of BlendSources
-	// has it under the same name).
+	// Read is the live reading, for the settings window and page (from sensorReads).
 	Read func() float64
 }
 
@@ -56,13 +55,13 @@ type DataSource struct {
 // sources chosen for them (Settings.SoftSensors; aquasuite fills them from the PC); their
 // readings are the kernel driver's "Virtual sensor N". Fan reads the D5 Next's fan header.
 var D5NextSources = append(append([]DataSource{
-	{"water", "Water Temp", 0x0000, 20, 70, "°C", nil},
-	{"flow", "Flow", 0x0001, 0, 300, "l/h", func() float64 { return hwmonLabeled("d5next", "fan", "flow", 10) }},
+	{"water", "Water Temp", 0x0000, 20, 70, "°C", sensorRead("water")},
+	{"flow", "Flow", 0x0001, 0, 300, "l/h", sensorRead("flow")},
 }, d5SoftSources()...), []DataSource{
-	{"fanspeed", "Fan Speed", 0x000a, 0, 2500, "rpm", func() float64 { return hwmonLabeled("d5next", "fan", "fan", 1) }},
-	{"fanduty", "Fan Power", 0x000b, 0, 100, "%", func() float64 { return hwmonPercent("d5next", "pwm2") }},
-	{"pumpspeed", "Pump Speed", 0x000c, 0, 2500, "rpm", nil},
-	{"pumpduty", "Pump Power", 0x000d, 0, 100, "%", func() float64 { return hwmonPercent("d5next", "pwm1") }},
+	{"fanspeed", "Fan Speed", 0x000a, 0, 2500, "rpm", sensorRead("fanspeed")},
+	{"fanduty", "Fan Power", 0x000b, 0, 100, "%", sensorRead("fanduty")},
+	{"pumpspeed", "Pump Speed", 0x000c, 0, 2500, "rpm", sensorRead("pumpspeed")},
+	{"pumpduty", "Pump Power", 0x000d, 0, 100, "%", sensorRead("pumpduty")},
 }...)
 
 // d5SoftSources are the D5 Next's software sensors 1-8 as data sources ("soft1".."soft8").
@@ -71,8 +70,7 @@ func d5SoftSources() []DataSource {
 	out := make([]DataSource, D5SoftSensors)
 	for i := range out {
 		n := strconv.Itoa(i + 1)
-		out[i] = DataSource{"soft" + n, "Soft. Sensor " + n, uint16(0x0002 + i), 20, 70, "°C",
-			func() float64 { return hwmonLabeled("d5next", "temp", "virtual sensor "+n, 1000) }}
+		out[i] = DataSource{"soft" + n, "Soft. Sensor " + n, uint16(0x0002 + i), 20, 70, "°C", sensorRead("soft" + n)}
 	}
 	return out
 }
@@ -120,8 +118,8 @@ func DataSourceOfMode(mode string, srcs []DataSource) string {
 
 // LeakshieldSources are the LEAKSHIELD's own sensors usable as a data source.
 var LeakshieldSources = []DataSource{
-	{"pumpspeed", "Pump Speed", 0x0004, 0, 2500, "rpm", nil},
-	{"pressure", "Pressure", 0x0000, 0, 1000, "mbar", nil},
+	{"pumpspeed", "Pump Speed", 0x0004, 0, 2500, "rpm", sensorRead("pumpspeed")},
+	{"pressure", "Pressure", 0x0000, 0, 1000, "mbar", sensorRead("pressure")},
 }
 
 // dsKind is how a data-source mode uses its source.

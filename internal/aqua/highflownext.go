@@ -7,8 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-
-	ghid "github.com/sstallion/go-hid"
 )
 
 // High Flow Next: same config-report protocol as the D5 Next (report 0x03, CRC-16/USB over
@@ -47,59 +45,32 @@ type HighFlowNext struct {
 	mu devLock
 }
 
-// OpenHighFlowNext opens the High Flow Next (Enumerate+OpenPath — see OpenD5Next).
+// hfnConfig is the High Flow Next's config report.
+var hfnConfig = configReport{hfnReport, hfnLen, hfnCRCOff}
+
+// OpenHighFlowNext opens the High Flow Next (the first enumerated path).
 func OpenHighFlowNext() (*HighFlowNext, error) {
-	if err := hidInit(); err != nil {
-		return nil, fmt.Errorf("hid init: %w", err)
-	}
-	var path string
-	err := ghid.Enumerate(hfnVID, hfnPID, func(info *ghid.DeviceInfo) error {
-		if path == "" {
-			path = info.Path
-		}
-		return nil
-	})
+	dev, _, err := openHID("High Flow Next", hfnVID, hfnPID, nil, "")
 	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("enumerate %04x:%04x: %w", hfnVID, hfnPID, err)
+		return nil, err
 	}
-	if path == "" {
-		_ = hidExit()
-		return nil, fmt.Errorf("High Flow Next %04x:%04x not found", hfnVID, hfnPID)
-	}
-	dev, err := ghid.OpenPath(path)
-	if err != nil {
-		_ = hidExit()
-		return nil, fmt.Errorf("open High Flow Next: %w", err)
-	}
-	r := newReopening("High Flow Next", pathDev{dev, path}, reopener(OpenHighFlowNext, func(f *HighFlowNext) hidDev { return f.dev }))
+	r := newReopening("High Flow Next", dev, reopener(OpenHighFlowNext, func(f *HighFlowNext) hidDev { return f.dev }))
 	return &HighFlowNext{dev: r, mu: devLock{label: "High Flow Next", path: r.Path}}, nil
 }
 
 // Close releases the device.
-func (f *HighFlowNext) Close() error {
-	if f.dev != nil {
-		_ = f.dev.Close()
-	}
-	return hidExit()
-}
+func (f *HighFlowNext) Close() error { return closeHID(f.dev) }
 
 // ReadConfig returns the live config report, gated on its CRC self-checking (which also
 // confirms the layout matches before any write).
 func (f *HighFlowNext) readConfig() ([]byte, error) {
-	buf := make([]byte, hfnLen)
-	buf[0] = hfnReport
+	buf := hfnConfig.newBuf()
 	n, err := f.dev.GetFeatureReport(buf)
 	if err != nil {
 		return nil, fmt.Errorf("get report 0x03: %w", err)
 	}
-	if n != hfnLen {
-		return nil, fmt.Errorf("unexpected config length %d (want %d)", n, hfnLen)
-	}
-	calc := CRC16USB(buf[1:hfnCRCOff])
-	stored := uint16(buf[hfnCRCOff])<<8 | uint16(buf[hfnCRCOff+1])
-	if calc != stored {
-		return nil, fmt.Errorf("config CRC self-check failed (calc=%04x stored=%04x): refusing to write", calc, stored)
+	if err := hfnConfig.check(buf, n, ""); err != nil {
+		return nil, err
 	}
 	return buf, nil
 }
@@ -110,12 +81,10 @@ func (f *HighFlowNext) writeConfig(cfg []byte) error { return f.writeConfigSave(
 // writeConfigSave is writeConfig with the save report optional: without it the change applies
 // live but isn't persisted (for the status loop's frequent recolors).
 func (f *HighFlowNext) writeConfigSave(cfg []byte, save bool) error {
-	if len(cfg) != hfnLen {
-		return fmt.Errorf("bad config length %d", len(cfg))
+	if err := hfnConfig.checkLength(cfg); err != nil {
+		return err
 	}
-	c := CRC16USB(cfg[1:hfnCRCOff])
-	cfg[hfnCRCOff] = byte(c >> 8)
-	cfg[hfnCRCOff+1] = byte(c)
+	hfnConfig.seal(cfg)
 	if _, err := f.dev.SendFeatureReport(cfg); err != nil {
 		return fmt.Errorf("set report 0x03: %w", err)
 	}

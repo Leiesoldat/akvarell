@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -172,14 +173,75 @@ func readInt(path string) (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 }
 
-// smoothUtil folds one load sample into an EMA (~3-4 samples of memory), mirroring
-// coolerlink's smoothing so both ends of the theme flip state together — and so a
-// threshold-straddling load can't flap the pumps (each flip is a device write).
-func smoothUtil(ema float64, u int) float64 {
+// smoothUtil folds one load sample into an exponential average, so a threshold-straddling
+// load can't flap the outputs (each flip is a device write). alpha is the new sample's
+// weight (see LoadSpec.Tuned).
+func smoothUtil(ema float64, u int, alpha float64) float64 {
 	if u < 0 {
 		return ema
 	}
-	return 0.7*ema + 0.3*float64(u)
+	return (1-alpha)*ema + alpha*float64(u)
+}
+
+// LoadTuning is a load mode's adjustable threshold and smoothing (settings "load", by mode);
+// unset = the default.
+type LoadTuning struct {
+	Threshold float64  `json:"threshold,omitempty"` // % at or above which it's busy (1-100; 0 = default)
+	Smoothing *float64 `json:"smoothing,omitempty"` // seconds the load is averaged over (0-300; 0 = none)
+}
+
+// DefaultLoadSmoothing is how many seconds the load is averaged over by default (what 1.1's
+// fixed average amounted to: 0.3 of each 3-second sample).
+const DefaultLoadSmoothing = 8.0
+
+var (
+	loadTuningMu sync.Mutex
+	loadTuning   = map[string]LoadTuning{}
+)
+
+// SetLoadTuning sets the load modes' tuning from the settings (applied from the next sample).
+func SetLoadTuning(t map[string]LoadTuning) {
+	loadTuningMu.Lock()
+	defer loadTuningMu.Unlock()
+	loadTuning = map[string]LoadTuning{}
+	for k, v := range t {
+		loadTuning[k] = v
+	}
+}
+
+// CheckLoadTuning reports values out of range.
+func CheckLoadTuning(t map[string]LoadTuning) error {
+	for mode, v := range t {
+		if LoadSpecOf(mode) == nil {
+			return fmt.Errorf("load: no load mode %q", mode)
+		}
+		if v.Threshold != 0 && (v.Threshold < 1 || v.Threshold > 100) {
+			return fmt.Errorf("load: %s threshold %g %% (1-100)", mode, v.Threshold)
+		}
+		if v.Smoothing != nil && (*v.Smoothing < 0 || *v.Smoothing > 300) {
+			return fmt.Errorf("load: %s smoothing %g s (0-300)", mode, *v.Smoothing)
+		}
+	}
+	return nil
+}
+
+// Tuned is the mode's threshold (%) and the smoothing weight for samples interval apart:
+// the settings' values, else the defaults.
+func (l *LoadSpec) Tuned(interval time.Duration) (threshold, alpha float64) {
+	loadTuningMu.Lock()
+	t := loadTuning[l.Mode]
+	loadTuningMu.Unlock()
+	threshold, smooth := l.Threshold, DefaultLoadSmoothing
+	if t.Threshold > 0 {
+		threshold = t.Threshold
+	}
+	if t.Smoothing != nil {
+		smooth = *t.Smoothing
+	}
+	if smooth <= 0 {
+		return threshold, 1
+	}
+	return threshold, 1 - math.Exp(-interval.Seconds()/smooth)
 }
 
 // StatusSetter sets one device (or output) to a solid color without saving it to the device,
@@ -202,8 +264,9 @@ func RunLoadUntil(stop <-chan struct{}, interval time.Duration, spec *LoadSpec, 
 	ema := 0.0
 	for {
 		u := sample()
-		ema = smoothUtil(ema, u)
-		nowBusy := ema >= spec.Threshold
+		threshold, alpha := spec.Tuned(interval)
+		ema = smoothUtil(ema, u, alpha)
+		nowBusy := ema >= threshold
 		if first || nowBusy != busy {
 			state := "idle"
 			if nowBusy {

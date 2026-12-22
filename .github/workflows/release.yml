@@ -58,7 +58,7 @@ jobs:
         run: |
           ld="-s -w -X aquapx/internal/service.pluginVersion=${VERSION}"
           go build -trimpath -ldflags "$ld" -o bin/aquapx-plugin ./cmd/aquapx-plugin
-          go build -trimpath -ldflags "-s -w" -o bin/aquapx ./cmd/aquapx
+          go build -trimpath -ldflags "-s -w -X main.cliVersion=${VERSION}" -o bin/aquapx ./cmd/aquapx
       - name: Package
         run: |
           d="aquapx-${VERSION}"

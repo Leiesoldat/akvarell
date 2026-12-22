@@ -39,6 +39,7 @@ type uiRequest struct {
 	Op       string         `json:"op"`
 	Settings *aqua.Settings `json:"settings,omitempty"`
 	Device   string         `json:"device,omitempty"` // "usb_reset": an aqua.USBDevices key
+	Backup   *aqua.BackupOp `json:"backup,omitempty"` // "backup"
 }
 
 // uiDevice is a device the settings window's "Reset USB" menu lists.
@@ -90,6 +91,8 @@ type uiResponse struct {
 	// CoolerControl is CoolerControl's last lighting per output (aqua.Outputs keys), which an
 	// output follows when the window doesn't set it.
 	CoolerControl map[string]aqua.OutputLighting `json:"coolercontrol,omitempty"`
+	// Backup answers "backup".
+	Backup *aqua.BackupReply `json:"backup,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the
@@ -173,6 +176,13 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			}
 		}
 		return resp
+	case "backup":
+		op := aqua.BackupOp{}
+		if req.Backup != nil {
+			op = *req.Backup
+		}
+		rep := s.backupDo(op)
+		return uiResponse{OK: true, Backup: &rep}
 	case "usb_reset":
 		if err := s.resetUSB(req.Device); err != nil {
 			return uiResponse{Error: err.Error()}
@@ -190,10 +200,16 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			// resets through "usb_reset"), so those and the last reset's result stay as they are.
 			open, reset, result := st.OpenWindow, st.USBReset, st.USBResetResult
 			logReq, logRes, winRes := st.LogRequest, st.LogResult, st.WindowResult
+			bReq, bRes := st.BackupRequest, st.BackupResult
 			avail := st.SoftSourcesAvailable
+			// The backup options are set through "backup" (the Backups tab), never with the rest
+			// of the settings: a window's copy may be older, and scripts are set only with sudo.
+			backup := st.Backup
 			*st = *req.Settings
+			st.Backup = backup
 			st.OpenWindow, st.USBReset, st.USBResetResult = open, reset, result
 			st.LogRequest, st.LogResult, st.WindowResult = logReq, logRes, winRes
+			st.BackupRequest, st.BackupResult = bReq, bRes
 			st.SoftSourcesAvailable = avail // the plugin's, not the window's
 			st.SavedBy, st.SavedAt = "window", time.Now().UnixMilli()
 			return nil
@@ -214,6 +230,9 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 // Farbwerk range of 0-0 (unset, e.g. Rotating mode) is allowed.
 func ValidateSettings(st aqua.Settings) error {
 	var bad []string
+	if err := aqua.CheckLoadTuning(st.Load); err != nil {
+		bad = append(bad, err.Error())
+	}
 	check := func(section string, m map[string][2]float64, keys []string, ok func(r [2]float64) bool) {
 		known := map[string]bool{}
 		for _, k := range keys {
@@ -294,9 +313,10 @@ func uiReadings() map[string]uiReading {
 		}
 		out[src.Name] = r
 	}
-	// The D5 Next's other sensors, for its sensor modes (the rest are Blend sources above).
+	// The D5 Next's other sensors, for its sensor modes (those that are Blend sources too are
+	// listed above, with the Blend range).
 	for _, src := range aqua.D5NextSources {
-		if src.Read == nil {
+		if _, ok := out[src.Name]; ok {
 			continue
 		}
 		r := uiReading{Unit: src.Unit, Label: src.Label, From: float64(src.From), To: float64(src.To)}
