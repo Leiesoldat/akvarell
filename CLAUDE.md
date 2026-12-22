@@ -30,25 +30,29 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Status (as of 2026-12-22)
 
-- **v1.1.0 released** on 2026-12-21 (PR #15 merged; v1.0.0 on 2026-12-06, PR #9).
-- **Current work branch: `test/release-1.2`** (copied from `test/release-1.1`).
-- D5 Next hardware testing is done.
-- **Release 1.2 is feature-complete and tested on hardware**; the release candidate `v1.2.0-rc1` comes next, then the PR `test/release-1.2` → main. The to-do list (`claude/todo.md`) has the details.
+- **v1.2.0 released** on 2026-12-22 (PR #16; v1.1.0 on 2026-12-21, PR #15; v1.0.0 on 2026-12-06, PR #9).
+- **Current work branch: `test/release-2.0`** (from `main` at v1.2.0). Findings and first tasks are in `claude/release-2.0.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
+- **Don't install a build of this branch over a working setup yet:** the devices now send `uid_info`, so CoolerControl gives them new UIDs and their saved CoolerControl settings no longer apply until the migration step exists.
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
 - During development I run the distrobox-compiled Qt window, not the AppImage.
 
 ## Roadmap
 
-### Release 1.2 (done, release candidate next)
-- Profile backup and restore: the plugin's own settings and the devices' configs (needed before the 2.0 rename), with Sanoid-style schedules and pruning.
-- Adjustable System Load / Gaming Load thresholds and smoothing.
-- The refactors deferred from the 1.0 review (one device base, one sensor table); liquidctl pump speed steady over long runs.
+### Release 2.0 (current)
+- Rename to **Akvarell** (plugin, CLI, settings window, sockets, folders, release files), with a migration for existing installs. Keep the CoolerControl channel names unchanged.
+- Stable device UIDs (`uid_info`: device type and USB serial), in the same release as the rename.
+- LEAKSHIELD alarms: decoding, plugin and CLI (needs aquasuite captures on Windows).
+- The settings window stays Qt6.
+
+### Release 2.1
+- Settings window rewrite from Qt6 to iced (Rust); prototype on `test/iced-window`. The LEAKSHIELD alarms' window part is built there.
+- High Flow Next support (I don't own one yet).
+
+### Release 3.0 (idea)
+- Go backend to Rust, after the iced window has proved out.
 
 ### Backlog / later
 - Cooling Delta (not blocking): soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water. Needs the aquaero back in CoolerControl; watch for a kernel fix to the d5next driver.
 - Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.
-- 2.0: rename the plugin (Akvarell) with stable device IDs, and add features beyond RGB (some CoolerControl functions in the window, first the LEAKSHIELD's alarms).
-- 2.1: High Flow Next support (I don't own one yet).
-- 2.0: consider rewriting the settings window from Qt6 to Floem (Rust).
