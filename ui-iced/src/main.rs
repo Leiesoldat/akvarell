@@ -1,4 +1,4 @@
-//! Prototype of the settings window in iced (Release 2.0 idea): a mode list, the color wheel, an
+//! Prototype of the settings window in iced (Release 2.1 idea): a mode list, the color wheel, an
 //! LED row, a slider and a switch. It doesn't talk to the plugin or any device. "Animate LEDs"
 //! and the resize button are there for the checks in README.md.
 use iced::mouse;

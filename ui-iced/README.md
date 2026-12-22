@@ -1,6 +1,6 @@
 # iced prototype of the settings window
 
-A small test window for the Release 2.0 idea of rewriting the settings window from Qt6 to Rust
+A small test window for the Release 2.1 idea of rewriting the settings window from Qt6 to Rust
 with [iced](https://github.com/iced-rs/iced) 0.14: a mode list, a draggable color wheel, a row of
 30 LEDs, a slider and a switch. It doesn't talk to the plugin and changes nothing on the devices.
 The Qt window in `ui-qt/` stays the real one.
