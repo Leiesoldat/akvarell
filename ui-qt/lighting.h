@@ -2555,7 +2555,7 @@ private:
     QPointer<LimitBar> fxBar_; // the current effect's drawn range bar (rebuilt with its settings)
     QPushButton *pickButton_ = nullptr;
     bool picker_ = false;
-    std::vector<ModeInfo> unavailable_; // aquasuite modes aquapx can't offer (shown grayed out)
+    std::vector<ModeInfo> unavailable_; // aquasuite modes Akvarell can't offer (shown grayed out)
     static constexpr int kStripLeds = 30;
     static constexpr int kFastRotation = 20; // Rotation above this gets a photosensitivity warning
     QSlider *brightSlider_ = nullptr;

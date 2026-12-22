@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 // uidInfos lists the devices s reports, by device ID.

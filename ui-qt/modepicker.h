@@ -1,6 +1,6 @@
 // The "Select LED mode" dialog, after aquasuite's: one card per mode with its name, a one-line
 // description and an animated LED row, so the modes can be told apart before choosing. Modes
-// aquapx can't offer (aquasuite streams their data from the PC) are listed grayed out at the end.
+// Akvarell can't offer (aquasuite streams their data from the PC) are listed grayed out at the end.
 #pragma once
 
 #include "effects.h"

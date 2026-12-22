@@ -72,7 +72,7 @@ type Leakshield struct {
 var lsConfig = configReport{lsReport, lsLen, lsOffCRC}
 
 // lsProbeHint is added to a config read that doesn't match the known layout.
-const lsProbeHint = " (run 'aquapx ls probe')"
+const lsProbeHint = " (run 'akvarell ls probe')"
 
 // OpenLeakshield opens the LEAKSHIELD's config interface: the HID interface numbered
 // lsInterface, or the first enumerated path if the platform doesn't report interface numbers

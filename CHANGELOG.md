@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0 (in progress)
+
+### Changed
+- **aquapx is now Akvarell** (Norwegian for "watercolor"): the plugin, the CLI (`akvarell`), the
+  settings window (Akvarell Settings) and the release files. Installing it over 1.x moves the
+  settings and backups along; see "Upgrading from aquapx" in the README. The 1.x settings window
+  can't talk to the new plugin and doesn't update itself to the new name: download the new one.
+- **Stable device IDs in CoolerControl.** The plugin sends each device's USB serial, so a missing
+  device no longer changes the IDs of the others. The devices get new IDs once; the installer
+  moves the settings saved in CoolerControl for them.
+
+### New
+- `akvarell migrate --check` shows what the upgrade would change, without changing anything.
+
 ## 1.2.0
 
 ### New

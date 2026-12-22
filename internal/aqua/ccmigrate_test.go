@@ -105,7 +105,7 @@ func TestCCMigration(t *testing.T) {
 	want := map[string]string{}
 	r := strings.NewReplacer(
 		ccOldUID(tD5, 0), ccUID("00001-00001"),
-		ccOldUID(tLS, 1), ccUID("aquapx-leakshield"),
+		ccOldUID(tLS, 1), ccUID("akvarell-leakshield"),
 		ccOldUID(tFW, 2), ccUID("00004-00004"))
 	for f, s := range before {
 		want[f] = r.Replace(s)

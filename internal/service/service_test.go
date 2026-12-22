@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 // A stopped Blend loop must never write again: stopBlend returns only once the loop has

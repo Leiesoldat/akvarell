@@ -5,15 +5,15 @@ import (
 	"encoding/hex"
 )
 
-// How CoolerControl tells aquapx's devices apart. It keeps the user's settings for a device
+// How CoolerControl tells Akvarell's devices apart. It keeps the user's settings for a device
 // under a UID it hashes itself (daemon/src/device/uid.rs, checked at 912bda6).
 
 // The IDs the plugin gives its devices.
 const (
-	CCD5Next       = "aquapx-d5next"
-	CCHighFlowNext = "aquapx-highflownext"
-	CCLeakshield   = "aquapx-leakshield"
-	CCFarbwerk     = "aquapx-farbwerk"
+	CCD5Next       = "akvarell-d5next"
+	CCHighFlowNext = "akvarell-highflownext"
+	CCLeakshield   = "akvarell-leakshield"
+	CCFarbwerk     = "akvarell-farbwerk"
 )
 
 // CCDevice is one of the devices the plugin can list.

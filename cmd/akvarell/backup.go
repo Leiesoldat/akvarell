@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 // cliVersion is set by release builds like the plugin's version.
@@ -48,7 +48,7 @@ func takeBackup(devs aqua.BackupDevices, reason string) string {
 	path, err := aqua.WriteBackup(aqua.BackupDir(), b)
 	if err != nil {
 		if os.IsPermission(err) {
-			fatal(fmt.Errorf("%w (the backups are in the plugin's folder: run it with sudo, e.g. sudo ~/.local/bin/aquapx %s)", err, strings.Join(os.Args[1:], " ")))
+			fatal(fmt.Errorf("%w (the backups are in the plugin's folder: run it with sudo, e.g. sudo ~/.local/bin/akvarell %s)", err, strings.Join(os.Args[1:], " ")))
 		}
 		fatal(err)
 	}

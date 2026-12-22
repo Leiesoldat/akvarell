@@ -6,12 +6,12 @@ package aqua
 //   - Config: HID feature report 0x03, 237 bytes, CRC-16/USB over [1:235] big-endian at 235,
 //     then the save report 0x02 as an OUTPUT report (like the LEAKSHIELD), with 0x03 where the
 //     D5 Next's has 0x02. Unlike the other devices, the original Farbwerk often stalls a read
-//     of report 0x03 (aquasuite never reads it), so aquapx keeps the last written config in a
+//     of report 0x03 (aquasuite never reads it), so Akvarell keeps the last written config in a
 //     file and uses that when the device doesn't answer (see readConfig).
 //   - Four 48-byte blocks, one per RGB output, at 18, 66, 114, 162 (see fwOff* below).
 //   - Software sensors: aquasuite sends output report 0x04 once a second with four
 //     temperatures (°C x 100). The "Temperature controlled by software sensor" modes follow
-//     them; nothing sends them on Linux unless aquapx does (FarbwerkSensors).
+//     them; nothing sends them on Linux unless Akvarell does (FarbwerkSensors).
 //
 // A solid color ("static", and black for "off") is aquasuite's Color preset mode (0x08) with
 // color 1; until 2026-12-01 it was a software-sensor mode with both gradient colors equal
@@ -320,7 +320,7 @@ func fwApply(cfg []byte, n int, mode string, c1, c2 *[3]byte) error {
 		return nil
 	case "status", "sysload":
 		// The load modes: the mode's software sensor (System Load 3, Gaming Load 4), which
-		// aquapx feeds 0 (idle) or 100 (busy; see FarbwerkSensors), with the idle color at 0
+		// Akvarell feeds 0 (idle) or 100 (busy; see FarbwerkSensors), with the idle color at 0
 		// and the busy color at 100. The mode is saved once; the color then follows the
 		// sensor on the device, with no config writes.
 		spec := LoadSpecOf(mode)
@@ -404,7 +404,7 @@ func fwEnsureRange(cfg []byte, o int, mode string) {
 
 // fwSoftModes are the Farbwerk modes that follow a software sensor (1-4), by CoolerControl
 // mode name. "cputemp" / "gputemp" are aquasuite's Software Sensor 1 / 2 (the names are kept
-// so saved CoolerControl and aquapx settings still match; in 1.0 sensor 1 always carried the
+// so saved CoolerControl and Akvarell settings still match; in 1.0 sensor 1 always carried the
 // CPU temperature and 2 the GPU's).
 var fwSoftModes = map[string]int{"cputemp": 1, "gputemp": 2, "soft3": 3, "soft4": 4}
 
@@ -422,7 +422,7 @@ var fwTempModes = map[string]byte{
 
 // FarbwerkLightingModes is the CoolerControl mode list for each Farbwerk output.
 // Temperature modes require two colors (CoolerControl shows as many pickers as MinColors):
-// the cold end, then the hot end of the gradient range (aquapx fw range).
+// the cold end, then the hot end of the gradient range (akvarell fw range).
 func FarbwerkLightingModes() []LightingMode {
 	return []LightingMode{
 		{"off", "Off", 0, 0},
@@ -473,7 +473,7 @@ func (o FarbwerkOutput) FadeSpeed() int {
 }
 
 // Refresh is the output's refresh speed as aquasuite shows it (a FarbwerkRefreshSpeeds key),
-// or 0 if the device holds a value aquapx can't map.
+// or 0 if the device holds a value Akvarell can't map.
 func (o FarbwerkOutput) Refresh() int {
 	for k, v := range FarbwerkRefreshSpeeds {
 		if v == o.RefreshRaw {
@@ -484,7 +484,7 @@ func (o FarbwerkOutput) Refresh() int {
 }
 
 // Optimized reports the output's "optimized colors" setting, and whether the device's value
-// is one aquapx knows.
+// is one Akvarell knows.
 func (o FarbwerkOutput) Optimized() (on, known bool) {
 	switch o.OptimizedRaw {
 	case fwOptimOn:
@@ -721,7 +721,7 @@ func loadFarbwerkLevels(path string) (FarbwerkLevels, error) {
 }
 
 // fwPluginDir is the CoolerControl plugin directory install.sh uses.
-var fwPluginDir = "/var/lib/coolercontrol/plugins/aquapx"
+var fwPluginDir = "/var/lib/coolercontrol/plugins/akvarell"
 
 // FarbwerkStatePath is where the "All off" snapshot is kept, shared by the plugin and the CLI:
 // the CoolerControl plugin directory if it exists, else next to the executable.
@@ -732,7 +732,7 @@ func FarbwerkStatePath() string {
 	if exe, err := os.Executable(); err == nil {
 		return filepath.Join(filepath.Dir(exe), "farbwerk-levels.json")
 	}
-	return filepath.Join(os.TempDir(), "aquapx-farbwerk-levels.json")
+	return filepath.Join(os.TempDir(), "akvarell-farbwerk-levels.json")
 }
 
 // FarbwerkAllModes is the CoolerControl mode list for the "All" channel.

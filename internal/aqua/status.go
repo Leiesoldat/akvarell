@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Load modes, added by aquapx (not in aquasuite): an output shows one color while the
+// Load modes, added by Akvarell (not in aquasuite): an output shows one color while the
 // machine is idle and another while it's busy. Decided 2026-12-21:
 //   - System Load follows the CPU: white idle, orange #FF6600 busy.
 //   - Gaming Load follows the GPU (what 1.0 called System Load, mode "status", so saved

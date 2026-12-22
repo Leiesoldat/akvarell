@@ -21,7 +21,7 @@ var BackupLevels = []string{"frequently", "hourly", "daily", "weekly", "monthly"
 type BackupOptions struct {
 	// Location of the backups ("" = "backups" in the plugin's folder).
 	Path string `json:"path"`
-	// SkipUnchanged (aquapx's own): a scheduled backup is skipped when it would hold the same
+	// SkipUnchanged (Akvarell's own): a scheduled backup is skipped when it would hold the same
 	// profile as the newest backup.
 	SkipUnchanged bool   `json:"skip_unchanged"`
 	UseTemplate   string `json:"use_template"`

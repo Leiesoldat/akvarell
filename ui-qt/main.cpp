@@ -1,8 +1,8 @@
-// aquapx-settings-qt: a standalone Qt6 window for aquapx's settings, a tab per device (D5 Next:
+// akvarell-settings-qt: a standalone Qt6 window for Akvarell's settings, a tab per device (D5 Next:
 // pump ring and RGBpx LED; LEAKSHIELD; Farbwerk: RGB outputs 1-4), each output a lighting
 // panel (lighting.h): mode and colors, the mode's range with its live reading, and for the
 // Farbwerk strip type and fading.
-// It talks to the plugin over its settings socket (/run/aquapx-ui.sock; see
+// It talks to the plugin over its settings socket (/run/akvarell-ui.sock; see
 // internal/service/uisock.go): one JSON object per line each way.
 
 #include "lighting.h"
@@ -57,16 +57,16 @@
 
 static QString socketPath()
 {
-    const QString env = qEnvironmentVariable("AQUAPX_UI_SOCKET");
+    const QString env = qEnvironmentVariable("AKVARELL_UI_SOCKET");
     if (!env.isEmpty())
         return env;
     // The host path, then the host path as a distrobox container sees it.
-    for (const QString &p : {QStringLiteral("/run/aquapx-ui.sock"),
-                             QStringLiteral("/run/host/run/aquapx-ui.sock")}) {
+    for (const QString &p : {QStringLiteral("/run/akvarell-ui.sock"),
+                             QStringLiteral("/run/host/run/akvarell-ui.sock")}) {
         if (QFile::exists(p))
             return p;
     }
-    return QStringLiteral("/run/aquapx-ui.sock");
+    return QStringLiteral("/run/akvarell-ui.sock");
 }
 
 // call sends one request and returns the response, or an error message in *err.
@@ -75,8 +75,8 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err, int
     QLocalSocket s;
     s.connectToServer(socketPath());
     if (!s.waitForConnected(2000)) {
-        *err = QStringLiteral("Can't reach the aquapx plugin (%1). Is CoolerControl running with "
-                              "aquapx installed?")
+        *err = QStringLiteral("Can't reach the Akvarell plugin (%1). Is CoolerControl running with "
+                              "Akvarell installed?")
                    .arg(s.errorString());
         return std::nullopt;
     }
@@ -87,14 +87,14 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err, int
     }
     while (!s.canReadLine()) {
         if (!s.waitForReadyRead(answerMs)) {
-            *err = QStringLiteral("No answer from the aquapx plugin");
+            *err = QStringLiteral("No answer from the Akvarell plugin");
             return std::nullopt;
         }
     }
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(s.readLine(), &pe);
     if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
-        *err = QStringLiteral("Bad answer from the aquapx plugin");
+        *err = QStringLiteral("Bad answer from the Akvarell plugin");
         return std::nullopt;
     }
     const QJsonObject resp = doc.object();
@@ -108,13 +108,13 @@ static std::optional<QJsonObject> call(const QJsonObject &req, QString *err, int
 // ---------------------------------------------------------------------------------------------
 // Window
 
-// App IDs: a local build is aquapx-settings-qt (its .desktop entry and icon installed with
-// cmake --install … --component desktop); an AppImage is aquapx-settings-appimage. KDE takes a
+// App IDs: a local build is akvarell-settings-qt (its .desktop entry and icon installed with
+// cmake --install … --component desktop); an AppImage is akvarell-settings-appimage. KDE takes a
 // Wayland window's title bar icon from the .desktop file named after its app ID, so with
 // separate IDs a local build and an AppImage never share (or overwrite) an entry, and switching
 // between them needs no cleanup.
-inline const QString kLocalAppId = QStringLiteral("aquapx-settings-qt");
-inline const QString kAppImageAppId = QStringLiteral("aquapx-settings-appimage");
+inline const QString kLocalAppId = QStringLiteral("akvarell-settings-qt");
+inline const QString kAppImageAppId = QStringLiteral("akvarell-settings-appimage");
 
 // writeIfChanged writes data to path (making its folder) unless the file already holds it.
 inline void writeIfChanged(const QString &path, const QByteArray &data)
@@ -134,11 +134,10 @@ inline void writeIfChanged(const QString &path, const QByteArray &data)
 }
 
 // registerAppImageDesktopEntry gives an AppImage the desktop entry for its app ID
-// (aquapx-settings-appimage.desktop): Gear Lever names its own entry differently, so without
+// (akvarell-settings-appimage.desktop): Gear Lever names its own entry differently, so without
 // this the title bar had no icon. The entry is hidden from menus (NoDisplay; Gear Lever's is
 // the visible one) and points at this AppImage; rewritten only when it changes. It also
-// removes the hidden aquapx-settings-qt entry an earlier AppImage (before the separate IDs)
-// wrote, which would otherwise give a local build the AppImage's entry.
+// removes the hidden entries and icons the 1.x AppImages (named aquapx) wrote.
 inline void registerAppImageDesktopEntry()
 {
     const QString appImage = qEnvironmentVariable("APPIMAGE");
@@ -148,21 +147,24 @@ inline void registerAppImageDesktopEntry()
     const QString icons = data + QStringLiteral("/icons/hicolor/256x256/apps/");
     const QString apps = data + QStringLiteral("/applications/");
 
-    const QString oldEntry = apps + kLocalAppId + QStringLiteral(".desktop");
-    QFile old(oldEntry);
-    if (old.open(QIODevice::ReadOnly)) {
+    for (const QString &id : {QStringLiteral("aquapx-settings-qt"), QStringLiteral("aquapx-settings-appimage")}) {
+        const QString oldEntry = apps + id + QStringLiteral(".desktop");
+        QFile old(oldEntry);
+        if (!old.open(QIODevice::ReadOnly))
+            continue;
         const QByteArray cur = old.readAll();
         old.close();
-        if (cur.contains("NoDisplay=true") && cur.contains("aquapx-settings-qt-appimage.png"))
+        if (cur.contains("NoDisplay=true")) // a local build's own entry is a visible one
             QFile::remove(oldEntry);
     }
     QFile::remove(icons + QStringLiteral("aquapx-settings-qt-appimage.png"));
+    QFile::remove(icons + QStringLiteral("aquapx-settings-appimage.png"));
 
     const QString iconPath = icons + kAppImageAppId + QStringLiteral(".png");
-    QFile res(QStringLiteral(":/icons/aquapx-settings-256.png"));
+    QFile res(QStringLiteral(":/icons/akvarell-settings-256.png"));
     if (res.open(QIODevice::ReadOnly))
         writeIfChanged(iconPath, res.readAll());
-    const QString entry = QStringLiteral("[Desktop Entry]\nType=Application\nName=Aquapx Settings\n"
+    const QString entry = QStringLiteral("[Desktop Entry]\nType=Application\nName=Akvarell Settings\n"
                                          "Exec=\"%1\"\nIcon=%2\nStartupWMClass=%3\nNoDisplay=true\n"
                                          "Terminal=false\n")
                               .arg(appImage, iconPath, kAppImageAppId);
@@ -181,7 +183,7 @@ class Window : public QWidget
 public:
     Window()
     {
-        setWindowTitle(QStringLiteral("Aquapx Settings"));
+        setWindowTitle(QStringLiteral("Akvarell Settings"));
         resize(1060, 760);
 
         struct Spec {
@@ -669,7 +671,7 @@ private:
         if (saveTimer_ && saveTimer_->isActive()) {
             saveTimer_->stop();
             if (!saveSettings() &&
-                QMessageBox::question(this, QStringLiteral("Aquapx Settings"),
+                QMessageBox::question(this, QStringLiteral("Akvarell Settings"),
                                       QStringLiteral("The last change wasn't saved:\n%1\n\nClose anyway?").arg(status_->text()),
                                       QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Close) {
                 e->ignore();
@@ -700,13 +702,13 @@ int main(int argc, char **argv)
     const QString appId = qEnvironmentVariableIsEmpty("APPIMAGE") ? kLocalAppId : kAppImageAppId;
     QApplication::setApplicationName(appId);
     QApplication::setDesktopFileName(appId);
-    QApplication::setApplicationDisplayName(QStringLiteral("Aquapx Settings"));
+    QApplication::setApplicationDisplayName(QStringLiteral("Akvarell Settings"));
     themes().apply(ThemeManager::saved()); // before the window, so it opens in its theme
     // The icon (an LED ring around a drop): built in, for X11 and the window itself; on
     // Wayland the taskbar takes it from the .desktop file of the same name.
     QIcon icon;
     for (int s : {16, 22, 24, 32, 48, 64, 128, 256})
-        icon.addFile(QStringLiteral(":/icons/aquapx-settings-%1.png").arg(s), QSize(s, s));
+        icon.addFile(QStringLiteral(":/icons/akvarell-settings-%1.png").arg(s), QSize(s, s));
     QApplication::setWindowIcon(icon);
     registerAppImageDesktopEntry();
     Window w;

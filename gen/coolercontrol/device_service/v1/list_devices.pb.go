@@ -7,7 +7,7 @@
 package device_servicev1
 
 import (
-	v1 "aquapx/gen/coolercontrol/models/v1"
+	v1 "akvarell/gen/coolercontrol/models/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"

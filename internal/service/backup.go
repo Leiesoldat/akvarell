@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 // backupTick is how often the backup scheduler checks what's due.

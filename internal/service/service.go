@@ -1,4 +1,4 @@
-// Package service implements CoolerControl's gRPC DeviceService for aquapx, exposing the
+// Package service implements CoolerControl's gRPC DeviceService for Akvarell, exposing the
 // Aquacomputer D5 Next, High Flow Next, LEAKSHIELD and Farbwerk as lighting devices.
 // CoolerControl connects over a Unix socket, discovers the devices and their channels via
 // ListDevices, and drives them via the Lighting and FixedDuty RPCs (each a read-modify-write of
@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	dsv1 "aquapx/gen/coolercontrol/device_service/v1"
-	mv1 "aquapx/gen/coolercontrol/models/v1"
-	"aquapx/internal/aqua"
+	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
+	mv1 "akvarell/gen/coolercontrol/models/v1"
+	"akvarell/internal/aqua"
 )
 
 // Server implements dsv1.DeviceServiceServer for the Aquacomputer RGB devices (D5 Next,
@@ -65,7 +65,7 @@ type Server struct {
 	pumpBright  int
 	brightOwned bool // the settings window sets it; CoolerControl's channel is ignored
 
-	// pageOwned: the outputs (aqua.Outputs keys) whose lighting is set on aquapx's settings
+	// pageOwned: the outputs (aqua.Outputs keys) whose lighting is set on Akvarell's settings
 	// page; CoolerControl's lighting requests for them are ignored. Guarded by pageMu.
 	pageMu    sync.Mutex
 	pageOwned map[string]bool
@@ -86,7 +86,7 @@ type Server struct {
 }
 
 // pluginVersion is reported to CoolerControl; keep it in step with manifest.toml. Release
-// builds set it from the tag: -ldflags "-X aquapx/internal/service.pluginVersion=1.2.3".
+// builds set it from the tag: -ldflags "-X akvarell/internal/service.pluginVersion=1.2.3".
 var pluginVersion = "0.1.0"
 
 // deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
@@ -441,14 +441,14 @@ const (
 // Health confirms the service is up.
 func (s *Server) Health(_ context.Context, _ *dsv1.HealthRequest) (*dsv1.HealthResponse, error) {
 	return &dsv1.HealthResponse{
-		Name:          "aquapx",
+		Name:          "akvarell",
 		Version:       pluginVersion,
 		Status:        dsv1.HealthResponse_STATUS_OK,
 		UptimeSeconds: uint64(time.Since(s.start).Seconds()),
 	}, nil
 }
 
-// protoModes converts aquapx lighting modes to CoolerControl's.
+// protoModes converts Akvarell lighting modes to CoolerControl's.
 func protoModes(ms []aqua.LightingMode) *mv1.LightingModes {
 	out := &mv1.LightingModes{}
 	for _, m := range ms {
@@ -488,7 +488,7 @@ func (s *Server) d5Device(d *aqua.D5Next) *mv1.Device {
 			Channels: channels,
 			Model:    strp("D5 Next"),
 			DriverInfo: &mv1.DriverInfo{
-				Name:    strp("aquapx"),
+				Name:    strp("akvarell"),
 				Version: strp(pluginVersion),
 			},
 		},
@@ -525,7 +525,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				}},
 				Model: strp("High Flow Next"),
 				DriverInfo: &mv1.DriverInfo{
-					Name:    strp("aquapx"),
+					Name:    strp("akvarell"),
 					Version: strp(pluginVersion),
 				},
 			},
@@ -546,7 +546,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				}},
 				Model: strp("LEAKSHIELD"),
 				DriverInfo: &mv1.DriverInfo{
-					Name:    strp("aquapx"),
+					Name:    strp("akvarell"),
 					Version: strp(pluginVersion),
 				},
 			},
@@ -578,7 +578,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				Channels: chs,
 				Model:    strp("Farbwerk"),
 				DriverInfo: &mv1.DriverInfo{
-					Name:    strp("aquapx"),
+					Name:    strp("akvarell"),
 					Version: strp(pluginVersion),
 				},
 			},
@@ -635,7 +635,7 @@ func (s *Server) FixedDuty(_ context.Context, req *dsv1.FixedDutyRequest) (*dsv1
 	owned := s.brightOwned
 	s.brightMu.Unlock()
 	if owned {
-		log.Printf("fixed duty: D5 Next brightness is set in the Aquapx Settings window; ignoring CoolerControl's %d%%", req.GetDuty())
+		log.Printf("fixed duty: D5 Next brightness is set in the Akvarell Settings window; ignoring CoolerControl's %d%%", req.GetDuty())
 		return &dsv1.FixedDutyResponse{}, nil
 	}
 	if err := s.setBrightness(int(req.GetDuty())); err != nil {

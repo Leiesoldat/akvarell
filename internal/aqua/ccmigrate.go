@@ -1,6 +1,6 @@
 package aqua
 
-// Moving the user's CoolerControl settings from the UIDs aquapx's devices had up to 1.2 to the
+// Moving the user's CoolerControl settings from the UIDs Akvarell's devices had up to 1.2 to the
 // ones they get from uid_info. CoolerControl does this for its own devices but not for
 // plugins'. A UID is 64 hex characters, so replacing the text in the files is safe (its own
 // migrate_uid_in_file does the same). coolercontrold must be stopped while the files change.

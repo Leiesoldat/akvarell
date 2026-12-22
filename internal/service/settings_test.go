@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	dsv1 "aquapx/gen/coolercontrol/device_service/v1"
-	"aquapx/internal/aqua"
+	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
+	"akvarell/internal/aqua"
 )
 
 // fakeRange is a device range for the settings loop.
@@ -497,19 +497,19 @@ func TestFindWindowProgram(t *testing.T) {
 		_ = os.Chtimes(p, tm, tm)
 		return p
 	}
-	mk(".local/bin/aquapx-settings-qt", 0o755, 0)
-	old := mk("AppImages/aquapx-settings-0.2.0-x86_64.appimage", 0o755, time.Hour)
-	mk("AppImages/aquapx-settings-notexec.appimage", 0o644, 0)
+	mk(".local/bin/akvarell-settings-qt", 0o755, 0)
+	old := mk("AppImages/akvarell-settings-0.2.0-x86_64.appimage", 0o755, time.Hour)
+	mk("AppImages/akvarell-settings-notexec.appimage", 0o644, 0)
 	got, err := findWindowProgram(home)
 	if err != nil || got != old {
 		t.Fatalf("got %q, %v; want the Gear Lever AppImage %q", got, err, old)
 	}
-	newer := mk("AppImages/aquapx-settings-0.3.0-x86_64.appimage", 0o755, 0)
+	newer := mk("AppImages/akvarell-settings-0.3.0-x86_64.appimage", 0o755, 0)
 	if got, _ := findWindowProgram(home); got != newer {
 		t.Fatalf("got %q, want the newest %q", got, newer)
 	}
 	// Gear Lever's own name for it (from the app's name), newer still: same location, so it wins.
-	gl := mk("AppImages/aquapx_settings.appimage", 0o755, -time.Minute)
+	gl := mk("AppImages/akvarell_settings.appimage", 0o755, -time.Minute)
 	if got, _ := findWindowProgram(home); got != gl {
 		t.Fatalf("got %q, want Gear Lever's %q", got, gl)
 	}
@@ -580,11 +580,11 @@ func TestFindWindowCopies(t *testing.T) {
 	if best, others := findWindowCopies(home); best != "" || len(others) != 0 {
 		t.Fatalf("empty home: %q %v", best, others)
 	}
-	build := mk(".local/bin/aquapx-settings-qt")
+	build := mk(".local/bin/akvarell-settings-qt")
 	if best, others := findWindowCopies(home); best != build || len(others) != 0 {
 		t.Fatalf("one copy: %q %v", best, others)
 	}
-	app := mk("AppImages/aquapx_settings.appimage")
+	app := mk("AppImages/akvarell_settings.appimage")
 	if best, others := findWindowCopies(home); best != app || len(others) != 1 || others[0] != build {
 		t.Fatalf("two copies: %q %v", best, others)
 	}
