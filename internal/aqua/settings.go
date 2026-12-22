@@ -54,6 +54,10 @@ type Settings struct {
 	// Backup holds the backup options (schedule, pruning, location; see backup.go and
 	// BackupOptions). Kept as it is by a restore.
 	Backup json.RawMessage `json:"backup,omitempty"`
+	// BackupRequest / BackupResult: the plugin page's backup actions (status, back up now,
+	// restore, set the options), answered by the plugin (aqua.BackupOp / BackupReply).
+	BackupRequest *BackupOp    `json:"backup_request,omitempty"`
+	BackupResult  *BackupReply `json:"backup_result,omitempty"`
 	// SavedBy and SavedAt (Unix ms) say who saved the file last: "window" (the settings
 	// window, through the plugin) or "page" (the plugin page), for the plugin log.
 	SavedBy string `json:"saved_by,omitempty"`

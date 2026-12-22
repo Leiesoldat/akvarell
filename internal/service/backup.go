@@ -1,6 +1,12 @@
 package service
 
 import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"aquapx/internal/aqua"
@@ -36,4 +42,106 @@ func (s *Server) RunBackups(stop <-chan struct{}) {
 		case <-time.After(backupTick):
 		}
 	}
+}
+
+// backupDo carries out a backup action from the settings window or the plugin page and
+// answers with the status, the options and the list.
+func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
+	r := s.backupRunner()
+	rep := aqua.BackupReply{At: op.At, OK: true}
+	fail := func(err error) {
+		rep.OK, rep.Error = false, err.Error()
+	}
+	switch op.Action {
+	case "", "status":
+	case "now":
+		b, err := aqua.TakeBackup(s.backupDevices(), aqua.BackupManual, pluginVersion)
+		if err != nil {
+			log.Printf("backup: %v", err)
+		}
+		path, werr := aqua.WriteBackup(aqua.BackupDir(), b)
+		if werr != nil {
+			fail(werr)
+			break
+		}
+		rep.Message = "Backed up to " + filepath.Base(path)
+		log.Printf("backup: manual backup %s", filepath.Base(path))
+	case "restore":
+		name := filepath.Base(op.File) // a name in the backup folder, nothing else
+		b, err := aqua.ReadBackup(filepath.Join(aqua.BackupDir(), name))
+		if err != nil {
+			fail(err)
+			break
+		}
+		devs := s.backupDevices()
+		pre, err := aqua.TakeBackup(devs, aqua.BackupPreRestore, pluginVersion)
+		if err != nil {
+			log.Printf("backup: %v", err)
+		}
+		if _, err := aqua.WriteBackup(aqua.BackupDir(), pre); err != nil {
+			fail(fmt.Errorf("couldn't take the backup before restoring, so nothing was restored: %w", err))
+			break
+		}
+		res, err := b.Restore(devs)
+		rep.Restore = &res
+		if err != nil {
+			fail(err)
+		}
+		rep.Message = "Restored " + name + " (a backup was taken first, so it can be undone)"
+		log.Printf("backup: restored %s: %s; skipped: %s", name, strings.Join(res.Restored, ", "), strings.Join(res.Skipped, ", "))
+		s.wakeSettings() // apply the restored settings now
+	case "set":
+		oldDir := aqua.BackupDir()
+		err := aqua.UpdateSettings(aqua.SettingsPath(), func(st *aqua.Settings) error {
+			raw := aqua.KeepBackupScripts(st.Backup, op.Options) // scripts: only with sudo
+			if _, err := aqua.ParseBackupOptions(raw); err != nil {
+				return err
+			}
+			st.Backup = raw
+			return nil
+		})
+		if err != nil {
+			fail(err)
+			break
+		}
+		if newDir := aqua.BackupDir(); newDir != oldDir {
+			n, err := aqua.MoveBackups(oldDir, newDir)
+			if err != nil {
+				fail(fmt.Errorf("the options are saved, but %v; the backups stay in %s", err, oldDir))
+				break
+			}
+			_ = aqua.SetBackupDir(newDir)
+			rep.Message = fmt.Sprintf("Saved; moved %d backups to %s", n, newDir)
+			log.Printf("backup: moved %d backups from %s to %s", n, oldDir, newDir)
+		} else {
+			rep.Message = "Saved"
+		}
+		log.Printf("backup: options saved")
+	default:
+		fail(fmt.Errorf("unknown backup action %q", op.Action))
+	}
+	rep.Status = r.Peek()
+	set, _ := aqua.LoadSettings(aqua.SettingsPath())
+	rep.Set = set.Backup
+	rep.Options, _ = aqua.ParseBackupOptions(set.Backup)
+	rep.List, _ = aqua.ListBackups(aqua.BackupDir())
+	if rep.List == nil {
+		rep.List = []aqua.BackupFile{}
+	}
+	for name := range aqua.BackupPresets {
+		rep.Presets = append(rep.Presets, name)
+	}
+	for name := range rep.Options.Templates {
+		rep.Presets = append(rep.Presets, name)
+	}
+	sort.Strings(rep.Presets)
+	rep.Scripts = []string{}
+	if ents, err := os.ReadDir(aqua.BackupScriptDir()); err == nil {
+		for _, e := range ents {
+			if !e.IsDir() {
+				rep.Scripts = append(rep.Scripts, e.Name())
+			}
+		}
+	}
+	return rep
 }

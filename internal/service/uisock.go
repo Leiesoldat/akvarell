@@ -39,6 +39,7 @@ type uiRequest struct {
 	Op       string         `json:"op"`
 	Settings *aqua.Settings `json:"settings,omitempty"`
 	Device   string         `json:"device,omitempty"` // "usb_reset": an aqua.USBDevices key
+	Backup   *aqua.BackupOp `json:"backup,omitempty"` // "backup"
 }
 
 // uiDevice is a device the settings window's "Reset USB" menu lists.
@@ -90,6 +91,8 @@ type uiResponse struct {
 	// CoolerControl is CoolerControl's last lighting per output (aqua.Outputs keys), which an
 	// output follows when the window doesn't set it.
 	CoolerControl map[string]aqua.OutputLighting `json:"coolercontrol,omitempty"`
+	// Backup answers "backup".
+	Backup *aqua.BackupReply `json:"backup,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the
@@ -173,6 +176,13 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			}
 		}
 		return resp
+	case "backup":
+		op := aqua.BackupOp{}
+		if req.Backup != nil {
+			op = *req.Backup
+		}
+		rep := s.backupDo(op)
+		return uiResponse{OK: true, Backup: &rep}
 	case "usb_reset":
 		if err := s.resetUSB(req.Device); err != nil {
 			return uiResponse{Error: err.Error()}
@@ -190,12 +200,16 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			// resets through "usb_reset"), so those and the last reset's result stay as they are.
 			open, reset, result := st.OpenWindow, st.USBReset, st.USBResetResult
 			logReq, logRes, winRes := st.LogRequest, st.LogResult, st.WindowResult
+			bReq, bRes := st.BackupRequest, st.BackupResult
 			avail := st.SoftSourcesAvailable
-			backup := aqua.KeepBackupScripts(st.Backup, req.Settings.Backup) // scripts: only with sudo
+			// The backup options are set through "backup" (the Backups tab), never with the rest
+			// of the settings: a window's copy may be older, and scripts are set only with sudo.
+			backup := st.Backup
 			*st = *req.Settings
 			st.Backup = backup
 			st.OpenWindow, st.USBReset, st.USBResetResult = open, reset, result
 			st.LogRequest, st.LogResult, st.WindowResult = logReq, logRes, winRes
+			st.BackupRequest, st.BackupResult = bReq, bRes
 			st.SoftSourcesAvailable = avail // the plugin's, not the window's
 			st.SavedBy, st.SavedAt = "window", time.Now().UnixMilli()
 			return nil

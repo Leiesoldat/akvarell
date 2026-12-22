@@ -273,7 +273,8 @@ func backupFiles() map[string]string {
 // talk to each other (requests, results, the plugin log, who saved last): not part of a
 // profile, so a backup leaves them out and a restore keeps them as they are.
 var settingsRuntimeKeys = []string{"saved_by", "saved_at", "soft_sources_available", "open_window",
-	"usb_reset", "usb_reset_result", "window_result", "log_request", "log_result"}
+	"usb_reset", "usb_reset_result", "window_result", "log_request", "log_result",
+	"backup_request", "backup_result"}
 
 // settingsKeepOnRestore are config.json's keys a restore leaves as they are now: the backup
 // options (schedule, location) belong to the backups, not to what they hold, and the
@@ -462,9 +463,9 @@ func ListBackups(dir string) ([]BackupFile, error) {
 
 // RestoreResult says what a restore did.
 type RestoreResult struct {
-	Restored []string // devices and files put back
-	Skipped  []string // in the backup but not restored, with why
-	Warnings []string
+	Restored []string `json:"restored"` // devices and files put back
+	Skipped  []string `json:"skipped"`  // in the backup but not restored, with why
+	Warnings []string `json:"warnings"`
 }
 
 // Restore puts the backup back: aquapx's files (config.json keeping its current backup
@@ -590,4 +591,12 @@ func BackupDir() string {
 		}
 	}
 	return filepath.Join(filepath.Dir(SettingsPath()), "backups")
+}
+
+// UsePluginDirForTest points aquapx's files at dir and returns a function that puts it back.
+// For other packages' tests only.
+func UsePluginDirForTest(dir string) func() {
+	old := fwPluginDir
+	fwPluginDir = dir
+	return func() { fwPluginDir = old }
 }

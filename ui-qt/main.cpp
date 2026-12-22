@@ -7,6 +7,7 @@
 
 #include "lighting.h"
 #include "softsensors.h"
+#include "backups.h"
 
 #include <QApplication>
 #include <QTabWidget>
@@ -251,6 +252,20 @@ public:
         tabs->addTab(d5, QStringLiteral("D5 Next"));
         tabs->addTab(scrolled(panels_[2]), QStringLiteral("LEAKSHIELD"));
         tabs->addTab(fw, QStringLiteral("Farbwerk"));
+        // Backups: through the plugin, which owns the backup folder (a restore or a backup can
+        // take a while: the devices are read and written).
+        backups_ = new BackupPanel;
+        backups_->call = [](const QJsonObject &op, QString *err) -> std::optional<QJsonObject> {
+            const auto resp = call({{QStringLiteral("op"), QStringLiteral("backup")}, {QStringLiteral("backup"), op}}, err, 30000);
+            if (!resp)
+                return std::nullopt;
+            return resp->value(QStringLiteral("backup")).toObject();
+        };
+        const int backupTab = tabs->addTab(scrolled(backups_), QStringLiteral("Backups"));
+        connect(tabs, &QTabWidget::currentChanged, this, [this, backupTab](int i) {
+            if (i == backupTab)
+                backups_->refresh();
+        });
         tabs_ = tabs;
         for (QTabWidget *t : {tabs, d5, fw})
             connect(t, &QTabWidget::currentChanged, this, [this] { scheduleFit(); });
@@ -654,6 +669,7 @@ private:
     QSize lastFit_;                    // the size fitToTab last asked for
     bool fitting_ = false, fitPending_ = false, shown_ = false;
     std::vector<SoftSensorPanel *> softPanels_;
+    BackupPanel *backups_ = nullptr;
     QJsonObject settings_;
     QTimer *saveTimer_ = nullptr;
     QLabel *status_ = nullptr;

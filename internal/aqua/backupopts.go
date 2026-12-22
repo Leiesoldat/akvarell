@@ -354,3 +354,26 @@ func KeepBackupScripts(cur, incoming json.RawMessage) json.RawMessage {
 	out, _ := json.Marshal(in)
 	return out
 }
+
+// BackupOp is a backup action from the settings window or the plugin page.
+type BackupOp struct {
+	At      int64           `json:"at,omitempty"` // the page's request time (ms), echoed
+	Action  string          `json:"action"`       // status, now, restore, set
+	File    string          `json:"file,omitempty"`
+	Options json.RawMessage `json:"options,omitempty"` // "set": the whole "backup" object
+}
+
+// BackupReply answers a BackupOp: always the status, options and list, plus the action's result.
+type BackupReply struct {
+	At      int64           `json:"at,omitempty"`
+	OK      bool            `json:"ok"`
+	Error   string          `json:"error,omitempty"`
+	Message string          `json:"message,omitempty"`
+	Status  BackupStatus    `json:"status"`
+	Options BackupOptions   `json:"options"`       // resolved, every value filled in
+	Set     json.RawMessage `json:"set,omitempty"` // the options as set (what the user changed)
+	List    []BackupFile    `json:"list"`
+	Presets []string        `json:"presets"`
+	Scripts []string        `json:"scripts"` // files in the scripts folder, for showing
+	Restore *RestoreResult  `json:"restore,omitempty"`
+}

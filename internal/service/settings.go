@@ -133,6 +133,7 @@ func (s *Server) RunSettings(stop <-chan struct{}, path string) {
 	owner := UIOwner(filepath.Dir(path))
 	runSettings(stop, path, settingsPoll, settingsDeps{
 		wake:         s.settingsWakeCh(),
+		backup:       s.backupDo,
 		targets:      s.rangeTargets,
 		openWindow:   func() error { return launchWindow(owner) },
 		windowCopies: func() (string, []string) { return windowCopiesFor(owner) },
@@ -156,7 +157,9 @@ func (s *Server) RunSettings(stop <-chan struct{}, path string) {
 type settingsDeps struct {
 	// wake makes the loop check the file at once instead of at the next poll (a settings
 	// window saved through the socket); nil in tests that don't use it.
-	wake       <-chan struct{}
+	wake <-chan struct{}
+	// backup answers the plugin page's backup requests (nil in tests that don't use it).
+	backup     func(aqua.BackupOp) aqua.BackupReply
 	targets    func() []rangeTarget
 	openWindow func() error
 	// windowCopies is the window program the button starts and the other copies found; nil in
@@ -263,6 +266,23 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 			if r := cur.USBReset; r != nil && d.usbReset != nil {
 				handleUSBResetRequest(path, *r, d.usbReset)
 				cur.USBReset = nil
+				if fi, err := os.Stat(path); err == nil {
+					lastMod = fi.ModTime() // our own write isn't a change from the page
+				}
+			}
+			if r := cur.BackupRequest; r != nil && d.backup != nil {
+				rep := d.backup(*r)
+				err := aqua.UpdateSettings(path, func(st *aqua.Settings) error {
+					if st.BackupRequest != nil && st.BackupRequest.At == r.At {
+						st.BackupRequest = nil
+					}
+					st.BackupResult = &rep
+					return nil
+				})
+				if err != nil {
+					log.Printf("backup: answering the page: %v", err)
+				}
+				cur.BackupRequest = nil
 				if fi, err := os.Stat(path); err == nil {
 					lastMod = fi.ModTime() // our own write isn't a change from the page
 				}

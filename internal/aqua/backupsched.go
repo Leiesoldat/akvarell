@@ -228,8 +228,30 @@ func (r *BackupRunner) Tick() BackupStatus {
 	if err := saveBackupState(state); err != nil && st.LastError == "" {
 		st.LastError = err.Error()
 	}
-	r.monitor(o, dir, state, now, &st)
+	r.monitor(o, dir, state, now, &st, true)
 	r.status = st
+	return st
+}
+
+// Peek is the status now, without taking or pruning anything (for the settings window and
+// the plugin page between ticks).
+func (r *BackupRunner) Peek() BackupStatus {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	st := BackupStatus{Checked: now, State: "ok", CapState: "ok", LastError: r.status.LastError}
+	set, _ := LoadSettings(SettingsPath())
+	o, err := ParseBackupOptions(set.Backup)
+	if err != nil {
+		st.LastError = err.Error()
+		o = DefaultBackupOptions()
+	}
+	state := loadBackupState()
+	st.Dir = state.Dir
+	if st.Dir == "" {
+		st.Dir = BackupDir()
+	}
+	r.monitor(o, st.Dir, state, now, &st, false)
 	return st
 }
 
@@ -338,7 +360,7 @@ func (r *BackupRunner) prune(o BackupOptions, dir string) error {
 }
 
 // monitor fills in each level's state and the capacity, and logs changes.
-func (r *BackupRunner) monitor(o BackupOptions, dir string, state backupState, now time.Time, st *BackupStatus) {
+func (r *BackupRunner) monitor(o BackupOptions, dir string, state backupState, now time.Time, st *BackupStatus, logChanges bool) {
 	list, _ := ListBackups(dir)
 	worst := func(a, b string) string {
 		rank := map[string]int{"off": 0, "ok": 1, "warn": 2, "crit": 3}
@@ -378,10 +400,12 @@ func (r *BackupRunner) monitor(o BackupOptions, dir string, state backupState, n
 				ls.State = "warn"
 			}
 		}
-		if ls.State != r.lastSeen[level] && (ls.State == "warn" || ls.State == "crit") {
-			r.logf("backup: %s backups: %s (newest %s)", level, ls.State, ageText(ls.Newest, now))
+		if logChanges {
+			if ls.State != r.lastSeen[level] && (ls.State == "warn" || ls.State == "crit") {
+				r.logf("backup: %s backups: %s (newest %s)", level, ls.State, ageText(ls.Newest, now))
+			}
+			r.lastSeen[level] = ls.State
 		}
-		r.lastSeen[level] = ls.State
 		st.Levels = append(st.Levels, ls)
 		st.State = worst(st.State, ls.State)
 	}
@@ -395,10 +419,12 @@ func (r *BackupRunner) monitor(o BackupOptions, dir string, state backupState, n
 				st.CapState = "warn"
 			}
 		}
-		if st.CapState != r.lastSeen["capacity"] && st.CapState != "ok" {
-			r.logf("backup: the backup folder's filesystem is %d%% full (%s)", used, st.CapState)
+		if logChanges {
+			if st.CapState != r.lastSeen["capacity"] && st.CapState != "ok" {
+				r.logf("backup: the backup folder's filesystem is %d%% full (%s)", used, st.CapState)
+			}
+			r.lastSeen["capacity"] = st.CapState
 		}
-		r.lastSeen["capacity"] = st.CapState
 		st.State = worst(st.State, st.CapState)
 	}
 }
