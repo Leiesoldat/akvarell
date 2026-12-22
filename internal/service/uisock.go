@@ -230,6 +230,9 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 // Farbwerk range of 0-0 (unset, e.g. Rotating mode) is allowed.
 func ValidateSettings(st aqua.Settings) error {
 	var bad []string
+	if err := aqua.CheckLoadTuning(st.Load); err != nil {
+		bad = append(bad, err.Error())
+	}
 	check := func(section string, m map[string][2]float64, keys []string, ok func(r [2]float64) bool) {
 		known := map[string]bool{}
 		for _, k := range keys {

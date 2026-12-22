@@ -353,7 +353,13 @@ aquasuite modes, but show at a glance what the PC is doing and that the plugin i
   the plugin page or in the settings window). Without colors the defaults above are used.
   Purple, because the other colors of a loop's lighting are mostly temperatures (where purple
   would be very cold), and red is kept for errors.
-- The load is averaged over the last few seconds, so a short spike doesn't flip the color.
+- The load is averaged over the last 8 seconds by default, so a short spike doesn't flip the
+  color.
+- **Adjustable:** the busy threshold (1–100%) and how many seconds the load is averaged over
+  (0–300; 0 follows each sample) can be set per mode, in the settings window (shown while an
+  output is in System Load or Gaming Load) or on the plugin page (All Settings → Load modes).
+  They're shared by every output in that mode and saved as `"load"` in the plugin's settings:
+  `"load": {"sysload": {"threshold": 70, "smoothing": 15}, "status": {"threshold": 30}}`.
 - The GPU load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most VRAM,
   so a discrete card wins over an integrated one), else NVIDIA GPU 0 (`nvidia-smi`). Without
   either, Gaming Load stays idle.

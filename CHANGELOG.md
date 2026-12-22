@@ -13,6 +13,10 @@
   set only with sudo), monitoring, and a choice of location. Default: 4 weekly and 6 monthly.
 - The backup and restore actions share the device lock, so they never write over the plugin
   or the CLI.
+- **Adjustable System Load and Gaming Load:** the busy threshold and how many seconds the load
+  is averaged over, per mode, in the settings window and on the plugin page (defaults: CPU 50%,
+  GPU 20%, 8 s). The Farbwerk now averages over the same 8 s as the other devices (it was
+  about 3 s), so its outputs switch together with them.
 
 ## 1.1.0
 

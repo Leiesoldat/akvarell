@@ -303,6 +303,9 @@ func runSettings(stop <-chan struct{}, path string, poll time.Duration, d settin
 			}
 		}
 		aqua.SetSoftSensorConfig(cur.SoftSensors)
+		if aqua.CheckLoadTuning(cur.Load) == nil {
+			aqua.SetLoadTuning(cur.Load)
+		}
 		if d.softSources != nil && time.Since(softListedAt) >= softSourcesPoll {
 			softListedAt = time.Now()
 			if list := d.softSources(); !reflect.DeepEqual(list, cur.SoftSourcesAvailable) {

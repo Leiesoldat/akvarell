@@ -51,6 +51,9 @@ type Settings struct {
 	// plugin doesn't touch them and the window shows the LEAKSHIELD's own values.
 	LSStrips     *bool `json:"ls_strips,omitempty"`
 	LSBrightness *int  `json:"ls_brightness,omitempty"`
+	// Load: the load modes' threshold and smoothing, by mode ("sysload", "status"); unset
+	// values are the defaults (CPU 50 %, GPU 20 %, 8 s).
+	Load map[string]LoadTuning `json:"load,omitempty"`
 	// Backup holds the backup options (schedule, pruning, location; see backup.go and
 	// BackupOptions). Kept as it is by a restore.
 	Backup json.RawMessage `json:"backup,omitempty"`
