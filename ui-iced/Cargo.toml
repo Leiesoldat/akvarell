@@ -1,0 +1,14 @@
+[package]
+name = "aquapx-settings-iced"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+iced = { version = "0.14", features = ["canvas"] }
+
+[profile.release]
+strip = true
+lto = "thin"

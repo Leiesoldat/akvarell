@@ -51,4 +51,4 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.
 - 2.0: rename the plugin (Akvarell) with stable device IDs, and add features beyond RGB (some CoolerControl functions in the window, first the LEAKSHIELD's alarms).
 - 2.1: High Flow Next support (I don't own one yet).
-- 2.0: consider rewriting the settings window from Qt6 to Floem (Rust).
+- 2.0: consider rewriting the settings window from Qt6 to Rust with iced (first candidate since 2026-12-22, before that Floem). Prototype and the checks to do on Bazzite: `ui-iced/` on `test/iced-window`.
