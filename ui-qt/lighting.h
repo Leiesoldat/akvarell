@@ -1459,7 +1459,7 @@ private:
 
     // openSourcePicker is aquasuite's "Select data source" panel: a tile per source, two
     // across, in aquasuite's order (the D5 Next's IDs), with each one's reading. Software
-    // sensors 1-8 come between Flow and Fan; they're shown grayed out until aquapx feeds them.
+    // sensors 1-8 come between Flow and Fan ("- - -" while no source feeds one).
     void openSourcePicker()
     {
         auto *pop = new QFrame(this, Qt::Popup);
@@ -1475,40 +1475,30 @@ private:
         g->setSpacing(8);
         v->addLayout(g);
         const QString cur = fxSource_->currentData().toString();
-        const bool d5 = std::any_of(sources_.begin(), sources_.end(),
-                                    [](const SourceInfo &s) { return s.name == QLatin1String("flow"); });
         int i = 0;
         auto tile = [&](const QString &text, const QString &name, const QString &tip) {
             auto *b = new QPushButton(text);
             b->setMinimumSize(170, 48);
             b->setCheckable(true);
-            b->setChecked(!name.isEmpty() && name == cur);
+            b->setChecked(name == cur);
             // The chosen source stands out: highlight border and tint, as aquasuite marks it.
             b->setStyleSheet(QStringLiteral(
                 "QPushButton { text-align: left; padding: 4px 10px; border: 1px solid palette(mid); border-radius: 6px; }"
                 "QPushButton:hover { border-color: palette(highlight); }"
                 "QPushButton:checked { border: 2px solid palette(highlight); background: palette(highlight);"
-                " color: palette(highlighted-text); }"
-                "QPushButton:disabled { color: palette(mid); }"));
+                " color: palette(highlighted-text); }"));
             b->setToolTip(name == cur ? tip + QStringLiteral(" (selected)") : tip);
-            if (name.isEmpty())
-                b->setEnabled(false);
-            else
-                connect(b, &QPushButton::clicked, pop, [this, pop, name] {
-                    const int k = fxSource_->findData(name);
-                    if (k >= 0)
-                        fxSource_->setCurrentIndex(k); // sets the default range, saves
-                    updateSourceButton();
-                    pop->close();
-                });
+            connect(b, &QPushButton::clicked, pop, [this, pop, name] {
+                const int k = fxSource_->findData(name);
+                if (k >= 0)
+                    fxSource_->setCurrentIndex(k); // sets the default range, saves
+                updateSourceButton();
+                pop->close();
+            });
             g->addWidget(b, i / 2, i % 2);
             i++;
         };
         for (const SourceInfo &src : sources_) {
-            if (d5 && src.name.startsWith(QLatin1String("fanspeed")))
-                for (int n = 1; n <= 8; n++)
-                    tile(QStringLiteral("Soft. Sensor %1\n- - -").arg(n), QString(),
-                         QStringLiteral("Software sensor %1: aquasuite fills it from the PC; aquapx doesn't feed it yet").arg(n));
             tile(sourceTitle(src) + QLatin1Char('\n') + sourceReading(src.name, src.unit), src.name, src.label);
         }
         pop->adjustSize();
