@@ -12,3 +12,7 @@ iced = { version = "0.14", features = ["canvas"] }
 [profile.release]
 strip = true
 lto = "thin"
+
+# iced 0.14 with a fix for its Wayland resize bug (iced #3156); see vendor/README.md.
+[patch.crates-io]
+iced_winit = { path = "vendor/iced_winit" }

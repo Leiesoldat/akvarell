@@ -37,7 +37,9 @@ install -Dm644 ui-iced/aquapx-settings-iced.desktop ~/.local/share/applications/
 - [ ] Opens on Wayland and draws correctly on the AMD GPU; text is sharp with fractional scaling
 - [ ] The wheel follows the mouse smoothly, also when dragging past its edge
 - [ ] "Grow the window" / "Shrink the window": the contents and the LED row fit the new size at
-      once ([iced #3156](https://github.com/iced-rs/iced/issues/3156), reported on KDE Wayland)
+      once and the button works right away. Failed on KDE Wayland 2026-12-22 (stretched and blurry,
+      clicks in the old places: [iced #3156](https://github.com/iced-rs/iced/issues/3156)); fixed
+      with a patched iced crate, see `vendor/README.md`. Retest
 - [ ] Minimize for more than 20 minutes and restore: the window still updates
       ([iced #3496](https://github.com/iced-rs/iced/issues/3496), reported on GNOME with NVIDIA)
 - [ ] CPU use in System Monitor, idle and with "Animate LEDs" on
