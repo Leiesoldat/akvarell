@@ -30,6 +30,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QEvent>
 #include <QShowEvent>
 #include <QScreen>
@@ -343,7 +344,8 @@ public:
 protected:
     // The window fits the shown tab, so it opens and stays without scroll bars: it grows when
     // the tab needs more room and shrinks back when it needs less, but not below a size the
-    // user dragged it to, and never past the screen (asked 2026-12-21).
+    // user dragged it to, and never past the screen (asked 2026-12-21). On its own it takes at
+    // most 75 % of the display's height (asked 2026-12-22); a longer tab scrolls.
     bool eventFilter(QObject *o, QEvent *e) override
     {
         if (e->type() == QEvent::LayoutRequest)
@@ -366,6 +368,7 @@ protected:
 
 private:
     static constexpr int kApplyDelayMs = 2000;
+    static constexpr int kFitMaxHeightPct = 75; // of the display, for the automatic resize
 
     void scheduleFit()
     {
@@ -396,12 +399,21 @@ private:
         const QSize need = s->widget()->sizeHint().expandedTo(s->widget()->minimumSizeHint());
         const QSize have = s->viewport()->size();
         QSize target = size() + (need - have);
-        target = target.expandedTo(userFloor_).expandedTo(minimumSizeHint());
-        if (QScreen *sc = screen()) {
-            // The frame (title bar, borders) counts against the screen too.
-            const QSize frame = frameGeometry().size() - geometry().size();
-            target = target.boundedTo(sc->availableGeometry().size() - frame);
+        QScreen *sc = screen();
+        // The frame (title bar, borders) counts against the screen too.
+        const QSize frame = frameGeometry().size() - geometry().size();
+        if (sc) {
+            const int most = sc->geometry().height() * kFitMaxHeightPct / 100 - frame.height();
+            if (target.height() > most) {
+                target.setHeight(most);
+                // Room for the scroll bar this brings, so the tab isn't cut off at the side.
+                if (!s->verticalScrollBar()->isVisible())
+                    target.rwidth() += s->verticalScrollBar()->sizeHint().width();
+            }
         }
+        target = target.expandedTo(userFloor_).expandedTo(minimumSizeHint());
+        if (sc)
+            target = target.boundedTo(sc->availableGeometry().size() - frame);
         if (target == size())
             return;
         fitting_ = true;

@@ -32,7 +32,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 - **v1.2.0 released** on 2026-12-22 (PR #16; v1.1.0 on 2026-12-21, PR #15; v1.0.0 on 2026-12-06, PR #9).
 - **Current work branch: `test/release-2.0`** (from `main` at v1.2.0). Findings and first tasks are in `claude/release-2.0.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
-- **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), not yet tested on hardware. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
+- **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
 - During development I run the distrobox-compiled Qt window, not the AppImage.

@@ -10,6 +10,8 @@
 - **Stable device IDs in CoolerControl.** The plugin sends each device's USB serial, so a missing
   device no longer changes the IDs of the others. The devices get new IDs once; the installer
   moves the settings saved in CoolerControl for them.
+- The settings window grows to at most 75 % of the display's height on its own (the Backups tab
+  could fill the whole height); longer tabs scroll, and a size you set yourself is kept.
 
 ### New
 - `akvarell migrate --check` shows what the upgrade would change, without changing anything.
