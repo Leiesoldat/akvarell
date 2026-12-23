@@ -168,11 +168,12 @@ func (s *Server) SetHFN(f *aqua.HighFlowNext) {
 	s.mu.Unlock()
 }
 
-// SetLeakshield publishes the opened LEAKSHIELD.
+// SetLeakshield publishes the opened LEAKSHIELD and starts logging its alarms.
 func (s *Server) SetLeakshield(l *aqua.Leakshield) {
 	s.mu.Lock()
 	s.ls = l
 	s.mu.Unlock()
+	go aqua.WatchLSAlarms(make(chan struct{}))
 }
 
 // SetFarbwerk publishes the opened Farbwerk and starts feeding its software sensors (from the

@@ -351,6 +351,9 @@ func runLeakshield(args []string) {
 		fmt.Printf("LEAKSHIELD: effect=%s (0x%02x) hue=0x%04x (%.1f deg) sat=%d brightness=%d\n",
 			eff, s.EffectByte, s.Hue, s.HueDeg, s.Saturation, s.Brightness)
 
+	case "alarms":
+		runLSAlarms(l, args[1:])
+
 	case "probe":
 		// akvarell ls probe [report-id-hex] [out-file]   (read-only)
 		rid := byte(0x03)
@@ -875,6 +878,9 @@ usage:
   akvarell fw  all on|off                all outputs off (brightness 0) / back on
   akvarell fw  sensors                   show what Akvarell feeds the Farbwerk's software sensors
   akvarell fw  feed                      feed the Farbwerk's software sensors (foreground)
+  akvarell ls  alarms [backup]           show the alarm settings (or a backup's) and active alarms
+  akvarell ls  alarms set <name>=<value> ...  change alarm settings
+  akvarell ls  alarms restore <backup>   put back only the alarm settings of a backup
   akvarell ls  probe [rid] [file]        READ-ONLY: GET_FEATURE (default 0x03), save + hexdump`)
 	os.Exit(2)
 }

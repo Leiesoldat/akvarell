@@ -322,7 +322,7 @@ included: CoolerControl has its own backup.
   **Backups** section, or the CLI (`sudo ~/.local/bin/akvarell backup`, `akvarell backup list`,
   `sudo ~/.local/bin/akvarell restore <name>`).
 - **A restore puts everything back at once**, but on the devices only what Akvarell owns: the
-  lighting, effects, ranges, brightness and Strips. The D5 Next's pump and fan settings belong
+  lighting, effects, ranges, brightness and Strips, and the LEAKSHIELD's alarm settings. The D5 Next's pump and fan settings belong
   to CoolerControl and stay as they are. A backup is taken just before each restore, so a
   restore can be undone. A device in the backup that isn't connected is skipped and reported.
 - **Scheduled backups** work like [Sanoid](https://github.com/jimsalterjrs/sanoid)'s
@@ -428,6 +428,9 @@ names in `overrides.toml`); the IDs don't change, so names and settings survive 
 | | `akvarell ls dump` | Show the current settings |
 | | `akvarell ls sensor` | Sensor and range |
 | | `akvarell ls range <from> <to>` | Sensor range (rpm, or mbar for pressure) |
+| | `akvarell ls alarms` | Show the alarm settings and which alarms are active (`akvarell ls alarms <backup>`: a backup's settings) |
+| | `akvarell ls alarms set <name>=<value> ...` | Change alarm settings (names and values: see [LEAKSHIELD alarms](#leakshield-alarms)) |
+| | `akvarell ls alarms restore <backup>` | Put back only the alarm settings of a backup |
 | | `akvarell ls probe [rid] [file]` | Read-only dump of a feature report |
 | Farbwerk | `akvarell fw dump` | Show all four outputs |
 | | `akvarell fw set <1-4> <mode> [c1] [c2]` | Output mode and colors (cold and hot for temperature modes) |
@@ -507,6 +510,30 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
   `sudo ~/.local/bin/akvarell …`.
 - **After an update the old behavior is still there**: check the build line above, and that
   your checkout is on the branch you expect (`git status -sb`).
+
+## LEAKSHIELD alarms
+
+The LEAKSHIELD watches for leaks and a low fill level by itself and can act on it, also with
+no program running: sound its buzzer, press the computer's power switch (short or long) or send
+a keyboard shortcut. `akvarell ls alarms` shows these
+settings, as on aquasuite's Alarms page, and `akvarell ls alarms set` changes them:
+
+```
+sudo ~/.local/bin/akvarell ls alarms
+sudo ~/.local/bin/akvarell ls alarms set alarm1-action=power-short leak-rate=149
+sudo ~/.local/bin/akvarell ls alarms set fill-warning=on fill-warning-level=20
+```
+
+The name to use is at the end of each line; an action is `none`, `power-short`, `power-long`
+or `shortcut:<keys>` (for example `shortcut:win+l`). `akvarell ls alarms help` lists
+the names and values. With no action on both leak alarms, a leak doesn't switch the computer off; the
+command points that out.
+
+The plugin log says when an alarm starts and ends. The settings window gets the alarms in 2.1.
+
+**Check the settings after changing them, and don't rely on this alone to protect your
+computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be
+tested.
 
 ## Roadmap
 

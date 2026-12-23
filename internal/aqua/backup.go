@@ -88,11 +88,11 @@ var (
 		{at: offStripEffect, n: d5BlockLen}, // RGBpx LED effect block
 		{at: offEffect, n: d5BlockLen},      // pump ring effect block
 	}
-	lsOwned = []span{
+	lsOwned = append([]span{
 		{at: lsOffMaster, n: 1},                           // brightness
 		{at: lsOffStrips, n: 1, mask: lsStripsOffB},       // Strips switch (one bit)
 		{at: lsOffEffect, n: lsOffBlockEnd - lsOffEffect}, // effect block
-	}
+	}, lsAlarmOwned...)
 	fwOwned = []span{{at: 1, n: fwOffCRC - 1}} // all of it: the Farbwerk is all lighting
 )
 

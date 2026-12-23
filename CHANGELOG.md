@@ -14,6 +14,11 @@
   could fill the whole height); longer tabs scroll, and a size you set yourself is kept.
 
 ### New
+- **LEAKSHIELD alarms** in the CLI: `akvarell ls alarms` shows the leak, fill level and system
+  alarm settings and which alarms are active, and changes them (triggers, actions, buzzer). The
+  plugin log says when an alarm starts and ends.
+- Backups restore the LEAKSHIELD's alarm settings too; `akvarell ls alarms restore <backup>`
+  puts back only those.
 - `akvarell migrate --check` shows what the upgrade would change, without changing anything.
 
 ## 1.2.0
