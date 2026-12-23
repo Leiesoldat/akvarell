@@ -42,7 +42,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 ### Release 2.0 (current)
 - Rename to **Akvarell** (plugin, CLI, settings window, sockets, folders, release files), with a migration for existing installs. Keep the CoolerControl channel names unchanged.
 - Stable device UIDs (`uid_info`: the USB serial, or the plugin's device ID if there is none), in the same release as the rename. The installer moves the saved CoolerControl settings to the new UIDs (`internal/aqua/ccmigrate.go`; `akvarell migrate --check` shows the plan without changing anything).
-- LEAKSHIELD alarms: decoded 2026-12-22 (`re/PROTOCOL.md`); `akvarell ls alarms` and the plugin log's alarm messages are in (`internal/aqua/leakshield_alarms.go`), not yet tested on hardware.
+- LEAKSHIELD alarms: decoded 2026-12-22 (`re/PROTOCOL.md`); `akvarell ls alarms` and the plugin log's alarm messages are in (`internal/aqua/leakshield_alarms.go`), tested on hardware with the fill level warning.
 - The settings window stays Qt6.
 
 ### Release 2.1

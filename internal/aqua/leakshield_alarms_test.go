@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -190,5 +191,33 @@ func TestWatchLSAlarms(t *testing.T) {
 	}, time.Millisecond)
 	if strings.Count(out.String(), "ALARM: Fill level warning") != 1 || strings.Count(out.String(), "alarm over: Fill level warning") != 1 {
 		t.Errorf("log:\n%s", out.String())
+	}
+}
+
+// A wait cut short by a signal goes on (seen on hardware 2026-12-22: every few seconds), but not
+// past the time limit, and never with a negative timeout.
+func TestLSStatusInterrupted(t *testing.T) {
+	defer func(d time.Duration) { lsStatusWait = d }(lsStatusWait)
+	lsStatusWait = 30 * time.Millisecond
+	n := 0
+	r := &lsStatusReader{read: func(p []byte, timeout time.Duration) (int, error) {
+		if timeout < 0 {
+			t.Fatalf("timeout %v", timeout)
+		}
+		if n++; n <= 3 {
+			return -1, errors.New("Interrupted system call")
+		}
+		return copy(p, lsStatusReportWith(1)), nil
+	}}
+	if s, err := r.next(); err != nil || len(s.Active()) != 1 {
+		t.Errorf("after 3 interruptions: %v, %v", s.Active(), err)
+	}
+	r.read = func([]byte, time.Duration) (int, error) { return -1, syscall.EINTR }
+	if _, err := r.next(); err == nil {
+		t.Error("only interruptions: no error")
+	}
+	r.read = func([]byte, time.Duration) (int, error) { return -1, syscall.ENODEV }
+	if _, err := r.next(); !errors.Is(err, syscall.ENODEV) {
+		t.Errorf("device gone: %v", err)
 	}
 }

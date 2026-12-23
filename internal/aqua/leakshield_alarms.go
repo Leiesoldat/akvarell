@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	ghid "github.com/sstallion/go-hid"
@@ -366,11 +367,24 @@ func openLSStatus() (*lsStatusReader, error) {
 
 func (r *lsStatusReader) Close() error { return closeHID(r.dev) }
 
+// lsStatusWait is how long next waits for a status report.
+var lsStatusWait = 5 * time.Second
+
+// interrupted reports whether a signal cut a wait short. Go's runtime sends its own threads
+// signals all the time, and hidapi's poll() then fails with EINTR; the handle is fine.
+func interrupted(err error) bool {
+	return err != nil && (errors.Is(err, syscall.EINTR) || strings.Contains(strings.ToLower(err.Error()), "interrupted system call"))
+}
+
 // next waits for a status report (they come twice a second).
 func (r *lsStatusReader) next() (LSStatus, error) {
 	buf := make([]byte, lsStatusLen+1)
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		n, err := r.read(buf, time.Until(deadline))
+	for deadline := time.Now().Add(lsStatusWait); ; {
+		// Never below 0: hidapi takes a negative timeout as "wait forever".
+		n, err := r.read(buf, max(time.Until(deadline), 0))
+		if interrupted(err) && time.Now().Before(deadline) {
+			continue
+		}
 		if err != nil {
 			return LSStatus{}, fmt.Errorf("LEAKSHIELD status: %w", err)
 		}
