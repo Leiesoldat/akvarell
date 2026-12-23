@@ -8,9 +8,8 @@ environment.
 # Akvarell
 
 Linux RGB control for **Aquacomputer** devices, as a **CoolerControl device-service plugin**
-(lighting from the CoolerControl UI) and a **CLI**. A sibling to
-[coolerlink](https://github.com/hirparak/coolerlink): where coolerlink drives the Corsair iCUE
-Link hub, Akvarell drives the Aquacomputer RGB that `liquidctl` and OpenRGB don't.
+(lighting from the CoolerControl UI) and a **CLI**. It drives the Aquacomputer RGB that
+`liquidctl` and OpenRGB don't.
 
 | Device | USB ID | Lighting |
 |---|---|---|
@@ -577,6 +576,14 @@ config it read from or wrote to that Farbwerk since the plugin opened it. If it 
 the change is refused (the plugin log and CoolerControl's log say so) and the next one tries
 the read again, so Akvarell never writes over settings it hasn't read.
 
+## Origin
+
+Akvarell began as a fork of [aquapx](https://github.com/hirparak/aquapx) by Kieran Hirpara,
+which brought the D5 Next and High Flow Next to CoolerControl. Since 2.0 it's a project of its
+own, with its own name and direction, and it no longer follows aquapx. Please report problems
+with Akvarell here, not there.
+
 ## License
 
-GPL-3.0 (derives from the OpenRGB-captured protocol and shares scaffolding with coolerlink).
+GPL-3.0, as aquapx (derives from the OpenRGB-captured protocol and shares scaffolding with
+[coolerlink](https://github.com/hirparak/coolerlink)).
