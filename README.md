@@ -27,7 +27,7 @@ Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 
 > **High Flow Next: not tested on hardware.** The developer doesn't have a High Flow Next at
 > the moment, so its support is written from captures and code review only. That includes
-> the fix for [#14](https://github.com/Leiesoldat/aquafarbwerk/issues/14) (a dark color or
+> the fix for [#14](https://github.com/Leiesoldat/akvarell/issues/14) (a dark color or
 > black removed the flow spinner for good): it passes its unit tests, but it can't be
 > confirmed until it's demonstrated on a real High Flow Next. If you have one, please report
 > how it behaves.
@@ -36,7 +36,7 @@ Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 
 ### From a release (no compiling)
 
-Download from the [releases](https://github.com/Leiesoldat/aquafarbwerk/releases):
+Download from the [releases](https://github.com/Leiesoldat/akvarell/releases):
 
 - **`akvarell-<version>-linux-x86_64.tar.gz`**: the CoolerControl plugin and the `akvarell` CLI.
   Unpack it and, from the unpacked folder, run `sudo bash install.sh` as your normal user
@@ -123,9 +123,9 @@ login`; on Bazzite, `brew install gh`). Artifacts are kept for a limited time.
 
 ```
 mkdir -p ~/AppImages && cd ~/AppImages
-run=$(gh run list -R Leiesoldat/aquafarbwerk -b test/release-2.0 -w Release -s success -L 1 \
+run=$(gh run list -R Leiesoldat/akvarell -b test/release-2.0 -w Release -s success -L 1 \
       --json databaseId -q '.[0].databaseId')
-gh run download "$run" -R Leiesoldat/aquafarbwerk -n appimage-wayland   # or appimage-x11
+gh run download "$run" -R Leiesoldat/akvarell -n appimage-wayland   # or appimage-x11
 chmod +x akvarell-settings-*.AppImage
 ./akvarell-settings-*.AppImage
 ```
@@ -138,7 +138,7 @@ compiler):
 ```
 distrobox create -n akvarell -i registry.fedoraproject.org/fedora-toolbox
 distrobox enter akvarell
-# inside the distrobox, in your aquafarbwerk checkout (your home folder is shared):
+# inside the distrobox, in your akvarell checkout (your home folder is shared):
 sudo dnf install -y cmake gcc-c++ qt6-qtbase-devel
 cd ui-qt
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release

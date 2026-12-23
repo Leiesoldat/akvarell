@@ -1,11 +1,11 @@
-# CLAUDE.md — aquafarbwerk (Akvarell, formerly aquapx)
+# CLAUDE.md — Akvarell (formerly aquapx)
 
 Context for Claude Code. This project was started in the Claude app (Cowork) and continues here.
 
 ## What this is
 
 - A CoolerControl plugin (plugin id `akvarell`; `aquapx` up to 1.x) for Aqua Computer devices: D5 Next, LEAKSHIELD, Farbwerk.
-- Repo: https://github.com/Leiesoldat/aquafarbwerk (formerly named aquafabwerk). It began as a fork of hirparak/aquapx; from 2.0 on it's independent of it (decided 2026-12-22).
+- Repo: https://github.com/Leiesoldat/akvarell (renamed 2026-12-22; formerly aquafarbwerk, before that aquafabwerk). It began as a fork of hirparak/aquapx; from 2.0 on it's independent of it (decided 2026-12-22).
 - End goal: in effect, port aquasuite to Linux (Aqua Computer won't make one). CoolerControl's curve controllers drive the lighting, so every device's sensors, brightness and lighting channels stay exposed in CoolerControl.
 - Parts: the plugin, the `akvarell` CLI, and the settings window "Akvarell Settings" (Qt).
 
@@ -22,7 +22,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Rules
 
-- **PRs go only to Leiesoldat/aquafarbwerk. Never open PRs on hirparak/aquapx**, and don't merge from it. Keep the README's Origin section and the GPL-3.0 license: they credit the original author.
+- **PRs go only to Leiesoldat/akvarell. Never open PRs on hirparak/aquapx**, and don't merge from it. Keep the README's Origin section and the GPL-3.0 license: they credit the original author.
 - `Leiesoldat/cc-plugins` is a reference copy of CoolerControl's cc-plugins. Changes there stay in my copy and are never pushed to the original repo.
 - Use **American English** in plugin, settings window and docs text (color, gray, optimized), not the upstream plugin's British spelling.
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
