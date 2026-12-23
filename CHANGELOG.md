@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (in progress)
+## 2.0.0
 
 ### Changed
 - **aquapx is now Akvarell** (Norwegian for "watercolor"): the plugin, the CLI (`akvarell`), the
@@ -20,6 +20,12 @@
 - Backups restore the LEAKSHIELD's alarm settings too; `akvarell ls alarms restore <backup>`
   puts back only those.
 - `akvarell migrate --check` shows what the upgrade would change, without changing anything.
+
+### Known issues
+- After a Farbwerk USB reset that gives it new device numbers, CoolerControl's liquidctl part
+  can log "some temp sensors cannot be read" every second until coolercontrold restarts.
+- The LEAKSHIELD's leak alarms are decoded from aquasuite's settings but weren't triggered for
+  real; the fill level warning was, and worked. The alarms aren't in the settings window yet.
 
 ## 1.2.0
 

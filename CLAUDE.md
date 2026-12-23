@@ -32,6 +32,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 - **v1.2.0 released** on 2026-12-22 (PR #16; v1.1.0 on 2026-12-21, PR #15; v1.0.0 on 2026-12-06, PR #9).
 - **Current work branch: `test/release-2.0`** (from `main` at v1.2.0). Findings and first tasks are in `claude/release-2.0.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
+- **Release 2.0 is feature-complete and tested on hardware**; the release candidate `v2.0.0-rc1` comes next, then the PR `test/release-2.0` → main.
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
@@ -39,7 +40,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Roadmap
 
-### Release 2.0 (current)
+### Release 2.0 (done, release candidate next)
 - Rename to **Akvarell** (plugin, CLI, settings window, sockets, folders, release files), with a migration for existing installs. Keep the CoolerControl channel names unchanged.
 - Stable device UIDs (`uid_info`: the USB serial, or the plugin's device ID if there is none), in the same release as the rename. The installer moves the saved CoolerControl settings to the new UIDs (`internal/aqua/ccmigrate.go`; `akvarell migrate --check` shows the plan without changing anything).
 - LEAKSHIELD alarms: decoded 2026-12-22 (`re/PROTOCOL.md`); `akvarell ls alarms` and the plugin log's alarm messages are in (`internal/aqua/leakshield_alarms.go`), tested on hardware with the fill level warning.
@@ -47,6 +48,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ### Release 2.1
 - Settings window rewrite from Qt6 to iced (Rust); prototype on `test/iced-window`. The LEAKSHIELD alarms' window part is built there.
+- Active LEAKSHIELD alarms in CoolerControl: find out what a plugin can show there.
 - High Flow Next support (I don't own one yet).
 
 ### Release 3.0 (idea)

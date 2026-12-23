@@ -24,7 +24,7 @@ profiles can drive it), or in the **settings window**, which lays each device ou
 aquasuite. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 Sensors (temperatures, pump speed, pressure) keep coming from the kernel
-`aquacomputer_d5next` driver; Akvarell only adds lighting.
+`aquacomputer_d5next` driver; Akvarell only adds the lighting and the LEAKSHIELD's alarm settings.
 
 > **High Flow Next: not tested on hardware.** The developer doesn't have a High Flow Next at
 > the moment, so its support is written from captures and code review only. That includes
@@ -549,11 +549,11 @@ for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
 averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.0** (in progress): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
-and the LEAKSHIELD's alarms (plugin and CLI).
+**2.0** (this release): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
+and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
 **2.1** (planned): a new settings window, with the LEAKSHIELD's alarms as the first of
-CoolerControl's functions in it; High Flow Next: choosing the effect (only the color can be set
+CoolerControl's functions in it; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
 today) and a settings window tab, once there's one to test with.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
