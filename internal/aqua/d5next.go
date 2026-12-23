@@ -57,6 +57,8 @@ var Effects = func() map[string]byte {
 // no EEPROM wear; every other write is saved.
 type D5Next struct {
 	dev d5Device
+	// Serial is the USB serial read when the device was opened ("" if it reports none).
+	Serial string
 	// mu serializes whole read-modify-write cycles. hidapi handles are NOT safe for concurrent
 	// feature-report access — overlapping GET_FEATUREs on one handle make the device EPIPE
 	// ("Broken pipe") and wedge until a USB reset.
@@ -128,7 +130,7 @@ func OpenD5Next() (*D5Next, error) {
 		return nil, err
 	}
 	r := newReopening("D5 Next", dev, reopener(OpenD5Next, func(d *D5Next) hidDev { return d.dev.(hidDev) }))
-	return &D5Next{dev: r, mu: devLock{label: "D5 Next", path: r.Path}}, nil
+	return &D5Next{dev: r, Serial: dev.serial, mu: devLock{label: "D5 Next", path: r.Path}}, nil
 }
 
 // Close releases the device.

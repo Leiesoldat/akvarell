@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Akvarell Settings
+GenericName=Lighting settings
+Comment=Lighting, ranges and options for Akvarell (Aquacomputer RGB in CoolerControl)
+Exec=akvarell-settings-qt
+Icon=akvarell-settings
+StartupWMClass=akvarell-settings-qt
+Categories=Settings;HardwareSettings;Qt;
+Terminal=false

@@ -1,3 +1,3 @@
-module aquapx-ui-webview
+module akvarell-ui-webview
 
 go 1.22

@@ -1,18 +1,18 @@
-# CoolerControl service-plugin manifest for aquapx.
-# Installed to /var/lib/coolercontrol/plugins/aquapx/manifest.toml; coolercontrold launches
+# CoolerControl service-plugin manifest for Akvarell.
+# Installed to /var/lib/coolercontrol/plugins/akvarell/manifest.toml; coolercontrold launches
 # the executable and connects over the Unix Domain Socket below to drive the RGB lighting of
 # the D5 Next, High Flow Next, LEAKSHIELD and Farbwerk. Their SENSORS come from the kernel
 # aquacomputer_d5next driver separately; this plugin adds only the lighting.
-id = "aquapx"
+id = "akvarell"
 type = "device"
-description = "Aquacomputer RGB lighting (aquapx)"
+description = "Aquacomputer RGB lighting (Akvarell)"
 version = "0.1.0"
 url = "https://github.com/Leiesoldat/aquafarbwerk"
-address = "/run/aquapx.sock"
+address = "/run/akvarell.sock"
 # Path to the service executable. (optional)
 # If you specify only the filename, the executable is expected to be in the same plugin
 # directory as this manifest.toml.
 # If it is located elsewhere, use an absolute path. Ensure it has execute permissions (chmod +x).
 # If this is commented out, then CoolerControl will not manage the service and assume it is managed by other means (systemd, etc).
-executable = "aquapx-plugin"
+executable = "akvarell-plugin"
 privileged = true

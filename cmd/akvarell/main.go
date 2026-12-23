@@ -1,6 +1,7 @@
-// Command aquapx controls the RGB lighting of Aquacomputer devices on Linux.
+// Command akvarell controls the RGB lighting of Aquacomputer devices on Linux.
 // Currently: the D5 Next pump (fixed color + onboard effects), the High Flow Next and the
-// LEAKSHIELD (color), via read-modify-write of their HID config reports. See ~/src/aquapx-re/PROTOCOL.md for the reverse-engineered protocol.
+// LEAKSHIELD (color), via read-modify-write of their HID config reports. See re/PROTOCOL.md for the
+// reverse-engineered protocol.
 package main
 
 import (
@@ -14,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 var names = map[string][3]byte{
@@ -44,7 +45,7 @@ func recordRange(err error) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't record the range in the plugin settings (%v);\n"+
 			"the plugin will restore the previous range when it next starts. Run with sudo, or set it\n"+
-			"on the aquapx plugin page in CoolerControl.\n", err)
+			"on the Akvarell plugin page in CoolerControl.\n", err)
 	}
 }
 
@@ -85,7 +86,7 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		const marker = "/*AQUAPX_OUTPUTS*/null"
+		const marker = "/*AKVARELL_OUTPUTS*/null"
 		if !strings.Contains(string(tmpl), marker) {
 			fatal(fmt.Errorf("%s has no %s marker", args[1], marker))
 		}
@@ -96,6 +97,10 @@ func main() {
 	}
 	if len(args) >= 1 && (args[0] == "backup" || args[0] == "restore") {
 		runBackup(args)
+		return
+	}
+	if len(args) >= 1 && args[0] == "migrate" {
+		runMigrate(args[1:])
 		return
 	}
 	if len(args) < 2 || (args[0] != "d5" && args[0] != "hfn" && args[0] != "ls" && args[0] != "fw" && args[0] != "blend") {
@@ -132,7 +137,7 @@ func main() {
 	switch cmd {
 	case "color":
 		if len(args) < 3 {
-			fatal(fmt.Errorf("usage: aquapx d5 color <RRGGBB|name>"))
+			fatal(fmt.Errorf("usage: akvarell d5 color <RRGGBB|name>"))
 		}
 		c, err := parseColor(args[2])
 		if err != nil {
@@ -145,7 +150,7 @@ func main() {
 
 	case "effect":
 		if len(args) < 3 {
-			fatal(fmt.Errorf("usage: aquapx d5 effect <name> [RRGGBB|name]"))
+			fatal(fmt.Errorf("usage: akvarell d5 effect <name> [RRGGBB|name]"))
 		}
 		col := effectColor(args, 3)
 		if err := d.SetEffect(args[2], col[0], col[1], col[2]); err != nil {
@@ -181,7 +186,7 @@ func main() {
 		}
 		pct, err := strconv.Atoi(strings.TrimSuffix(args[2], "%"))
 		if err != nil || pct < 0 || pct > 100 {
-			fatal(fmt.Errorf("usage: aquapx d5 brightness [0-100]"))
+			fatal(fmt.Errorf("usage: akvarell d5 brightness [0-100]"))
 		}
 		if err := d.SetBrightness(pct); err != nil {
 			fatal(err)
@@ -201,7 +206,7 @@ func main() {
 		}
 	case "range":
 		if len(args) < 5 || (args[2] != "pump" && args[2] != "rgbpx") {
-			fatal(fmt.Errorf("usage: aquapx d5 range pump|rgbpx <from> <to>  (in the sensor's units, e.g. °C)"))
+			fatal(fmt.Errorf("usage: akvarell d5 range pump|rgbpx <from> <to>  (in the sensor's units, e.g. °C)"))
 		}
 		from, to := parseRange(args[3], args[4])
 		if err := d.SetSensorRange(args[2] == "rgbpx", from, to); err != nil {
@@ -239,7 +244,7 @@ func runHFN(args []string) {
 	switch args[0] {
 	case "color":
 		if len(args) < 2 {
-			fatal(fmt.Errorf("usage: aquapx hfn color <RRGGBB|name>"))
+			fatal(fmt.Errorf("usage: akvarell hfn color <RRGGBB|name>"))
 		}
 		c, err := parseColor(args[1])
 		if err != nil {
@@ -273,7 +278,7 @@ func runLeakshield(args []string) {
 	switch args[0] {
 	case "color":
 		if len(args) < 2 {
-			fatal(fmt.Errorf("usage: aquapx ls color <RRGGBB|name>"))
+			fatal(fmt.Errorf("usage: akvarell ls color <RRGGBB|name>"))
 		}
 		c, err := parseColor(args[1])
 		if err != nil {
@@ -299,7 +304,7 @@ func runLeakshield(args []string) {
 
 	case "range":
 		if len(args) < 3 {
-			fatal(fmt.Errorf("usage: aquapx ls range <from> <to>  (in the sensor's units: rpm for pump speed)"))
+			fatal(fmt.Errorf("usage: akvarell ls range <from> <to>  (in the sensor's units: rpm for pump speed)"))
 		}
 		from, to := parseRange(args[1], args[2])
 		if err := l.SetSensorRange(from, to); err != nil {
@@ -310,7 +315,7 @@ func runLeakshield(args []string) {
 
 	case "effect":
 		if len(args) < 2 {
-			fatal(fmt.Errorf("usage: aquapx ls effect <name> [RRGGBB|name]  (see 'aquapx ls effects')"))
+			fatal(fmt.Errorf("usage: akvarell ls effect <name> [RRGGBB|name]  (see 'akvarell ls effects')"))
 		}
 		c := effectColor(args, 2)
 		if err := l.SetEffect(args[1], c[0], c[1], c[2]); err != nil {
@@ -347,7 +352,7 @@ func runLeakshield(args []string) {
 			eff, s.EffectByte, s.Hue, s.HueDeg, s.Saturation, s.Brightness)
 
 	case "probe":
-		// aquapx ls probe [report-id-hex] [out-file]   (read-only)
+		// akvarell ls probe [report-id-hex] [out-file]   (read-only)
 		rid := byte(0x03)
 		if len(args) >= 2 {
 			n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(args[1]), "0x"), 16, 8)
@@ -404,11 +409,11 @@ func loadSoftSensorConfig() {
 	}
 }
 
-// runD5SoftSensors handles "aquapx d5 softsensor <n> <°C> [<n> <°C> ...] [--repeat <s>]" and
-// "aquapx d5 softsensor clear": sends the D5 Next's software sensors (the ones not named are
+// runD5SoftSensors handles "akvarell d5 softsensor <n> <°C> [<n> <°C> ...] [--repeat <s>]" and
+// "akvarell d5 softsensor clear": sends the D5 Next's software sensors (the ones not named are
 // unset), then shows what the kernel driver reads back (hwmon "Virtual sensor 1..8").
 func runD5SoftSensors(args []string) {
-	usage := fmt.Errorf("usage: aquapx d5 softsensor <1-8> <°C> [<1-8> <°C> ...] [--repeat <seconds>] | clear")
+	usage := fmt.Errorf("usage: akvarell d5 softsensor <1-8> <°C> [<1-8> <°C> ...] [--repeat <seconds>] | clear")
 	var temps [aqua.D5SoftSensors]float64
 	for i := range temps {
 		temps[i] = math.NaN()
@@ -477,7 +482,7 @@ func d5VirtualSensor(n int) string {
 	return "nothing (no d5next hwmon device)"
 }
 
-// runStrip handles "aquapx d5 rgbpx ..." (alias "strip"): the D5 Next's RGBpx LED output,
+// runStrip handles "akvarell d5 rgbpx ..." (alias "strip"): the D5 Next's RGBpx LED output,
 // independent of the pump ring.
 func runStrip(d *aqua.D5Next, args []string) {
 	if len(args) < 1 {
@@ -486,7 +491,7 @@ func runStrip(d *aqua.D5Next, args []string) {
 	switch args[0] {
 	case "color":
 		if len(args) < 2 {
-			fatal(fmt.Errorf("usage: aquapx d5 rgbpx color <RRGGBB|name>"))
+			fatal(fmt.Errorf("usage: akvarell d5 rgbpx color <RRGGBB|name>"))
 		}
 		c, err := parseColor(args[1])
 		if err != nil {
@@ -498,7 +503,7 @@ func runStrip(d *aqua.D5Next, args []string) {
 		fmt.Printf("D5 Next RGBpx LED -> solid #%02x%02x%02x\n", c[0], c[1], c[2])
 	case "effect":
 		if len(args) < 2 {
-			fatal(fmt.Errorf("usage: aquapx d5 rgbpx effect <name> [RRGGBB|name]"))
+			fatal(fmt.Errorf("usage: akvarell d5 rgbpx effect <name> [RRGGBB|name]"))
 		}
 		col := effectColor(args, 2)
 		if err := d.StripSetEffect(args[1], col[0], col[1], col[2]); err != nil {
@@ -522,12 +527,12 @@ func runStrip(d *aqua.D5Next, args []string) {
 	}
 }
 
-// runFarbwerk handles "aquapx fw ...": the original Farbwerk's four RGB outputs.
+// runFarbwerk handles "akvarell fw ...": the original Farbwerk's four RGB outputs.
 func runFarbwerk(args []string) {
 	if args[0] == "sensors" { // read-only, no device needed
 		loadSoftSensorConfig()
 		t := aqua.FarbwerkSensors()
-		fmt.Println("software sensors aquapx feeds the Farbwerk (sources from the settings):")
+		fmt.Println("software sensors Akvarell feeds the Farbwerk (sources from the settings):")
 		for i, id := range aqua.SoftSensorConfig(aqua.SoftFarbwerk) {
 			src, val := aqua.SoftSourceLabel(id), "unset"
 			if src == "" {
@@ -553,7 +558,7 @@ func runFarbwerk(args []string) {
 		}
 		fmt.Printf("config source: %s\n", map[string]string{
 			"device":   "read from the Farbwerk",
-			"saved":    "aquapx's saved copy of the last write (the Farbwerk can't be read)",
+			"saved":    "Akvarell's saved copy of the last write (the Farbwerk can't be read)",
 			"template": "built-in template (the Farbwerk can't be read and nothing was written yet)",
 		}[f.Source])
 		for i, o := range outs {
@@ -564,7 +569,7 @@ func runFarbwerk(args []string) {
 		}
 	case "set":
 		if len(args) < 3 {
-			fatal(fmt.Errorf("usage: aquapx fw set <1-4> <mode> [color1] [color2]  (modes: %s)", fwModeNames()))
+			fatal(fmt.Errorf("usage: akvarell fw set <1-4> <mode> [color1] [color2]  (modes: %s)", fwModeNames()))
 		}
 		n, err := strconv.Atoi(args[1])
 		if err != nil {
@@ -590,11 +595,11 @@ func runFarbwerk(args []string) {
 		}
 		fmt.Printf("Farbwerk output %d -> %s\n", n, args[2])
 		if strings.HasSuffix(args[2], "temp") || args[2] == "static" || args[2] == "off" {
-			fmt.Println("note: this mode follows a software sensor; run the plugin (or 'aquapx fw feed') to keep it fed")
+			fmt.Println("note: this mode follows a software sensor; run the plugin (or 'akvarell fw feed') to keep it fed")
 		}
 	case "all":
 		if len(args) < 2 || (args[1] != "on" && args[1] != "off") {
-			fatal(fmt.Errorf("usage: aquapx fw all on|off"))
+			fatal(fmt.Errorf("usage: akvarell fw all on|off"))
 		}
 		path := aqua.FarbwerkStatePath()
 		if args[1] == "off" {
@@ -608,7 +613,7 @@ func runFarbwerk(args []string) {
 		fmt.Printf("Farbwerk: all outputs %s\n", args[1])
 	case "strip":
 		if len(args) < 2 {
-			fatal(fmt.Errorf("usage: aquapx fw strip <1-4> [grb|brg]"))
+			fatal(fmt.Errorf("usage: akvarell fw strip <1-4> [grb|brg]"))
 		}
 		n, err := strconv.Atoi(args[1])
 		if err != nil {
@@ -634,7 +639,7 @@ func runFarbwerk(args []string) {
 		}
 		fmt.Printf("Farbwerk output %d strip type -> %s\n", n, aqua.FarbwerkStripName(t))
 	case "options":
-		optUsage := fmt.Errorf("usage: aquapx fw options <1-4> [refresh=1-20] [filter=0-255] [optimized=on|off] " +
+		optUsage := fmt.Errorf("usage: akvarell fw options <1-4> [refresh=1-20] [filter=0-255] [optimized=on|off] " +
 			"[fadespeed=1-20] [curve=p1,p2,p3,p4,p5,p6 (%%, 0-100)]")
 		if len(args) < 2 {
 			fatal(optUsage)
@@ -657,7 +662,7 @@ func runFarbwerk(args []string) {
 		opts := outs[n-1].Options()
 		if opts.Strip == "" {
 			opts.Strip = "grb" // unknown strip type byte: SetOptions needs one, so keep aquasuite's default
-			fmt.Println("note: unknown strip type; it will be set to 12V Green/Red/Blue (change it with 'aquapx fw strip')")
+			fmt.Println("note: unknown strip type; it will be set to 12V Green/Red/Blue (change it with 'akvarell fw strip')")
 		}
 		for _, a := range args[2:] {
 			k, v, ok := strings.Cut(strings.ToLower(a), "=")
@@ -717,7 +722,7 @@ func runFarbwerk(args []string) {
 		fmt.Printf("Farbwerk output %d -> %s\n", n, fwOptionsText(outs[n-1]))
 	case "range":
 		if len(args) < 4 {
-			fatal(fmt.Errorf("usage: aquapx fw range <1-4> <from °C> <to °C>"))
+			fatal(fmt.Errorf("usage: akvarell fw range <1-4> <from °C> <to °C>"))
 		}
 		n, err := strconv.Atoi(args[1])
 		if err != nil {
@@ -726,7 +731,7 @@ func runFarbwerk(args []string) {
 		from, err1 := strconv.ParseFloat(args[2], 64)
 		to, err2 := strconv.ParseFloat(args[3], 64)
 		if err1 != nil || err2 != nil {
-			fatal(fmt.Errorf("usage: aquapx fw range <1-4> <from °C> <to °C>"))
+			fatal(fmt.Errorf("usage: akvarell fw range <1-4> <from °C> <to °C>"))
 		}
 		if err := f.SetRange(n, from, to); err != nil {
 			fatal(err)
@@ -750,7 +755,7 @@ func fwModeNames() string {
 	return strings.Join(ns, ", ")
 }
 
-// runBlend handles "aquapx blend ...": the plugin-computed color blends (no device access).
+// runBlend handles "akvarell blend ...": the plugin-computed color blends (no device access).
 func runBlend(args []string) {
 	path := aqua.BlendStatePath()
 	switch args[0] {
@@ -769,7 +774,7 @@ func runBlend(args []string) {
 		}
 	case "range":
 		if len(args) < 4 {
-			fatal(fmt.Errorf("usage: aquapx blend range leakshield|d5pump|d5rgbpx <from> <to>  (in the source's units)"))
+			fatal(fmt.Errorf("usage: akvarell blend range leakshield|d5pump|d5rgbpx <from> <to>  (in the source's units)"))
 		}
 		from, to := parseRange(args[2], args[3])
 		if err := aqua.SetBlendRange(path, args[1], from, to); err != nil {
@@ -818,62 +823,64 @@ func parseRange(a, b string) (float64, float64) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `aquapx — Aquacomputer RGB control
+	fmt.Fprintln(os.Stderr, `Akvarell — Aquacomputer RGB control
 
 usage:
-  aquapx backup [now]                  back up the plugin's settings and the devices it
-                                       touches (with sudo; into the plugin's backups folder)
-  aquapx backup list                   list the backups, newest first
-  aquapx backup options                show the backup options (schedule, pruning, location,
-                                       scripts, monitoring) with their current values
-  aquapx backup set <name>=<value> ... set backup options (with sudo); an empty value goes
-                                       back to the preset / default. Scripts are names of
-                                       files in the plugin folder's backup-scripts/
-  aquapx restore <file|name>           restore a backup (takes a backup first, so it can be
-                                       undone); devices: only the parts aquapx owns
-  aquapx d5  color <RRGGBB|name>       solid color (static effect)
-  aquapx d5  effect <name> [color]    onboard effect (see 'effects')
-  aquapx d5  off                       LEDs off
-  aquapx d5  brightness [0-100]        show / set brightness (pump ring + RGBpx LEDs)
-  aquapx d5  dump                      show current LED state
-  aquapx d5  effects                   list effect names (shared by pump and RGBpx LED)
-                                       and sensor modes (e.g. water-bright, water-bar)
-  aquapx d5  sensor                    show the sensor + range of the pump and RGBpx LED
-  aquapx d5  range pump|rgbpx <f> <t>  sensor range in the sensor's units (water temp: °C)
-  aquapx d5  softsensor <n> <°C> [...] [--repeat <s>]
-                                       feed software sensors 1-8 (others unset); --repeat
-                                       resends once a second for <s> seconds
-  aquapx d5  softsensor clear          unset all eight
-  aquapx d5  rgbpx color <RRGGBB|name> RGBpx LED output: solid color
-  aquapx d5  rgbpx effect <name> [col] RGBpx LED output: onboard effect
-  aquapx d5  rgbpx off                 RGBpx LED output: color at brightness 0
-  aquapx d5  rgbpx dump                RGBpx LED output: show effect/color
-  aquapx hfn color <RRGGBB|name>       recolor the flow indicator
-  aquapx hfn dump                      show the color records (hue, sat, val)
-  aquapx ls  color <RRGGBB|name>       LEAKSHIELD color (hue/sat/brightness)
-  aquapx ls  effect <name> [color]     LEAKSHIELD onboard effect (base color default red)
-  aquapx ls  effects                   list LEAKSHIELD effects and sensor modes
-  aquapx ls  sensor                    show the LEAKSHIELD's sensor + range
-  aquapx ls  range <from> <to>         sensor range (pump speed: rpm; pressure: mbar)
-  aquapx ls  off                       LEAKSHIELD brightness 0
-  aquapx ls  dump                      show LEAKSHIELD color state
-  aquapx blend sources                 sensor readings the Blend modes can follow
-  aquapx blend range <out> <from> <to> Blend range for leakshield|d5pump|d5rgbpx
-  aquapx fw  dump                      Farbwerk: show all four outputs
-  aquapx fw  set <1-4> <mode> [c1] [c2] Farbwerk output mode (see 'set' usage for modes)
-  aquapx fw  strip <1-4> [grb|brg]     show / set an output's strip type (color order)
-  aquapx fw  options <1-4> [k=v ...]   show / set refresh=1-20, filter=0-255, optimized=on|off,
-                                       fadespeed=1-20, curve=p1,...,p6 (fading curve, %)
-  aquapx fw  range <1-4> <from> <to>   set an output's gradient range in °C
-  aquapx fw  all on|off                all outputs off (brightness 0) / back on
-  aquapx fw  sensors                   show what aquapx feeds the Farbwerk's software sensors
-  aquapx fw  feed                      feed the Farbwerk's software sensors (foreground)
-  aquapx ls  probe [rid] [file]        READ-ONLY: GET_FEATURE (default 0x03), save + hexdump`)
+  akvarell backup [now]                  back up the plugin's settings and the devices it
+                                         touches (with sudo; into the plugin's backups folder)
+  akvarell backup list                   list the backups, newest first
+  akvarell backup options                show the backup options (schedule, pruning, location,
+                                         scripts, monitoring) with their current values
+  akvarell backup set <name>=<value> ... set backup options (with sudo); an empty value goes
+                                         back to the preset / default. Scripts are names of
+                                         files in the plugin folder's backup-scripts/
+  akvarell migrate [--without-missing]   move an aquapx 1.x install to Akvarell (install.sh does it)
+  akvarell migrate --check [folder]      show what that would change; changes nothing
+  akvarell restore <file|name>           restore a backup (takes a backup first, so it can be
+                                         undone); devices: only the parts Akvarell owns
+  akvarell d5  color <RRGGBB|name>       solid color (static effect)
+  akvarell d5  effect <name> [color]    onboard effect (see 'effects')
+  akvarell d5  off                       LEDs off
+  akvarell d5  brightness [0-100]        show / set brightness (pump ring + RGBpx LEDs)
+  akvarell d5  dump                      show current LED state
+  akvarell d5  effects                   list effect names (shared by pump and RGBpx LED)
+                                         and sensor modes (e.g. water-bright, water-bar)
+  akvarell d5  sensor                    show the sensor + range of the pump and RGBpx LED
+  akvarell d5  range pump|rgbpx <f> <t>  sensor range in the sensor's units (water temp: °C)
+  akvarell d5  softsensor <n> <°C> [...] [--repeat <s>]
+                                         feed software sensors 1-8 (others unset); --repeat
+                                         resends once a second for <s> seconds
+  akvarell d5  softsensor clear          unset all eight
+  akvarell d5  rgbpx color <RRGGBB|name> RGBpx LED output: solid color
+  akvarell d5  rgbpx effect <name> [col] RGBpx LED output: onboard effect
+  akvarell d5  rgbpx off                 RGBpx LED output: color at brightness 0
+  akvarell d5  rgbpx dump                RGBpx LED output: show effect/color
+  akvarell hfn color <RRGGBB|name>       recolor the flow indicator
+  akvarell hfn dump                      show the color records (hue, sat, val)
+  akvarell ls  color <RRGGBB|name>       LEAKSHIELD color (hue/sat/brightness)
+  akvarell ls  effect <name> [color]     LEAKSHIELD onboard effect (base color default red)
+  akvarell ls  effects                   list LEAKSHIELD effects and sensor modes
+  akvarell ls  sensor                    show the LEAKSHIELD's sensor + range
+  akvarell ls  range <from> <to>         sensor range (pump speed: rpm; pressure: mbar)
+  akvarell ls  off                       LEAKSHIELD brightness 0
+  akvarell ls  dump                      show LEAKSHIELD color state
+  akvarell blend sources                 sensor readings the Blend modes can follow
+  akvarell blend range <out> <from> <to> Blend range for leakshield|d5pump|d5rgbpx
+  akvarell fw  dump                      Farbwerk: show all four outputs
+  akvarell fw  set <1-4> <mode> [c1] [c2] Farbwerk output mode (see 'set' usage for modes)
+  akvarell fw  strip <1-4> [grb|brg]     show / set an output's strip type (color order)
+  akvarell fw  options <1-4> [k=v ...]   show / set refresh=1-20, filter=0-255, optimized=on|off,
+                                         fadespeed=1-20, curve=p1,...,p6 (fading curve, %)
+  akvarell fw  range <1-4> <from> <to>   set an output's gradient range in °C
+  akvarell fw  all on|off                all outputs off (brightness 0) / back on
+  akvarell fw  sensors                   show what Akvarell feeds the Farbwerk's software sensors
+  akvarell fw  feed                      feed the Farbwerk's software sensors (foreground)
+  akvarell ls  probe [rid] [file]        READ-ONLY: GET_FEATURE (default 0x03), save + hexdump`)
 	os.Exit(2)
 }
 
 func fatal(err error) {
-	fmt.Fprintln(os.Stderr, "aquapx:", err)
+	fmt.Fprintln(os.Stderr, "akvarell:", err)
 	os.Exit(1)
 }
 

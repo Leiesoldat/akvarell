@@ -2,7 +2,7 @@ package aqua
 
 // D5 Next software sensors (re/PROTOCOL.md, "D5 Next software sensors"): aquasuite sends their
 // eight temperatures about once a second as a 27-byte bulk OUT transfer on endpoint 0x02 of the
-// pump's vendor interface (IF0), not through the HID interface aquapx uses for everything else.
+// pump's vendor interface (IF0), not through the HID interface Akvarell uses for everything else.
 // So this goes through usbfs (/dev/bus/usb/BBB/DDD): claim interface 0, one bulk transfer,
 // release. The kernel's aquacomputer_d5next driver shows the values back, read-only, as
 // hwmon temp2..temp9 ("Virtual sensor 1..8"); unset sensors have no reading there.

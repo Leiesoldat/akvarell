@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 // The window's and the page's backup actions: back up now, set the options (scripts kept as

@@ -1,4 +1,4 @@
-module aquapx
+module akvarell
 
 go 1.26.5
 

@@ -1,4 +1,5 @@
 /bin/
 re/captures/
 re/*.bin
-/aquapx
+/akvarell
+/ui-qt/build/

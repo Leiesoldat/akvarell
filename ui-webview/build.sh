@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds aquapx-settings (the webview settings window). Run inside the Fedora distrobox, which
+# Builds akvarell-settings (the webview settings window). Run inside the Fedora distrobox, which
 # needs: sudo dnf install golang gcc-c++ webkit2gtk4.1-devel gtk3-devel
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -20,5 +20,5 @@ fi
 
 go get github.com/webview/webview_go@latest
 go mod tidy
-go build -o aquapx-settings .
-echo "built $(pwd)/aquapx-settings"
+go build -o akvarell-settings .
+echo "built $(pwd)/akvarell-settings"

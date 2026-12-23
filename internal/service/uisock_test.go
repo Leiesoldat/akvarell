@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 func uiCall(t *testing.T, sock string, req string) map[string]any {

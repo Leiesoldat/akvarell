@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Akvarell Settings (webview)
+Comment=Ranges for Akvarell's Blend, sensor and Farbwerk lighting modes
+Exec=akvarell-settings
+Icon=preferences-system
+Categories=Settings;HardwareSettings;
+Terminal=false

@@ -566,7 +566,7 @@ func TestD5ColorShiftReverse(t *testing.T) {
 // Color change's settings (capture of 2026-11-30, pump ring): speed and the Fade, Random color
 // and Slide colors switches, each write reproduced from the one before. The last write only
 // chooses a data source without switching a control on (aquasuite then stores the source and
-// its default range anyway; aquapx does that once a control is on), so it isn't compared.
+// its default range anyway; Akvarell does that once a control is on), so it isn't compared.
 func TestD5ColorChangeParams(t *testing.T) {
 	blocks := loadBlocks(t, "d5_colorchange_params.txt")
 	def := EffectDefs["colorchange"]
@@ -715,7 +715,7 @@ func TestD5SequenceParams(t *testing.T) {
 }
 
 // Scanner's and Laser's settings (captures of 2026-11-30, pump ring), each write reproduced from
-// the one before: (after write 1, the data source removed, which aquapx doesn't do) color
+// the one before: (after write 1, the data source removed, which Akvarell doesn't do) color
 // changes, Speed and Smoothness (both go to 0), Width, then each switch on and off.
 func TestD5ScannerParams(t *testing.T) {
 	testScannerLike(t, "scanner", []EffectParams{
@@ -905,7 +905,7 @@ func TestD5FlameIntensityBySource(t *testing.T) {
 
 // Rain's settings (capture of 2026-11-30, pump ring), each write reproduced from the one before:
 // speed and brightness by data source each on, their ranges moved and off; (write 9, the source
-// removed, which aquapx doesn't do); the four Drop sliders; the three switches; the background
+// removed, which Akvarell doesn't do); the four Drop sliders; the three switches; the background
 // and drop colors.
 func TestD5RainParams(t *testing.T) {
 	blocks := loadBlocks(t, "d5_rain_params.txt")
@@ -1017,7 +1017,7 @@ func TestD5SnowfallParams(t *testing.T) {
 
 // Stardust's settings (capture of 2026-11-30, pump ring): Rain's layout. aquasuite's picker
 // showed the pink as #EF93FF but wrote hue 1240, saturation 107 (its picker keeps its own HSV and
-// shows a rounded hex); aquapx writes #EF93FF as hue 1242, saturation 108, so that slot may differ
+// shows a rounded hex); Akvarell writes #EF93FF as hue 1242, saturation 108, so that slot may differ
 // by two hue steps and one saturation step.
 func TestD5StardustParams(t *testing.T) {
 	blocks := loadBlocks(t, "d5_stardust_params.txt")
@@ -1354,7 +1354,7 @@ func TestD5SoundBarsParams(t *testing.T) {
 
 // Blinking's settings (capture of 2026-11-30, pump ring), each write reproduced from the one
 // before: the two data-source switches on and off, then (after the source was removed, write
-// 5, which aquapx doesn't do) the background color, the color list grown to 4 and shrunk to 2
+// 5, which Akvarell doesn't do) the background color, the color list grown to 4 and shrunk to 2
 // (the list starts at slot 1; dropped slots keep their colors), speed, and the four switches.
 func TestD5BlinkingParams(t *testing.T) {
 	blocks := loadBlocks(t, "d5_blinking_params.txt")

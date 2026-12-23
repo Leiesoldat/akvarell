@@ -37,7 +37,7 @@ Aquacomputer RGB yet — this is new.**
 
 Color model = **HSV in one 4-byte record** `[hue16][sat][val]` at 706–709 (color slot 0 of the
 effect block; same record shape as the LEAKSHIELD's). The master brightness at 237 is separate:
-it dims everything (pump ring and RGBpx LEDs) on top of each color's own value. aquapx sets a
+it dims everything (pump ring and RGBpx LEDs) on top of each color's own value. Akvarell sets a
 color by writing the record and leaves 237 to the brightness channel.
 
 ## Write procedure (as implemented and verified on hardware)
@@ -50,7 +50,7 @@ color by writing the record and leaves 237 to the brightness channel.
    CRC-16/USB of [1:9]; the Farbwerk has its own, see its section). The D5 Next and High
    Flow Next take it as a **feature** report; the LEAKSHIELD and Farbwerk only as an **output**
    report (as aquasuite sends it to them). Each was verified on its own device. Leaving it out applies the change live without persisting it
-   (aquapx does that for the System Load and Blend recolors).
+   (Akvarell does that for the System Load and Blend recolors).
 
 ## Open items
 - Per-LED direct addressing (64 LEDs): these effect captures store a single HSV, not a per-LED
@@ -82,7 +82,7 @@ probing candidate fields and observing the LEDs.
 - **Value (brightness) ratios must be kept**: the rotating spinner is rendered by brightness
   CONTRAST between records (dim background entries ~0x03-0x3c vs bright 0xff highlights).
   Flattening every record to one value makes the indicator a uniform block and the spinner
-  vanishes. aquapx gives the brightest record the color's value and scales the others with it
+  vanishes. Akvarell gives the brightest record the color's value and scales the others with it
   (scaling each record from its own current value compounded on every write).
 - **Two color layers**: the six records of a block cover both the base/background color and
   the spinner palette, so all 48 (8 blocks × 6) are written. Writing only some gives e.g. a
@@ -91,7 +91,7 @@ probing candidate fields and observing the LEDs.
 - Hue, saturation and per-record brightness are decoded; effect-selection is not, so the device keeps
   running its onboard flow-indicator effect (speed tracks flow) in the chosen color.
 - **Sensors are unaffected** by these writes (verified: flow, water temp, quality all sane after).
-- Keep a baseline before experimenting: `aquapx hfn dump` (or the live read above with PID
+- Keep a baseline before experimenting: `akvarell hfn dump` (or the live read above with PID
   `0xf012`).
 
 ---
@@ -133,7 +133,7 @@ block layout byte for byte (see "D5 Next effect settings"): speed +19..20, color
 +21..22, reverse direction 0x02 at +2, data source +3..4 (Pressure 0x0000, aquasuite's
 default; Pump Speed 0x0004) with its range 0–1000 mbar written to +7..10 and +13..16,
 attenuation rising +5 / falling +6, speed / brightness by data source 0x40 / 0x80 at +1.
-aquapx applies the D5 Next's effect definitions to it (`Leakshield.SetEffectParams`).
+Akvarell applies the D5 Next's effect definitions to it (`Leakshield.SetEffectParams`).
 
 **Color gradient (LEAKSHIELD only, decoded 2026-12-04)** uses Bar graph's layout: colors in
 slots 2–5 (+51, +55, +59, +63), the first at the bar's start and one at each limit; the
@@ -158,10 +158,10 @@ From one aquasuite capture stepping through every effect in order (base color re
 - From **620**: a list of 4-byte HSV **color slots** `[hue16 BE][sat][val]` (slot *k* at 620+4*k*).
   Single color uses slot 0 (= the static color record above). Several effects start with a
   dim background record (`00 00 00 0f`) in slot 0 and put the foreground color in slot 1.
-- aquasuite rewrites the whole [577:644] block on every effect change, so aquapx replays each
+- aquasuite rewrites the whole [577:644] block on every effect change, so Akvarell replays each
   effect's captured block and writes the base color into its primary slot.
 
-| aquasuite name | aquapx mode | Selector @577 | Base-color slot |
+| aquasuite name | Akvarell mode | Selector @577 | Base-color slot |
 |---|---|---|---|
 | Rotating rainbow | `rainbow` | 0x03 | — (self-colored) |
 | Swiping rainbow | `swipingrainbow` | 0x13 | — |
@@ -209,7 +209,7 @@ software-sensor values (CPU/GPU) in any capture, so only their own sensors are o
 hidapi handles are **not safe for concurrent feature-report access**. Two goroutines doing
 overlapping `GET_FEATURE` on one handle made both devices return `EPIPE` ("Broken pipe") and
 stay wedged (sensors kept working via the kernel driver, but every feature report failed) until
-a **USBDEVFS_RESET + ~25s settle** cleared it. aquapx serializes whole read-modify-write cycles
+a **USBDEVFS_RESET + ~25s settle** cleared it. Akvarell serializes whole read-modify-write cycles
 behind a per-device mutex, and the plugin runs a single status loop for all its devices. The
 mutex only covers one process: the CLI and the plugin don't coordinate, so avoid running CLI
 commands that write to a device in rapid succession while the plugin is also writing to it.
@@ -331,7 +331,7 @@ each decoded effect's.
 
 Single color has the same two data-source switches (aquasuite: "Control brightness by data
 source" and "Control saturation by data source", independent, each with its own range) and
-Attenuation, and no sliders. aquapx's sensor modes ("Water Temp: Brightness", ...) set one
+Attenuation, and no sliders. Akvarell's sensor modes ("Water Temp: Brightness", ...) set one
 switch each; the effect settings can set both.
 
 Breathing (from a screenshot, not a capture): Speed, Intensity, Delay max. brightness and Delay
@@ -461,7 +461,7 @@ control (intensity):
 | +47..50, +51..54 | colors 1 and 2 (slots 1, 2) | #967500, #ff7800 |
 
 aquasuite picks colors in HSV; some (its default background, and both colors in the
-capture) have no exact RGB equivalent, so aquapx writes the nearest.
+capture) have no exact RGB equivalent, so Akvarell writes the nearest.
 
 ### Rain settings (decoded 2026-11-30)
 
@@ -516,7 +516,7 @@ six colors, separated by up to five limits:
 
 Adding a limit in aquasuite splits the first segment: the limits shift up a slot (the new first
 one is half the old first) and the first color is duplicated. Removing one only lowers the
-count. aquapx writes the whole list of colors and limits, so it doesn't copy that behavior.
+count. Akvarell writes the whole list of colors and limits, so it doesn't copy that behavior.
 The limits and the bar's ends are in the data source's units (confirmed in aquasuite, which
 shows them with the source's unit). A second capture (`d5_colorswitch_range.txt`, Pump RPM) moved
 the bar's end from 100 to 5000 at +33; its start was 50 at +21, and aquasuite moved the first
@@ -563,14 +563,14 @@ still unknown; until it is, Sound bars stays CLI-only.
 
 aquasuite's Strips switch, under the effect panel on the RGBpx page, is config byte 239: 0x02
 off, 0x00 on (`D5_RGBpx_Strips_On-Off` capture: the only change besides the CRC). It's the
-flag aquapx already used for the pump ring's "off", but it isn't the ring's alone: per the
+flag Akvarell already used for the pump ring's "off", but it isn't the ring's alone: per the
 user, it turns off both the pump ring and the RGBpx header, and the RGBpx header then shows a
 fallback color (gray on the user's system, after a long session without a power cycle; not
 in the config captures, so possibly the header's own default; to recheck after a power cycle). Not yet wired to the settings window's Strips switch (which shows black on
 the RGBpx header).
 
 Rechecked 2026-12-02 with Rotating rainbow on the RGBpx header, capturing aquasuite (Windows)
-and aquapx (Linux, usbmon) doing the same steps: Strips off / on, brightness 100 % → 50 % →
+and Akvarell (Linux, usbmon) doing the same steps: Strips off / on, brightness 100 % → 50 % →
 100 %. Both write exactly the same config changes and nothing else: Strips is 239 (`00`/`02`),
 brightness is 237 (`ff` → `80` → `ff`), each followed by the usual save report
 `02000000020000000034c6`. The RGBpx header's gray-blue (it shows with Strips off, and shows
@@ -578,12 +578,12 @@ through as the brightness goes down) therefore isn't a missing write: it comes f
 D5 Next or from what's connected to the header.
 
 After a reset of the D5 Next in aquasuite the gray-blue was gone: with Strips off the RGBpx
-header went dark (`D5_Next_-_RGBpx_Off_Linux` capture; aquapx's Strips writes again changed
-only 239). Comparing the config aquapx read before and after the reset:
+header went dark (`D5_Next_-_RGBpx_Off_Linux` capture; Akvarell's Strips writes again changed
+only 239). Comparing the config Akvarell read before and after the reset:
 
 - **241: `01` → `00`**, two bytes after the on/off flag and just before the RGBpx effect block
   (243). It was `00` in the earliest aquasuite captures (2026-11-26) and `01` from the
-  2026-11-28 ones on; aquapx never writes it (only 237, 239 and the effect blocks). The most
+  2026-11-28 ones on; Akvarell never writes it (only 237, 239 and the effect blocks). The most
   likely cause of the fallback; unconfirmed (would need 241 set back to `01` on purpose).
 - 24 (`10` → `00`), 34 (`08` → `06`), 801 (`00` → `04`): unknown.
 - 311–640: aquasuite's defaults for the pump and fan control (curves, controllers): not
@@ -602,12 +602,12 @@ once a second (`D5_Next_-_RGBpx_Not_Off_Aquasuite` capture, 31 packets), 27 byte
 
 In the capture, sensor 1 (the user's "Cooling Delta") went 0.98–1.17 °C and sensor 2 ("GPU
 Core") 22–23 °C; sensors 3–8 were unset. The Farbwerk's report `0x04` is the same idea with 4
-sensors (flags first). With this, aquapx can feed the D5 Next's software sensors 1–8, and they
+sensors (flags first). With this, Akvarell can feed the D5 Next's software sensors 1–8, and they
 can become selectable data sources (todo: Selectable software sensors).
 
-This is the vendor interface (IF0), not the HID one, so aquapx sends it through usbfs: claim
+This is the vendor interface (IF0), not the HID one, so Akvarell sends it through usbfs: claim
 interface 0, one bulk transfer to EP 0x02, release (`aqua.D5SetSoftwareSensors`, CLI
-`aquapx d5 softsensor`). The kernel's `aquacomputer_d5next` driver shows the sensors back,
+`akvarell d5 softsensor`). The kernel's `aquacomputer_d5next` driver shows the sensors back,
 read-only, as hwmon `temp2`..`temp9` ("Virtual sensor 1..8"); unset ones have no reading.
 Checked on hardware 2026-12-07: a value sent once reads back through the driver and is kept
 for about 15 seconds, then the sensor goes back to unset, so it has to be resent (aquasuite
@@ -615,8 +615,8 @@ sends once a second).
 
 ### Farbwerk solid colors (2026-12-01)
 
-aquapx's "static" and "off" for a Farbwerk output now use aquasuite's Color preset mode (0x08)
+Akvarell's "static" and "off" for a Farbwerk output now use aquasuite's Color preset mode (0x08)
 with color 1 (black for off), keeping the output's fading bit: with the fading effect on,
 Color preset pulses its brightness along the fading curve, as in aquasuite. Before, a solid
 color was software sensor 4's temperature mode with both gradient colors equal, which only
-worked while aquapx kept feeding sensor 4.
+worked while Akvarell kept feeding sensor 4.

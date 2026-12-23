@@ -180,7 +180,7 @@ func blendChanged(a, b [3]byte) bool {
 
 // RunBlend drives set from src until stop closes: every interval it reads the source,
 // smooths it, mixes cs across the output's range (re-read from rangesPath each time, so
-// `aquapx blend range` takes effect live) and writes the color when it visibly changes.
+// `akvarell blend range` takes effect live) and writes the color when it visibly changes.
 func RunBlend(stop <-chan struct{}, output string, src BlendSource, cs [][3]byte, rangesPath string,
 	interval time.Duration, set func(r, g, b byte) error) {
 	var last [3]byte

@@ -15,16 +15,16 @@ import (
 
 // windowCandidates are where the Qt settings window may be, relative to the owner's home
 // directory, best location first: the release AppImage as Gear Lever keeps it (~/AppImages by
-// default; Gear Lever renames it from the app's name, e.g. aquapx_settings.appimage), the
+// default; Gear Lever renames it from the app's name, e.g. akvarell_settings.appimage), the
 // AppImage in ~/Applications, and the builds exported from a distrobox (ui-qt/README.md,
 // ui-webview/README.md). Only these programs can be started from the plugin page's button.
 var windowCandidates = [][]string{
-	{"AppImages/aquapx-settings*.appimage", "AppImages/aquapx-settings*.AppImage",
-		"AppImages/aquapx_settings*.appimage", "AppImages/aquapx_settings*.AppImage"},
-	{"Applications/aquapx-settings*.AppImage", "Applications/aquapx_settings*.AppImage",
-		"Applications/aquapx-settings*.appimage", "Applications/aquapx_settings*.appimage"},
-	{".local/bin/aquapx-settings*.AppImage", ".local/bin/aquapx-settings-qt",
-		".local/bin/aquapx-settings"}, // the last: the webview window, exported from a distrobox (ui-webview)
+	{"AppImages/akvarell-settings*.appimage", "AppImages/akvarell-settings*.AppImage",
+		"AppImages/akvarell_settings*.appimage", "AppImages/akvarell_settings*.AppImage"},
+	{"Applications/akvarell-settings*.AppImage", "Applications/akvarell_settings*.AppImage",
+		"Applications/akvarell-settings*.appimage", "Applications/akvarell_settings*.appimage"},
+	{".local/bin/akvarell-settings*.AppImage", ".local/bin/akvarell-settings-qt",
+		".local/bin/akvarell-settings"}, // the last: the webview window, exported from a distrobox (ui-webview)
 }
 
 // findWindowCopies returns the program findWindowProgram picks and every other copy of the
@@ -81,7 +81,7 @@ func findWindowProgram(home string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no settings window found in ~/AppImages, ~/Applications or ~/.local/bin: " +
-		"download the aquapx-settings AppImage from the releases (or build ui-qt)")
+		"download the akvarell-settings AppImage from the releases (or build ui-qt)")
 }
 
 // launchWindow starts the Qt settings window in uid's desktop session: systemd-run in their
@@ -100,7 +100,7 @@ func launchWindow(uid int) error {
 		return err
 	}
 	log.Printf("settings window: starting %s", prog)
-	unit := "aquapx-settings-" + strconv.FormatInt(time.Now().Unix(), 10)
+	unit := "akvarell-settings-" + strconv.FormatInt(time.Now().Unix(), 10)
 
 	// First: systemd's own way into a user's session.
 	viaMachine, err := run("systemd-run", "--user", "--machine="+u.Username+"@",

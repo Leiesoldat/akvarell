@@ -41,7 +41,7 @@ public:
     {
         auto *outer = new QVBoxLayout(this);
         auto *intro = new QLabel(QStringLiteral(
-            "Backups of aquapx's settings and of the devices it touches (their lighting, effects, ranges, "
+            "Backups of Akvarell's settings and of the devices it touches (their lighting, effects, ranges, "
             "brightness and Strips). CoolerControl's own settings aren't included: it has its own backup. "
             "A restore puts everything back at once, but leaves the D5 Next's pump and fan settings alone."));
         intro->setWordWrap(true);
@@ -316,7 +316,7 @@ private:
         const auto answer = QMessageBox::question(
             this, QStringLiteral("Restore backup"),
             QStringLiteral("Restore %1?\n\nThe plugin takes a backup of how things are now first, so this can be undone. "
-                           "aquapx's settings and the devices' lighting, effects, ranges, brightness and Strips go back to "
+                           "Akvarell's settings and the devices' lighting, effects, ranges, brightness and Strips go back to "
                            "the backup; the D5 Next's pump and fan settings stay as they are.")
                 .arg(sel.first()->text(0)));
         if (answer == QMessageBox::Yes)
@@ -431,7 +431,7 @@ private:
         }
         scripts_->setText(scripts.join(QStringLiteral("<br>")) +
                           QStringLiteral("<br><i>Scripts run as root, so they're set only with sudo "
-                                         "(<tt>sudo ~/.local/bin/aquapx backup set post_snapshot_script=NAME</tt>), "
+                                         "(<tt>sudo ~/.local/bin/akvarell backup set post_snapshot_script=NAME</tt>), "
                                          "from files root put in the plugin folder's backup-scripts/.</i>"));
     }
 
