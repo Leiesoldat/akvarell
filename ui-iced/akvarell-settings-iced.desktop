@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Aquapx Settings (iced prototype)
+Name=Akvarell Settings (iced prototype)
 Comment=Test window for the settings window rewrite; doesn't talk to the plugin
-Exec=aquapx-settings-iced
-Icon=aquapx-settings
-StartupWMClass=aquapx-settings-iced
+Exec=akvarell-settings-iced
+Icon=akvarell-settings
+StartupWMClass=akvarell-settings-iced
 Categories=Settings;HardwareSettings;
 Terminal=false

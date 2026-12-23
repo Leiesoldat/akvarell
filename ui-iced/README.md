@@ -18,7 +18,7 @@ iced 0.14 needs Rust 1.88 or newer.
 ## Run (on the host)
 
 ```
-~/opt/aquafarbwerk/ui-iced/target/release/aquapx-settings-iced
+~/opt/aquafarbwerk/ui-iced/target/release/akvarell-settings-iced
 ```
 
 It opens on Wayland, or on X11 where there's no Wayland. To force X11 (XWayland):
@@ -29,8 +29,8 @@ For the taskbar and title bar icon, install the menu entry and the icon. A distr
 bin doesn't include them:
 
 ```
-install -Dm644 ui-iced/aquapx-settings-iced.desktop ~/.local/share/applications/aquapx-settings-iced.desktop
-install -Dm644 ui-qt/aquapx-settings.svg ~/.local/share/icons/hicolor/scalable/apps/aquapx-settings.svg
+install -Dm644 ui-iced/akvarell-settings-iced.desktop ~/.local/share/applications/akvarell-settings-iced.desktop
+install -Dm644 ui-qt/akvarell-settings.svg ~/.local/share/icons/hicolor/scalable/apps/akvarell-settings.svg
 ```
 
 ## Checks

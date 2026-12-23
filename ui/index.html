@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>aquapx</title>
+<title>akvarell</title>
 <script src="/plugins/lib/cc-plugin-lib.js"></script>
 <style>
   /* CoolerControl passes its theme as "r g b" variables; the fallbacks are its dark theme. */
@@ -153,9 +153,9 @@
 </head>
 <body>
 <!-- Styled inline: CoolerControl's own CSS resets h1 (the rule above lost to it). 24 px bold,
-     larger than CoolerControl's "aquapx" (the plugin's technical name), so the page's own
+     larger than CoolerControl's "akvarell" (the plugin's technical name), so the page's own
      title stands apart from it. -->
-<h1 style="font-size: 24px; font-weight: 700; line-height: 32px; margin: 0 0 .35rem;">Aquapx Settings</h1>
+<h1 style="font-size: 24px; font-weight: 700; line-height: 32px; margin: 0 0 .35rem;">Akvarell Settings</h1>
 <p class="lead">Lighting colors, ranges and options CoolerControl's lighting settings can't
 send. The settings window has them all in one place; "All Settings" below lists the same
 settings here.</p>
@@ -166,7 +166,7 @@ settings here.</p>
     <span class="note" style="margin:0">Every lighting setting in one place, on this computer's desktop.</span>
   </div>
   <div class="line" style="margin-top:.4rem">
-    <button class="primary small" id="popout" title="Opens aquapx's settings window on this computer's desktop">Open Settings Window</button>
+    <button class="primary small" id="popout" title="Opens Akvarell's settings window on this computer's desktop">Open Settings Window</button>
   </div>
   <div id="window-note" role="status"></div>
 </div>
@@ -185,14 +185,14 @@ settings here.</p>
   <div class="line" style="margin:.4rem 0">
     <button class="secondary small" id="log-refresh">&#8635; Refresh</button>
     <span class="note" style="margin:0" id="log-note">The plugin's last 200 log lines (the same as
-      <code>journalctl -u cc-plugin-aquapx</code>).</span>
+      <code>journalctl -u cc-plugin-akvarell</code>).</span>
   </div>
   <div id="log-text" class="log"></div>
 </details>
 
 <details class="all" id="backup-box">
   <summary>Backups</summary>
-  <p class="note">Backups of aquapx's settings and of the devices it touches (their lighting, effects, ranges,
+  <p class="note">Backups of Akvarell's settings and of the devices it touches (their lighting, effects, ranges,
     brightness and Strips); CoolerControl's own settings aren't included. A restore puts everything back at
     once but leaves the D5 Next's pump and fan settings alone, and takes a backup first so it can be undone.</p>
   <div id="backup-status" class="note"></div>
@@ -290,7 +290,7 @@ settings here.</p>
     </table>
     <p class="note" style="margin-top: .75rem">aquasuite's refresh speed, controller source low-pass
     filter, optimized colors (for Aqua Computer LED strips) and fading effect speed. "Unknown" is
-    a value aquasuite set that aquapx can't show; it's kept unless you change it.</p>
+    a value aquasuite set that Akvarell can't show; it's kept unless you change it.</p>
     <table>
       <thead><tr><th>Output</th><th>Refresh speed</th><th>Low-pass filter</th><th>Optimized colors</th><th>Fading speed</th></tr></thead>
       <tbody id="farbwerk-more"></tbody>
@@ -372,7 +372,7 @@ const STEP = { blend: 'any', sensor: '1', farbwerk: '0.1' };
 let config = {};
 
 // The outputs and their modes; install.sh fills this in from the plugin's code.
-const OUTPUTS = /*AQUAPX_OUTPUTS*/null;
+const OUTPUTS = /*AKVARELL_OUTPUTS*/null;
 const DEFAULT_COLORS = ['#ffffff', '#0000ff', '#ff0000', '#00ff00'];
 
 // --- CoolerControl plugin API (cc-plugin-lib.js), with the message fallback older
@@ -1131,7 +1131,7 @@ function tick(ms) {
 }
 
 // openPicker shows aquasuite's "Select LED mode" list for output out; pick(name) gets the
-// chosen mode. Modes aquapx can't offer are listed grayed out at the end.
+// chosen mode. Modes Akvarell can't offer are listed grayed out at the end.
 function openPicker(out, current, pick) {
   const overlay = document.createElement('div');
   overlay.className = 'picker';
@@ -1896,7 +1896,7 @@ function bkShow(rep) {
   const scripts = ['pre_snapshot_script', 'post_snapshot_script', 'pre_pruning_script', 'pruning_script']
     .map(k => `${k}: ${esc(bkOptions[k] || 'none')}`).join('<br>');
   document.getElementById('bk-scripts').innerHTML = `Scripts (run as root, so set only with sudo: ` +
-    `<code>sudo ~/.local/bin/aquapx backup set post_snapshot_script=NAME</code>, from files root put in the plugin ` +
+    `<code>sudo ~/.local/bin/akvarell backup set post_snapshot_script=NAME</code>, from files root put in the plugin ` +
     `folder's backup-scripts/):<br>${scripts}`;
 }
 async function bkRequest(op) {

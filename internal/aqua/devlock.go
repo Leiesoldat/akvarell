@@ -1,6 +1,6 @@
 package aqua
 
-// A lock on each device shared between programs: the plugin and the aquapx CLI (and anything
+// A lock on each device shared between programs: the plugin and the Akvarell CLI (and anything
 // else that takes it, such as CoolerControl if it settles on the same lock for issue #12) each
 // read a device's config, change it and write it back. Two of them doing that at once can undo
 // each other's change. So each read-modify-write takes an exclusive flock on the device's
@@ -86,10 +86,12 @@ func (l *devLock) warn(format string, args ...any) {
 	log.Printf(label+": "+format, args...)
 }
 
-// pathDev is a HID handle that knows its hidraw node (for the lock).
+// pathDev is a HID handle that knows its hidraw node (for the lock) and the USB serial it was
+// listed with ("" if none).
 type pathDev struct {
 	hidDev
-	path string
+	path   string
+	serial string
 }
 
 func (p pathDev) Path() string { return p.path }

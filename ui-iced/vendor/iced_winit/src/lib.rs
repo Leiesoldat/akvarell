@@ -1456,7 +1456,7 @@ fn run_action<'a, P, C>(
                         )),
                     );
 
-                    // aquapx patch (iced #3156): on Wayland the resize is applied at once;
+                    // Akvarell patch (iced #3156): on Wayland the resize is applied at once;
                     // winit then returns the new size and sends no `Resized` event, so handle
                     // it here as if the event had come.
                     if let Some(new_size) = new_size {

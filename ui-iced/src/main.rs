@@ -242,13 +242,13 @@ impl canvas::Program<Msg> for Leds {
 }
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
-        .title("Aquapx Settings (iced prototype)")
+        .title("Akvarell Settings (iced prototype)")
         .theme(Theme::CatppuccinMocha)
         .subscription(App::subscription)
         .window(window::Settings {
             size: SMALL,
             platform_specific: window::settings::PlatformSpecific {
-                application_id: "aquapx-settings-iced".into(),
+                application_id: "akvarell-settings-iced".into(),
                 ..Default::default()
             },
             ..Default::default()

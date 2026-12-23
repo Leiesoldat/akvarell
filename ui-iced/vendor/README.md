@@ -1,7 +1,7 @@
 # Patched iced crate
 
 `iced_winit` is version 0.14.1 from crates.io (MIT license, see its LICENSE) with one change, in
-`src/lib.rs` under `window::Action::Resize` (look for "aquapx patch").
+`src/lib.rs` under `window::Action::Resize` (look for "Akvarell patch").
 
 **Why:** on Wayland, a window that resizes itself keeps drawing at its old size: the picture is
 stretched and blurry, and buttons only react where they were before

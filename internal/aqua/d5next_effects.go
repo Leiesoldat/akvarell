@@ -10,7 +10,7 @@ package aqua
 // hue field). The 15 effects both devices offer are byte-identical in the captures, so the
 // D5 Next reuses lsEffectBlocks for those and adds its own below. Like the LEAKSHIELD,
 // selecting an effect copies aquasuite's whole block, then puts the chosen color into the
-// effect's primary slot; writing only the selector byte (what aquapx did before) leaves the
+// effect's primary slot; writing only the selector byte (what Akvarell did before) leaves the
 // previous effect's sub-parameter and palette behind.
 
 import (
@@ -542,7 +542,7 @@ var EffectDefs = map[string]EffectDef{
 	// Sound bars (captured 2026-11-30): Bar graph's layout without rotation or per-range Blink,
 	// following the PC's audio level (+3..4 = 0x0014, "Volume L+R" on the pump; 0x000e on the
 	// RGBpx header). Peak hold time defaults to 5. Host-driven: aquasuite streams the level,
-	// so it's not offered to CoolerControl until aquapx can do that; the settings are decoded.
+	// so it's not offered to CoolerControl until Akvarell can do that; the settings are decoded.
 	"soundbars": {
 		Colors: []EffectColor{
 			{"background", "Background", 0, "#050505"},
@@ -715,7 +715,7 @@ func (d *D5Next) SetEffectParams(strip bool, mode string, p EffectParams) error 
 	case EffectHasAttenuation(mode):
 		d5ApplyAttenuation(blk, p)
 	default:
-		return fmt.Errorf("%q has no settings aquapx can set", mode)
+		return fmt.Errorf("%q has no settings Akvarell can set", mode)
 	}
 	return d.writeConfig(cfg)
 }

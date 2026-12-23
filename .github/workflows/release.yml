@@ -1,10 +1,10 @@
-# Builds aquapx for release, so nobody has to compile it:
-#   - aquapx-<version>-linux-x86_64.tar.gz: the CoolerControl plugin, the CLI, the plugin page
+# Builds Akvarell for release, so nobody has to compile it:
+#   - akvarell-<version>-linux-x86_64.tar.gz: the CoolerControl plugin, the CLI, the plugin page
 #     and install.sh (unpack, then: sudo bash install.sh)
 #   - the settings window as two AppImages (an A/B trial, 2026-12-05):
-#       aquapx-settings-x11-<version>-x86_64.AppImage: Qt 6.2 from Ubuntu 22.04, X11 (XWayland
+#       akvarell-settings-x11-<version>-x86_64.AppImage: Qt 6.2 from Ubuntu 22.04, X11 (XWayland
 #         on a Wayland desktop); runs on older systems too
-#       aquapx-settings-wayland-<version>-x86_64.AppImage: a newer Qt (6.8 LTS) with its
+#       akvarell-settings-wayland-<version>-x86_64.AppImage: a newer Qt (6.8 LTS) with its
 #         Wayland support (sharp fractional scaling, window activation, ...), falling back to
 #         X11 where there's no Wayland
 #     Each name only changes in the version, and each AppImage carries its own update
@@ -56,14 +56,14 @@ jobs:
         run: go test ./internal/...
       - name: Build
         run: |
-          ld="-s -w -X aquapx/internal/service.pluginVersion=${VERSION}"
-          go build -trimpath -ldflags "$ld" -o bin/aquapx-plugin ./cmd/aquapx-plugin
-          go build -trimpath -ldflags "-s -w -X main.cliVersion=${VERSION}" -o bin/aquapx ./cmd/aquapx
+          ld="-s -w -X akvarell/internal/service.pluginVersion=${VERSION}"
+          go build -trimpath -ldflags "$ld" -o bin/akvarell-plugin ./cmd/akvarell-plugin
+          go build -trimpath -ldflags "-s -w -X main.cliVersion=${VERSION}" -o bin/akvarell ./cmd/akvarell
       - name: Package
         run: |
-          d="aquapx-${VERSION}"
+          d="akvarell-${VERSION}"
           mkdir -p "$d/bin" "$d/ui"
-          cp bin/aquapx-plugin bin/aquapx "$d/bin/"
+          cp bin/akvarell-plugin bin/akvarell "$d/bin/"
           cp ui/index.html "$d/ui/"
           cp install.sh README.md LICENSE "$d/"
           sed "s/^version = .*/version = \"${VERSION}\"/" manifest.toml >"$d/manifest.toml"
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: plugin
-          path: aquapx-*-linux-x86_64.tar.gz*
+          path: akvarell-*-linux-x86_64.tar.gz*
 
   appimage:
     needs: version
@@ -136,39 +136,42 @@ jobs:
             # decoration and graphics integration plugins they use).
             export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
           fi
-          # The AppImage's app ID is aquapx-settings-appimage (a local build's is
-          # aquapx-settings-qt), so its entry (which Gear Lever copies) matches that window.
+          # The AppImage's app ID is akvarell-settings-appimage (a local build's is
+          # akvarell-settings-qt), so its entry (which Gear Lever copies) matches that window.
           mkdir -p appimage-desktop
-          sed 's/^StartupWMClass=.*/StartupWMClass=aquapx-settings-appimage/' ui-qt/aquapx-settings-qt.desktop \
-            >appimage-desktop/aquapx-settings-qt.desktop
+          sed 's/^StartupWMClass=.*/StartupWMClass=akvarell-settings-appimage/' ui-qt/akvarell-settings-qt.desktop \
+            >appimage-desktop/akvarell-settings-qt.desktop
           PATH="$PWD:$PATH" ./linuxdeploy --appdir AppDir \
-            -d appimage-desktop/aquapx-settings-qt.desktop -i ui-qt/aquapx-settings.svg \
-            -e AppDir/usr/bin/aquapx-settings-qt --plugin qt
+            -d appimage-desktop/akvarell-settings-qt.desktop -i ui-qt/akvarell-settings.svg \
+            -e AppDir/usr/bin/akvarell-settings-qt --plugin qt
+          # linuxdeploy links .DirIcon to the SVG; appimagetool wants a PNG (and will refuse
+          # anything else in a later version).
+          cp --remove-destination ui-qt/icons/akvarell-settings-256.png AppDir/.DirIcon
           if [ "$FLAVOR" = wayland ]; then
             # The system's Wayland client and EGL libraries must match its graphics driver: use
             # them, not copies. Wayland first, X11 where there's none (unless the user chose).
             rm -fv AppDir/usr/lib/libwayland-* AppDir/usr/lib/libEGL* AppDir/usr/lib/libGL.so* AppDir/usr/lib/libGLX* AppDir/usr/lib/libGLdispatch*
             mkdir -p AppDir/apprun-hooks
             printf '%s\n' '# Native Wayland where the desktop runs it, else X11 (QT_QPA_PLATFORM=xcb forces X11).' \
-              '[ -n "$QT_QPA_PLATFORM" ] || export QT_QPA_PLATFORM="wayland;xcb"' >AppDir/apprun-hooks/aquapx-wayland.sh
+              '[ -n "$QT_QPA_PLATFORM" ] || export QT_QPA_PLATFORM="wayland;xcb"' >AppDir/apprun-hooks/akvarell-wayland.sh
           fi
           find AppDir -path '*plugins/*' -name '*.so' | sort
       - name: AppImage
         run: |
-          out="aquapx-settings-${FLAVOR}-${VERSION}-x86_64.AppImage"
+          out="akvarell-settings-${FLAVOR}-${VERSION}-x86_64.AppImage"
           ARCH=x86_64 ./appimagetool \
-            -u "gh-releases-zsync|${GITHUB_REPOSITORY_OWNER}|${GITHUB_REPOSITORY#*/}|latest|aquapx-settings-${FLAVOR}-*x86_64.AppImage.zsync" \
+            -u "gh-releases-zsync|${GITHUB_REPOSITORY_OWNER}|${GITHUB_REPOSITORY#*/}|latest|akvarell-settings-${FLAVOR}-*x86_64.AppImage.zsync" \
             AppDir "$out"
           sha256sum "$out" >"$out.sha256"
-          ls -l aquapx-settings-*
+          ls -l akvarell-settings-*
       - uses: actions/upload-artifact@v4
         with:
           name: appimage-${{ matrix.flavor }}
-          path: aquapx-settings-*
+          path: akvarell-settings-*
 
   # Start the AppImage on a virtual display in a container of each major distribution: it must
   # still be running after 10 s (no missing libraries, no crash at start). It shows "can't
-  # reach the aquapx plugin" there, which is expected. The containers get what any desktop
+  # reach the Akvarell plugin" there, which is expected. The containers get what any desktop
   # has and AppImages leave to the system: X/xcb, OpenGL (libglvnd), fontconfig, harfbuzz.
   smoke:
     needs: appimage
@@ -200,7 +203,7 @@ jobs:
       - name: Start the settings window
         run: |
           # On X (no Wayland here) the Wayland AppImage must fall back to X11.
-          app=$(ls aquapx-settings-*-x86_64.AppImage)
+          app=$(ls akvarell-settings-*-x86_64.AppImage)
           chmod +x "$app"
           Xvfb :99 -screen 0 1280x800x24 &
           sleep 2
@@ -221,7 +224,7 @@ jobs:
           export XDG_RUNTIME_DIR=/tmp/xdg && mkdir -p -m 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless --socket=wayland-aq --idle-time=0 >weston.log 2>&1 &
           sleep 3
-          app=$(ls aquapx-settings-*-x86_64.AppImage)
+          app=$(ls akvarell-settings-*-x86_64.AppImage)
           set +e
           WAYLAND_DISPLAY=wayland-aq QT_QPA_PLATFORM=wayland timeout 10 "./$app" >wl.log 2>&1
           rc=$?
@@ -260,5 +263,5 @@ jobs:
             pre=()
             [[ "$GITHUB_REF_NAME" == *-* ]] && pre=(--prerelease)
             gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-              --title "aquapx ${{ needs.version.outputs.version }}" --generate-notes "${pre[@]}"
+              --title "Akvarell ${{ needs.version.outputs.version }}" --generate-notes "${pre[@]}"
           fi

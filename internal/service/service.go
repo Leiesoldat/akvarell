@@ -1,4 +1,4 @@
-// Package service implements CoolerControl's gRPC DeviceService for aquapx, exposing the
+// Package service implements CoolerControl's gRPC DeviceService for Akvarell, exposing the
 // Aquacomputer D5 Next, High Flow Next, LEAKSHIELD and Farbwerk as lighting devices.
 // CoolerControl connects over a Unix socket, discovers the devices and their channels via
 // ListDevices, and drives them via the Lighting and FixedDuty RPCs (each a read-modify-write of
@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	dsv1 "aquapx/gen/coolercontrol/device_service/v1"
-	mv1 "aquapx/gen/coolercontrol/models/v1"
-	"aquapx/internal/aqua"
+	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
+	mv1 "akvarell/gen/coolercontrol/models/v1"
+	"akvarell/internal/aqua"
 )
 
 // Server implements dsv1.DeviceServiceServer for the Aquacomputer RGB devices (D5 Next,
@@ -65,7 +65,7 @@ type Server struct {
 	pumpBright  int
 	brightOwned bool // the settings window sets it; CoolerControl's channel is ignored
 
-	// pageOwned: the outputs (aqua.Outputs keys) whose lighting is set on aquapx's settings
+	// pageOwned: the outputs (aqua.Outputs keys) whose lighting is set on Akvarell's settings
 	// page; CoolerControl's lighting requests for them are ignored. Guarded by pageMu.
 	pageMu    sync.Mutex
 	pageOwned map[string]bool
@@ -86,7 +86,7 @@ type Server struct {
 }
 
 // pluginVersion is reported to CoolerControl; keep it in step with manifest.toml. Release
-// builds set it from the tag: -ldflags "-X aquapx/internal/service.pluginVersion=1.2.3".
+// builds set it from the tag: -ldflags "-X akvarell/internal/service.pluginVersion=1.2.3".
 var pluginVersion = "0.1.0"
 
 // deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
@@ -420,10 +420,10 @@ func (s *Server) restartLoad(mode string) {
 }
 
 const (
-	deviceID = "aquapx-d5next"
-	hfnID    = "aquapx-highflownext"
-	lsID     = "aquapx-leakshield"
-	fwID     = "aquapx-farbwerk"
+	deviceID = aqua.CCD5Next
+	hfnID    = aqua.CCHighFlowNext
+	lsID     = aqua.CCLeakshield
+	fwID     = aqua.CCFarbwerk
 	// fwAllChannel turns every Farbwerk output off (brightness 0) or back on.
 	fwAllChannel = "All"
 
@@ -441,14 +441,14 @@ const (
 // Health confirms the service is up.
 func (s *Server) Health(_ context.Context, _ *dsv1.HealthRequest) (*dsv1.HealthResponse, error) {
 	return &dsv1.HealthResponse{
-		Name:          "aquapx",
+		Name:          "akvarell",
 		Version:       pluginVersion,
 		Status:        dsv1.HealthResponse_STATUS_OK,
 		UptimeSeconds: uint64(time.Since(s.start).Seconds()),
 	}, nil
 }
 
-// protoModes converts aquapx lighting modes to CoolerControl's.
+// protoModes converts Akvarell lighting modes to CoolerControl's.
 func protoModes(ms []aqua.LightingMode) *mv1.LightingModes {
 	out := &mv1.LightingModes{}
 	for _, m := range ms {
@@ -461,7 +461,7 @@ func protoModes(ms []aqua.LightingMode) *mv1.LightingModes {
 }
 
 // d5Device describes the D5 Next to CoolerControl.
-func (s *Server) d5Device() *mv1.Device {
+func (s *Server) d5Device(d *aqua.D5Next) *mv1.Device {
 	lm := protoModes(aqua.PumpLightingModes())
 	slm := protoModes(aqua.StripLightingModes())
 	channels := map[string]*mv1.ChannelInfo{
@@ -481,13 +481,14 @@ func (s *Server) d5Device() *mv1.Device {
 		},
 	}
 	return &mv1.Device{
-		Id:   deviceID,
-		Name: "Aquacomputer D5 Next (RGB)",
+		Id:      deviceID,
+		Name:    "Aquacomputer D5 Next (RGB)",
+		UidInfo: strp(aqua.UIDInfo(d.Serial, deviceID)),
 		Info: &mv1.DeviceInfo{
 			Channels: channels,
 			Model:    strp("D5 Next"),
 			DriverInfo: &mv1.DriverInfo{
-				Name:    strp("aquapx"),
+				Name:    strp("akvarell"),
 				Version: strp(pluginVersion),
 			},
 		},
@@ -498,12 +499,12 @@ func (s *Server) d5Device() *mv1.Device {
 // lighting channels plus a brightness channel), High Flow Next, LEAKSHIELD and Farbwerk.
 func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*dsv1.ListDevicesResponse, error) {
 	var devs []*mv1.Device
-	if s.waitDev(deviceWait) != nil {
-		devs = append(devs, s.d5Device())
+	if d := s.waitDev(deviceWait); d != nil {
+		devs = append(devs, s.d5Device(d))
 	}
 	// High Flow Next: its color records are decoded, not its effect, so it advertises a solid
 	// color (the onboard flow-indicator effect keeps running in it) and System Load.
-	if s.getHFN() != nil {
+	if f := s.getHFN(); f != nil {
 		hlm := &mv1.LightingModes{}
 		fn := "Color"
 		hlm.LightingMode = append(hlm.LightingMode,
@@ -514,8 +515,9 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				&mv1.LightingModes_LightingMode{Name: m, FrontendName: &label, MinColors: 0, MaxColors: 2})
 		}
 		devs = append(devs, &mv1.Device{
-			Id:   hfnID,
-			Name: "Aquacomputer High Flow Next (RGB)",
+			Id:      hfnID,
+			Name:    "Aquacomputer High Flow Next (RGB)",
+			UidInfo: strp(aqua.UIDInfo(f.Serial, hfnID)),
 			Info: &mv1.DeviceInfo{
 				Channels: map[string]*mv1.ChannelInfo{"lighting": {
 					Label:   strp("Flow Meter RGB"),
@@ -523,7 +525,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				}},
 				Model: strp("High Flow Next"),
 				DriverInfo: &mv1.DriverInfo{
-					Name:    strp("aquapx"),
+					Name:    strp("akvarell"),
 					Version: strp(pluginVersion),
 				},
 			},
@@ -531,11 +533,12 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 	}
 	// LEAKSHIELD: its onboard effects (decoded from aquasuite captures), sensor and Blend
 	// modes, and System Load.
-	if s.getLS() != nil {
+	if l := s.getLS(); l != nil {
 		llm := protoModes(aqua.LeakshieldLightingModes())
 		devs = append(devs, &mv1.Device{
-			Id:   lsID,
-			Name: "Aquacomputer LEAKSHIELD (RGB)",
+			Id:      lsID,
+			Name:    "Aquacomputer LEAKSHIELD (RGB)",
+			UidInfo: strp(aqua.UIDInfo(l.Serial, lsID)),
 			Info: &mv1.DeviceInfo{
 				Channels: map[string]*mv1.ChannelInfo{"lighting": {
 					Label:   strp("LEAKSHIELD RGB"),
@@ -543,7 +546,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 				}},
 				Model: strp("LEAKSHIELD"),
 				DriverInfo: &mv1.DriverInfo{
-					Name:    strp("aquapx"),
+					Name:    strp("akvarell"),
 					Version: strp(pluginVersion),
 				},
 			},
@@ -552,7 +555,7 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 	// Farbwerk: one lighting channel per RGB output ("RGB Output 1".."RGB Output 4", which
 	// CoolerControl title-cases to "Rgb Output N"; rename in CoolerControl) plus "All", which
 	// turns every output off or back on.
-	if s.getFW() != nil {
+	if f := s.getFW(); f != nil {
 		fwlm := protoModes(aqua.FarbwerkLightingModes())
 		chs := map[string]*mv1.ChannelInfo{}
 		for n := 1; n <= 4; n++ {
@@ -568,13 +571,14 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 			Options: &mv1.ChannelInfo_LightingModes{LightingModes: alm},
 		}
 		devs = append(devs, &mv1.Device{
-			Id:   fwID,
-			Name: "Aquacomputer Farbwerk (RGB)",
+			Id:      fwID,
+			Name:    "Aquacomputer Farbwerk (RGB)",
+			UidInfo: strp(aqua.UIDInfo(f.Serial, fwID)),
 			Info: &mv1.DeviceInfo{
 				Channels: chs,
 				Model:    strp("Farbwerk"),
 				DriverInfo: &mv1.DriverInfo{
-					Name:    strp("aquapx"),
+					Name:    strp("akvarell"),
 					Version: strp(pluginVersion),
 				},
 			},
@@ -631,7 +635,7 @@ func (s *Server) FixedDuty(_ context.Context, req *dsv1.FixedDutyRequest) (*dsv1
 	owned := s.brightOwned
 	s.brightMu.Unlock()
 	if owned {
-		log.Printf("fixed duty: D5 Next brightness is set in the Aquapx Settings window; ignoring CoolerControl's %d%%", req.GetDuty())
+		log.Printf("fixed duty: D5 Next brightness is set in the Akvarell Settings window; ignoring CoolerControl's %d%%", req.GetDuty())
 		return &dsv1.FixedDutyResponse{}, nil
 	}
 	if err := s.setBrightness(int(req.GetDuty())); err != nil {

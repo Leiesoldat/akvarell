@@ -184,7 +184,7 @@ func (l *Leakshield) SetEffectParams(mode string, p EffectParams) error {
 	case EffectHasAttenuation(mode):
 		d5ApplyAttenuation(blk, p)
 	default:
-		return fmt.Errorf("%q has no settings aquapx can set", mode)
+		return fmt.Errorf("%q has no settings Akvarell can set", mode)
 	}
 	return l.writeConfig(cfg)
 }

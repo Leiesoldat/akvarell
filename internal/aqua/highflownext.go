@@ -40,6 +40,8 @@ const (
 // HighFlowNext is an open connection to the flow meter's HID interface.
 type HighFlowNext struct {
 	dev hidDev
+	// Serial is the USB serial read when the device was opened ("" if it reports none).
+	Serial string
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
 	// one hidapi handle EPIPE and wedge the device); also with other programs (devLock).
 	mu devLock
@@ -55,7 +57,7 @@ func OpenHighFlowNext() (*HighFlowNext, error) {
 		return nil, err
 	}
 	r := newReopening("High Flow Next", dev, reopener(OpenHighFlowNext, func(f *HighFlowNext) hidDev { return f.dev }))
-	return &HighFlowNext{dev: r, mu: devLock{label: "High Flow Next", path: r.Path}}, nil
+	return &HighFlowNext{dev: r, Serial: dev.serial, mu: devLock{label: "High Flow Next", path: r.Path}}, nil
 }
 
 // Close releases the device.

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
-// The settings socket lets aquapx's own settings windows (outside CoolerControl) read and save
+// The settings socket lets Akvarell's own settings windows (outside CoolerControl) read and save
 // the same settings as the plugin page. The windows run as the desktop user, and config.json
 // belongs to root, so they ask the plugin over this socket instead of writing the file.
 //
@@ -33,7 +33,7 @@ import (
 // the plugin page.
 
 // UISocketPath is where the settings socket listens.
-const UISocketPath = "/run/aquapx-ui.sock"
+const UISocketPath = "/run/akvarell-ui.sock"
 
 type uiRequest struct {
 	Op       string         `json:"op"`

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	dsv1 "aquapx/gen/coolercontrol/device_service/v1"
-	"aquapx/internal/aqua"
+	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
+	"akvarell/internal/aqua"
 )
 
 // outputRoute maps an aqua.Outputs key to the device and channel CoolerControl uses for it.
