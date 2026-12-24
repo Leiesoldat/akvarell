@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// OutputLighting is one output's mode and colors as set on aquapx's own settings page
+// OutputLighting is one output's mode and colors as set on Akvarell's own settings page
 // (Settings.Lighting). Colors are "#rrggbb".
 type OutputLighting struct {
 	Mode   string   `json:"mode"`
@@ -175,7 +175,7 @@ type OutputInfo struct {
 	Key   string       `json:"key"`
 	Label string       `json:"label"`
 	Modes []OutputMode `json:"modes"`
-	// Unavailable are aquasuite modes the output has that aquapx can't offer (they need data
+	// Unavailable are aquasuite modes the output has that Akvarell can't offer (they need data
 	// aquasuite streams from the PC); mode pickers show them grayed out, so the list matches
 	// aquasuite's.
 	Unavailable []OutputMode `json:"unavailable,omitempty"`
@@ -242,7 +242,7 @@ type OutputMode struct {
 	ColorLabels []string `json:"color_labels,omitempty"`
 }
 
-// Outputs lists every lighting output aquapx drives.
+// Outputs lists every lighting output Akvarell drives.
 func Outputs() []OutputInfo {
 	outs := []OutputInfo{
 		{Key: "d5pump", Label: "D5 Next pump ring", Modes: outputModes(PumpLightingModes(), D5NextSources),
@@ -308,10 +308,10 @@ func outputModes(ms []LightingMode, srcs []DataSource) []OutputMode {
 
 // modeDescriptions are mode pickers' one-line descriptions: aquasuite's for the D5 Next and
 // LEAKSHIELD effects (aquasuite has none for Single color, Rain, Snowfall and Stardust), and
-// aquapx's own for the rest.
+// Akvarell's own for the rest.
 var modeDescriptions = map[string]string{
-	"sysload":        "Added by aquapx, not in aquasuite: white when idle, orange while the CPU is busy (colors can be changed: color 1 idle, color 2 busy)",
-	"status":         "Added by aquapx, not in aquasuite: white when idle, purple while the GPU is busy, e.g. gaming (colors can be changed: color 1 idle, color 2 busy)",
+	"sysload":        "Added by Akvarell, not in aquasuite: white when idle, orange while the CPU is busy (colors can be changed: color 1 idle, color 2 busy)",
+	"status":         "Added by Akvarell, not in aquasuite: white when idle, purple while the GPU is busy, e.g. gaming (colors can be changed: color 1 idle, color 2 busy)",
 	"off":            "LEDs off",
 	"rainbow":        "Circulating color change",
 	"swipingrainbow": "Continuous color change",

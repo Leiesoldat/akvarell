@@ -1,10 +1,10 @@
 package aqua
 
 // Profile backup and restore (Release 1.2; design in the project's claude/backup-design.md).
-// A backup is one JSON file holding aquapx's own files (the settings, the Farbwerk's levels,
-// the High Flow Next's spinner pattern) and the configs of the devices aquapx touches. It
+// A backup is one JSON file holding Akvarell's own files (the settings, the Farbwerk's levels,
+// the High Flow Next's spinner pattern) and the configs of the devices Akvarell touches. It
 // holds nothing of CoolerControl's, which has its own backup. A restore puts everything back
-// at once, but on the devices only the parts aquapx owns (lighting, effects, ranges,
+// at once, but on the devices only the parts Akvarell owns (lighting, effects, ranges,
 // brightness, Strips): the D5 Next's pump and fan settings belong to CoolerControl, and
 // writing back an old copy of them would undo it (the problem of issue #12).
 
@@ -36,12 +36,12 @@ const (
 
 // Backup is one backup file.
 type Backup struct {
-	Format  int            `json:"format"`
-	Aquapx  string         `json:"aquapx_version,omitempty"`
-	Taken   string         `json:"taken"`  // RFC 3339, local time
-	Reason  string         `json:"reason"` // manual, prerestore, premigration, or a schedule level
-	Devices []BackupDevice `json:"devices,omitempty"`
-	// Files are aquapx's own files by name (config.json, farbwerk-levels.json,
+	Format   int            `json:"format"`
+	Akvarell string         `json:"akvarell_version,omitempty"`
+	Taken    string         `json:"taken"`  // RFC 3339, local time
+	Reason   string         `json:"reason"` // manual, prerestore, premigration, or a schedule level
+	Devices  []BackupDevice `json:"devices,omitempty"`
+	// Files are Akvarell's own files by name (config.json, farbwerk-levels.json,
 	// highflownext-pattern.json), each as it was on disk (JSON).
 	Files map[string]json.RawMessage `json:"files,omitempty"`
 }
@@ -68,7 +68,7 @@ type BackupFile struct {
 type backupDevice interface {
 	backupType() string
 	backupConfig() ([]byte, error)
-	// restoreConfig writes back the parts aquapx owns from saved (a whole report from
+	// restoreConfig writes back the parts Akvarell owns from saved (a whole report from
 	// backupConfig), on a fresh read of the device.
 	restoreConfig(saved []byte) error
 }
@@ -80,7 +80,7 @@ type span struct {
 	mask  byte
 }
 
-// Owned parts of each device's config report: what aquapx writes and a restore puts back.
+// Owned parts of each device's config report: what Akvarell writes and a restore puts back.
 var (
 	d5Owned = []span{
 		{at: offBright, n: 1},               // master brightness
@@ -88,11 +88,11 @@ var (
 		{at: offStripEffect, n: d5BlockLen}, // RGBpx LED effect block
 		{at: offEffect, n: d5BlockLen},      // pump ring effect block
 	}
-	lsOwned = []span{
+	lsOwned = append([]span{
 		{at: lsOffMaster, n: 1},                           // brightness
 		{at: lsOffStrips, n: 1, mask: lsStripsOffB},       // Strips switch (one bit)
 		{at: lsOffEffect, n: lsOffBlockEnd - lsOffEffect}, // effect block
-	}
+	}, lsAlarmOwned...)
 	fwOwned = []span{{at: 1, n: fwOffCRC - 1}} // all of it: the Farbwerk is all lighting
 )
 
@@ -260,7 +260,7 @@ func (b BackupDevices) list() []backupDevice {
 	return out
 }
 
-// backupFiles are aquapx's own files a backup holds, by name, with where they live.
+// backupFiles are Akvarell's own files a backup holds, by name, with where they live.
 func backupFiles() map[string]string {
 	return map[string]string{
 		"config.json":               SettingsPath(),
@@ -281,10 +281,10 @@ var settingsRuntimeKeys = []string{"saved_by", "saved_at", "soft_sources_availab
 // runtime keys.
 var settingsKeepOnRestore = append([]string{"backup"}, settingsRuntimeKeys...)
 
-// TakeBackup reads the devices and aquapx's files into a backup. A device that can't be read
+// TakeBackup reads the devices and Akvarell's files into a backup. A device that can't be read
 // is left out and reported in the error (joined), but the backup is still returned.
 func TakeBackup(devs BackupDevices, reason, version string) (*Backup, error) {
-	b := &Backup{Format: BackupFormat, Aquapx: version, Taken: time.Now().Format(time.RFC3339), Reason: reason,
+	b := &Backup{Format: BackupFormat, Akvarell: version, Taken: time.Now().Format(time.RFC3339), Reason: reason,
 		Files: map[string]json.RawMessage{}}
 	var errs []error
 	for _, d := range collectDevices(devs) {
@@ -376,9 +376,9 @@ func withoutKeys(raw json.RawMessage, keys []string) json.RawMessage {
 	return out
 }
 
-// BackupName is a backup's file name: aquapx-<YYYY-MM-DDTHHMMSS>-<reason>.json.
+// BackupName is a backup's file name: akvarell-<YYYY-MM-DDTHHMMSS>-<reason>.json.
 func BackupName(taken time.Time, reason string) string {
-	return fmt.Sprintf("aquapx-%s-%s.json", taken.Format("2006-01-02T150405"), reason)
+	return fmt.Sprintf("akvarell-%s-%s.json", taken.Format("2006-01-02T150405"), reason)
 }
 
 // WriteBackup writes b into dir (created if missing) and returns its path.
@@ -409,20 +409,24 @@ func ReadBackup(path string) (*Backup, error) {
 	}
 	var b Backup
 	if err := json.Unmarshal(raw, &b); err != nil {
-		return nil, fmt.Errorf("%s: not an aquapx backup: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("%s: not an Akvarell backup: %w", filepath.Base(path), err)
 	}
 	if b.Format < 1 || b.Format > BackupFormat {
-		return nil, fmt.Errorf("%s: backup format %d, this aquapx reads up to %d", filepath.Base(path), b.Format, BackupFormat)
+		return nil, fmt.Errorf("%s: backup format %d, this Akvarell reads up to %d", filepath.Base(path), b.Format, BackupFormat)
 	}
 	return &b, nil
 }
 
 // ParseBackupName reads the time and reason from a backup's file name.
 func ParseBackupName(name string) (time.Time, string, bool) {
-	if !strings.HasPrefix(name, "aquapx-") || !strings.HasSuffix(name, ".json") {
+	rest, ok := strings.CutPrefix(name, "akvarell-")
+	if !ok {
+		rest, ok = strings.CutPrefix(name, "aquapx-") // from 1.2, before the new name
+	}
+	rest, isJSON := strings.CutSuffix(rest, ".json")
+	if !ok || !isJSON {
 		return time.Time{}, "", false
 	}
-	rest := strings.TrimSuffix(strings.TrimPrefix(name, "aquapx-"), ".json")
 	if len(rest) < len("2006-01-02T150405")+2 || rest[len("2006-01-02T150405")] != '-' {
 		return time.Time{}, "", false
 	}
@@ -468,7 +472,7 @@ type RestoreResult struct {
 	Warnings []string `json:"warnings"`
 }
 
-// Restore puts the backup back: aquapx's files (config.json keeping its current backup
+// Restore puts the backup back: Akvarell's files (config.json keeping its current backup
 // options), then the owned parts of each connected device's config. A device in the backup
 // that isn't connected is skipped and reported; one whose saved config doesn't fit its type is
 // refused; a different serial (a replaced device) is a warning. The caller takes a
@@ -485,7 +489,7 @@ func (b *Backup) Restore(devs BackupDevices) (RestoreResult, error) {
 	for _, name := range names {
 		path, ok := files[name]
 		if !ok {
-			res.Skipped = append(res.Skipped, name+" (not a file this aquapx keeps)")
+			res.Skipped = append(res.Skipped, name+" (not a file this Akvarell keeps)")
 			continue
 		}
 		raw := b.Files[name]
@@ -593,7 +597,7 @@ func BackupDir() string {
 	return filepath.Join(filepath.Dir(SettingsPath()), "backups")
 }
 
-// UsePluginDirForTest points aquapx's files at dir and returns a function that puts it back.
+// UsePluginDirForTest points Akvarell's files at dir and returns a function that puts it back.
 // For other packages' tests only.
 func UsePluginDirForTest(dir string) func() {
 	old := fwPluginDir

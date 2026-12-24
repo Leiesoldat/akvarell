@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// usePluginDir points aquapx's files (config.json and the state files) at a temporary folder.
+// usePluginDir points Akvarell's files (config.json and the state files) at a temporary folder.
 func usePluginDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,8 +25,8 @@ func setD5CRC(cfg []byte) {
 	cfg[offCRC], cfg[offCRC+1] = byte(c>>8), byte(c)
 }
 
-// A backup holds the D5 Next's whole report and aquapx's files; a restore puts back only the
-// parts aquapx owns: a pump setting changed since stays (issue #12's problem), lighting goes
+// A backup holds the D5 Next's whole report and Akvarell's files; a restore puts back only the
+// parts Akvarell owns: a pump setting changed since stays (issue #12's problem), lighting goes
 // back.
 func TestBackupRestoreD5OwnedOnly(t *testing.T) {
 	dir := usePluginDir(t)
@@ -77,7 +77,7 @@ func TestBackupRestoreD5OwnedOnly(t *testing.T) {
 		t.Error("the lighting wasn't put back")
 	}
 	if f.cfg[pumpByte] != 0x99 {
-		t.Error("the restore undid a pump setting (not aquapx's to write)")
+		t.Error("the restore undid a pump setting (not Akvarell's to write)")
 	}
 	var s map[string]json.RawMessage
 	raw, _ := os.ReadFile(filepath.Join(dir, "config.json"))
@@ -139,7 +139,7 @@ func TestRestoreSkipsAndChecks(t *testing.T) {
 }
 
 // Two backups of the same profile have the same content key, whatever their time, reason or
-// backup options; a lighting change gives another; a change outside aquapx's parts doesn't.
+// backup options; a lighting change gives another; a change outside Akvarell's parts doesn't.
 func TestBackupContentKey(t *testing.T) {
 	cfg := fakeD5Config()
 	mk := func(cfg []byte, settings string, reason string) *Backup {
@@ -155,7 +155,7 @@ func TestBackupContentKey(t *testing.T) {
 	other := append([]byte(nil), cfg...)
 	other[0x40] ^= 0xff // a pump byte
 	if a.ContentKey() != mk(other, `{"d5_brightness":40}`, "weekly").ContentKey() {
-		t.Error("a change outside aquapx's parts changed the key")
+		t.Error("a change outside Akvarell's parts changed the key")
 	}
 	other[offEffect] ^= 0x01
 	if a.ContentKey() == mk(other, `{"d5_brightness":40}`, "weekly").ContentKey() {
@@ -167,7 +167,7 @@ func TestBackupContentKey(t *testing.T) {
 func TestListBackups(t *testing.T) {
 	dir := t.TempDir()
 	t1 := time.Date(2026, 12, 21, 20, 30, 0, 0, time.Local)
-	for _, n := range []string{BackupName(t1, "weekly"), BackupName(t1.Add(time.Hour), BackupManual), "notes.txt", "aquapx-bad.json"} {
+	for _, n := range []string{BackupName(t1, "weekly"), BackupName(t1.Add(time.Hour), BackupManual), "notes.txt", "akvarell-bad.json"} {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}

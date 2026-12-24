@@ -1,6 +1,6 @@
-# Aquapx Settings (Qt6 window)
+# Akvarell Settings (Qt6 window)
 
-A standalone Qt6 window for all of aquapx's settings, with a tab per device: **D5 Next** (Pump ring, RGBpx LED), **LEAKSHIELD** and **Farbwerk** (RGB
+A standalone Qt6 window for all of Akvarell's settings, with a tab per device: **D5 Next** (Pump ring, RGBpx LED), **LEAKSHIELD** and **Farbwerk** (RGB
 Output 1-4). Every output has the same panel:
 
 - **Mode and colors** (applied while **Set mode and colors here** is on; CoolerControl's
@@ -60,11 +60,11 @@ also have aquasuite's Attenuation: how strongly rising and falling readings are 
 
 Farbwerk tabs also set the controller source low-pass filter, refresh speed (1-20), optimized
 colors, and the fading effect's speed (1-20) and brightness curve (drag its six middle points);
-"Unknown" means a value aquasuite set that aquapx can't show, and it's kept unless you change
+"Unknown" means a value aquasuite set that Akvarell can't show, and it's kept unless you change
 it. Effect speed/direction (D5 Next, LEAKSHIELD) aren't
 decoded yet.
 
-The window talks to the plugin over the settings socket `/run/aquapx-ui.sock`, so it works
+The window talks to the plugin over the settings socket `/run/akvarell-ui.sock`, so it works
 without CoolerControl's UI open.
 
 ## Build (Fedora distrobox)
@@ -81,34 +81,34 @@ Export it from the distrobox so it runs with the container's Qt:
 
 ```
 # inside the distrobox, in this directory:
-distrobox-export --bin "$(pwd)/build/aquapx-settings-qt" --export-path ~/.local/bin
+distrobox-export --bin "$(pwd)/build/akvarell-settings-qt" --export-path ~/.local/bin
 cmake --install build --component desktop --prefix ~/.local   # menu entry and icon
 ```
 
 A local build and the AppImage can be used side by side: the local build's app ID is
-`aquapx-settings-qt` and the AppImage's is `aquapx-settings-appimage`, so each has its own
+`akvarell-settings-qt` and the AppImage's is `akvarell-settings-appimage`, so each has its own
 `.desktop` entry (the AppImage writes a hidden one in `~/.local/share/applications` when it
 starts) and KDE shows the right icon in the title bar for either.
 
 The plugin must be installed with `sudo bash install.sh` from your user account: that records
 your uid in the plugin directory (`ui-owner`), and the plugin makes the socket yours. The
-window finds the socket at `/run/aquapx-ui.sock`, or `/run/host/run/aquapx-ui.sock` inside a
-distrobox (override with `AQUAPX_UI_SOCKET`).
+window finds the socket at `/run/akvarell-ui.sock`, or `/run/host/run/akvarell-ui.sock` inside a
+distrobox (override with `AKVARELL_UI_SOCKET`).
 
 ## Opening it from CoolerControl
 
-aquapx's plugin page in CoolerControl has an **Open settings window** button (shown when
+Akvarell's plugin page in CoolerControl has an **Open settings window** button (shown when
 CoolerControl is open on this computer). The page can't start programs, so the button saves a
 request in the plugin's `config.json`; the plugin, which watches that file, starts
-`~/.local/bin/aquapx-settings-qt` in your desktop session within about 2 seconds:
+`~/.local/bin/akvarell-settings-qt` in your desktop session within about 2 seconds:
 
 ```
-systemd-run --user --machine=<you>@ --collect ~/.local/bin/aquapx-settings-qt
+systemd-run --user --machine=<you>@ --collect ~/.local/bin/akvarell-settings-qt
 ```
 
 Only that program, at that path, can be started this way. A request older than a minute (saved
 while the plugin wasn't running) is dropped. If nothing opens, check the plugin log:
 
 ```
-journalctl -u cc-plugin-aquapx.service -b | grep "settings window"
+journalctl -u cc-plugin-akvarell.service -b | grep "settings window"
 ```

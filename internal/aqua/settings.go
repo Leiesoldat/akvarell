@@ -34,7 +34,7 @@ type Settings struct {
 	// FarbwerkOptions: per Farbwerk output ("1".."4"), its strip type and fading effect. Like
 	// the ranges, the plugin fills in the device's current values and writes changes.
 	FarbwerkOptions map[string]FarbwerkOutputOptions `json:"farbwerk_options,omitempty"`
-	// Lighting holds the outputs whose mode and colors are set on aquapx's settings page
+	// Lighting holds the outputs whose mode and colors are set on Akvarell's settings page
 	// (see OutputLighting and Outputs). The plugin applies them and ignores CoolerControl's
 	// lighting setting for those outputs; outputs not listed follow CoolerControl as usual.
 	Lighting map[string]OutputLighting `json:"lighting,omitempty"`
@@ -120,7 +120,7 @@ type USBResetResult struct {
 
 // FarbwerkOutputOptions are a Farbwerk output's options besides mode, colors and range.
 // Refresh, Filter and Optimized are nil when unknown: a file written before they existed, or
-// a device value aquapx can't map. A nil field is left as the device has it.
+// a device value Akvarell can't map. A nil field is left as the device has it.
 type FarbwerkOutputOptions struct {
 	Strip  string `json:"strip"`  // a FarbwerkStripTypes name: "grb" or "brg"
 	Fading bool   `json:"fading"` // aquasuite's "Fading effect"
@@ -270,7 +270,7 @@ func UpdateSettings(path string, change func(*Settings) error) error {
 	b, _ := json.MarshalIndent(s, "", "  ")
 	if err := saveFile(path, b); err != nil {
 		if os.IsPermission(err) {
-			return fmt.Errorf("%w (the settings file is in the plugin directory: run with sudo, e.g. sudo ~/.local/bin/aquapx ...)", err)
+			return fmt.Errorf("%w (the settings file is in the plugin directory: run with sudo, e.g. sudo ~/.local/bin/akvarell ...)", err)
 		}
 		return err
 	}

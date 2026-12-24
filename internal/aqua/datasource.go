@@ -11,7 +11,7 @@ package aqua
 //	+3..4   data source ID, u16 BE (0xffff = none)
 //	+7..10  the first control's range from / to, u16 BE, in the source's own units (°C, rpm)
 //	+13..16 the second control's range (a capture of Rotating rainbow, 2026-11-30, showed
-//	        the two are separate; aquapx writes the same range to both)
+//	        the two are separate; Akvarell writes the same range to both)
 //
 // aquasuite sets the source's default range in both whenever a source is chosen. The D5 Next
 // also offers its software sensors 1-8 (fed by the plugin, see softsensors.go); the LEAKSHIELD

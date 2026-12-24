@@ -214,7 +214,7 @@ func TestBackupScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := filepath.Join(dir, "ran")
-	if err := os.WriteFile(filepath.Join(sd, "post.sh"), []byte("#!/bin/sh\necho \"$AQUAPX_BACKUP_TYPE $AQUAPX_SCRIPT\" > "+mark+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(sd, "post.sh"), []byte("#!/bin/sh\necho \"$AKVARELL_BACKUP_TYPE $AKVARELL_SCRIPT\" > "+mark+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(sd, "fail.sh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {

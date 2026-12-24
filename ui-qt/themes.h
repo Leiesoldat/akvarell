@@ -1,6 +1,6 @@
 // Color themes for the settings window: the system's look (the default) or one of a few popular
 // palettes, applied as a Fusion style palette. The window's own widgets draw from the palette,
-// so they follow the theme. The choice is kept with QSettings (~/.config/aquapx/settings-window.conf).
+// so they follow the theme. The choice is kept with QSettings (~/.config/akvarell/settings-window.conf).
 #pragma once
 
 #include <QApplication>
@@ -83,8 +83,11 @@ public:
 
     static QString saved()
     {
-        return QSettings(QStringLiteral("aquapx"), QStringLiteral("settings-window"))
-            .value(QStringLiteral("theme"), QStringLiteral("system"))
+        // Until one is chosen here, the one chosen in 1.x (when this was named aquapx).
+        const QVariant before = QSettings(QStringLiteral("aquapx"), QStringLiteral("settings-window"))
+                                    .value(QStringLiteral("theme"), QStringLiteral("system"));
+        return QSettings(QStringLiteral("akvarell"), QStringLiteral("settings-window"))
+            .value(QStringLiteral("theme"), before)
             .toString();
     }
 
@@ -102,7 +105,7 @@ public:
             QApplication::setStyle(QStyleFactory::create(systemStyle_));
             QApplication::setPalette(systemPalette_);
         }
-        QSettings(QStringLiteral("aquapx"), QStringLiteral("settings-window"))
+        QSettings(QStringLiteral("akvarell"), QStringLiteral("settings-window"))
             .setValue(QStringLiteral("theme"), t ? id : QStringLiteral("system"));
     }
 

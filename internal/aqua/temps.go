@@ -113,7 +113,7 @@ func readGPUTemp() float64 {
 	return hwmonTemp("amdgpu", "edge")
 }
 
-// FarbwerkSensors returns the software sensor values aquapx feeds the Farbwerk: each from its
+// FarbwerkSensors returns the software sensor values Akvarell feeds the Farbwerk: each from its
 // source in the settings (SoftSensorConfig; none by default), except that a load mode's
 // sensor (System Load 3, Gaming Load 4) carries that load (0 idle / 100 busy) while a
 // Farbwerk output is in it (see SetFarbwerkLoad). NaN = unset.

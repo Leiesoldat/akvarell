@@ -1,4 +1,4 @@
-// Command aquapx-plugin is a CoolerControl device-service plugin that exposes Aquacomputer
+// Command akvarell-plugin is a CoolerControl device-service plugin that exposes Aquacomputer
 // RGB lighting (D5 Next, High Flow Next, LEAKSHIELD, Farbwerk) in the CoolerControl UI.
 // coolercontrold launches it and connects over the Unix socket below.
 package main
@@ -16,18 +16,18 @@ import (
 
 	"google.golang.org/grpc"
 
-	dsv1 "aquapx/gen/coolercontrol/device_service/v1"
-	"aquapx/internal/aqua"
-	"aquapx/internal/service"
+	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
+	"akvarell/internal/aqua"
+	"akvarell/internal/service"
 )
 
 func main() {
 	// Keep the recent log for the plugin page's "Plugin log" section too (journald still gets it).
 	log.SetOutput(io.MultiWriter(os.Stderr, service.PluginLog))
 	log.Printf("plugin: starting, build %s", buildID())
-	sock := os.Getenv("AQUAPX_SOCK")
+	sock := os.Getenv("AKVARELL_SOCK")
 	if sock == "" {
-		sock = "/run/aquapx.sock"
+		sock = "/run/akvarell.sock"
 	}
 	_ = os.Remove(sock)
 
@@ -142,7 +142,7 @@ func main() {
 		svc.RunBackups(nil)
 	}()
 
-	// The settings socket for aquapx's own settings windows (see service.ServeUI).
+	// The settings socket for Akvarell's own settings windows (see service.ServeUI).
 	go func() {
 		dir := filepath.Dir(aqua.SettingsPath())
 		if err := svc.ServeUI(service.UISocketPath, aqua.SettingsPath(), service.UIOwner(dir)); err != nil {

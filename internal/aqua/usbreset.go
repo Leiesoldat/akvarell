@@ -2,7 +2,7 @@ package aqua
 
 // USB resets: the same as `usbreset <vid:pid>`, for when a device stops answering ("broken
 // pipe" on every request, seen on the Farbwerk and once on the D5 Next). The kernel's
-// USBDEVFS_RESET re-enumerates the device in place; the HID handles aquapx has open keep
+// USBDEVFS_RESET re-enumerates the device in place; the HID handles Akvarell has open keep
 // working afterwards (checked on this system with the command-line usbreset).
 
 import (
@@ -14,7 +14,7 @@ import (
 	"syscall"
 )
 
-// USBDevice is an Aquacomputer device aquapx drives, as the reset buttons list it.
+// USBDevice is an Aquacomputer device Akvarell drives, as the reset buttons list it.
 type USBDevice struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`

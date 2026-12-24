@@ -271,7 +271,7 @@ func (r *BackupRunner) take(o BackupOptions, dir, level string) error {
 			return nil
 		}
 	}
-	env := []string{"AQUAPX_BACKUP_TYPE=" + level}
+	env := []string{"AKVARELL_BACKUP_TYPE=" + level}
 	preFailed := false
 	if o.PreSnapshotScript != "" {
 		if err := runBackupScript(o, o.PreSnapshotScript, "pre_snapshot_script", env); err != nil {
@@ -288,7 +288,7 @@ func (r *BackupRunner) take(o BackupOptions, dir, level string) error {
 	}
 	r.logf("backup: %s backup %s", level, filepath.Base(path))
 	if o.PostSnapshotScript != "" && (!preFailed || o.ForcePostSnapshotScript) {
-		if err := runBackupScript(o, o.PostSnapshotScript, "post_snapshot_script", append(env, "AQUAPX_BACKUP_FILE="+path)); err != nil {
+		if err := runBackupScript(o, o.PostSnapshotScript, "post_snapshot_script", append(env, "AKVARELL_BACKUP_FILE="+path)); err != nil {
 			r.logf("backup: %v", err)
 		}
 	}
@@ -337,7 +337,7 @@ func (r *BackupRunner) prune(o BackupOptions, dir string) error {
 			if n <= keep {
 				continue
 			}
-			env := []string{"AQUAPX_BACKUP_TYPE=" + level, "AQUAPX_BACKUP_FILE=" + f.Path}
+			env := []string{"AKVARELL_BACKUP_TYPE=" + level, "AKVARELL_BACKUP_FILE=" + f.Path}
 			if o.PrePruningScript != "" {
 				if err := runBackupScript(o, o.PrePruningScript, "pre_pruning_script", env); err != nil {
 					r.logf("backup: %v; keeping %s", err, f.Name)
@@ -487,7 +487,11 @@ func runBackupScript(o BackupOptions, name, which string, env []string) error {
 		defer cancel()
 	}
 	cmd := exec.CommandContext(ctx, path)
-	cmd.Env = append(os.Environ(), append(env, "AQUAPX_SCRIPT="+which)...)
+	env = append(env, "AKVARELL_SCRIPT="+which)
+	for _, v := range env { // under their 1.x names too, for scripts written then
+		env = append(env, strings.Replace(v, "AKVARELL_", "AQUAPX_", 1))
+	}
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
@@ -530,14 +534,14 @@ func SetBackupDir(dir string) error {
 	return saveBackupState(st)
 }
 
-// MoveBackups moves the backups from old to dir (created if missing), after checking aquapx
+// MoveBackups moves the backups from old to dir (created if missing), after checking Akvarell
 // can write there, and returns how many it moved. Across filesystems they're copied, then
 // removed from old.
 func MoveBackups(old, dir string) (int, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
-	probe := filepath.Join(dir, ".aquapx-write-test")
+	probe := filepath.Join(dir, ".akvarell-write-test")
 	if err := os.WriteFile(probe, nil, 0o600); err != nil {
 		return 0, fmt.Errorf("can't write there (%w); if it's outside the plugin's folder, the plugin's systemd service may need to be allowed to write to it (see README)", err)
 	}

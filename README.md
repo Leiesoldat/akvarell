@@ -5,12 +5,11 @@ code generation through actual personal system usage. Please review the code com
 utilizing this plugin on your system. I'm not responsible if something breaks in your
 environment.
 
-# aquapx
+# Akvarell
 
 Linux RGB control for **Aquacomputer** devices, as a **CoolerControl device-service plugin**
-(lighting from the CoolerControl UI) and a **CLI**. A sibling to
-[coolerlink](https://github.com/hirparak/coolerlink): where coolerlink drives the Corsair iCUE
-Link hub, aquapx drives the Aquacomputer RGB that `liquidctl` and OpenRGB don't.
+(lighting from the CoolerControl UI) and a **CLI**. It drives the Aquacomputer RGB that
+`liquidctl` and OpenRGB don't.
 
 | Device | USB ID | Lighting |
 |---|---|---|
@@ -19,16 +18,16 @@ Link hub, aquapx drives the Aquacomputer RGB that `liquidctl` and OpenRGB don't.
 | **Farbwerk** (original, 4 outputs) | `0c70:f00a` | Per-output modes incl. CPU/GPU temperature, fading and output options, All on/off |
 | **High Flow Next** | `0c70:f012` | Flow indicator color (untested: no High Flow Next to test with yet) |
 
-aquapx brings aquasuite's lighting to Linux: set an output from CoolerControl (its curves and
+Akvarell brings aquasuite's lighting to Linux: set an output from CoolerControl (its curves and
 profiles can drive it), or in the **settings window**, which lays each device out like
 aquasuite. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 Sensors (temperatures, pump speed, pressure) keep coming from the kernel
-`aquacomputer_d5next` driver; aquapx only adds lighting.
+`aquacomputer_d5next` driver; Akvarell only adds the lighting and the LEAKSHIELD's alarm settings.
 
 > **High Flow Next: not tested on hardware.** The developer doesn't have a High Flow Next at
 > the moment, so its support is written from captures and code review only. That includes
-> the fix for [#14](https://github.com/Leiesoldat/aquafarbwerk/issues/14) (a dark color or
+> the fix for [#14](https://github.com/Leiesoldat/akvarell/issues/14) (a dark color or
 > black removed the flow spinner for good): it passes its unit tests, but it can't be
 > confirmed until it's demonstrated on a real High Flow Next. If you have one, please report
 > how it behaves.
@@ -37,17 +36,17 @@ Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 
 ### From a release (no compiling)
 
-Download from the [releases](https://github.com/Leiesoldat/aquafarbwerk/releases):
+Download from the [releases](https://github.com/Leiesoldat/akvarell/releases):
 
-- **`aquapx-<version>-linux-x86_64.tar.gz`**: the CoolerControl plugin and the `aquapx` CLI.
+- **`akvarell-<version>-linux-x86_64.tar.gz`**: the CoolerControl plugin and the `akvarell` CLI.
   Unpack it and, from the unpacked folder, run `sudo bash install.sh` as your normal user
   (not from a root shell: the script installs the CLI and the settings socket for you).
 - **The settings window**, as one of two AppImages (pick one):
-  - **`aquapx-settings-wayland-<version>-x86_64.AppImage`**: for Wayland desktops (KDE
+  - **`akvarell-settings-wayland-<version>-x86_64.AppImage`**: for Wayland desktops (KDE
     Plasma, GNOME, ...). A newer Qt (6.8) running natively on Wayland: sharp at fractional
     scaling (125 %, 150 %) and comes to the front when the plugin page opens it. Falls back
     to X11 where there's no Wayland.
-  - **`aquapx-settings-x11-<version>-x86_64.AppImage`**: for X11 desktops and older systems
+  - **`akvarell-settings-x11-<version>-x86_64.AppImage`**: for X11 desktops and older systems
     (Qt 6.2; on a Wayland desktop it runs through XWayland).
 
   Put it in `~/AppImages` (or let [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever)
@@ -61,23 +60,47 @@ before they're published (the Wayland one on a Wayland compositor too). They don
 libfuse2. Like all AppImages they use the system's OpenGL (libglvnd), Wayland and text
 libraries (harfbuzz, fontconfig), which every desktop has.
 
+### Upgrading from aquapx (1.x)
+
+Akvarell is the new name of aquapx, from 2.0 on. Install it the same way, with your devices
+connected and the CoolerControl window closed: `install.sh` finds the 1.x install and
+
+- backs up first: the plugin's settings and the devices (a `premigration` backup), CoolerControl's
+  own backup, and a copy of every CoolerControl file it changes
+  (`coolercontrol-originals-...` in the plugin's folder);
+- moves the plugin's folder with its settings and backups to the new name, and removes the old
+  service and the old `aquapx` command;
+- moves the lighting, modes and names you set in CoolerControl for these devices along.
+  CoolerControl sees them as new devices, because they now have IDs that stay the same when
+  another device is missing.
+
+If something doesn't match, it changes nothing and says what. If a device you no longer have is
+in the way, use `sudo bash install.sh --without-missing`. To see beforehand what would change:
+`sudo bin/akvarell migrate --check`.
+
+Then get the new settings window, since the old one can't talk to the new plugin, and remove the
+old one (**Aquapx Settings**). The old AppImage doesn't update itself to the new name. Your
+theme is kept. Backup scripts still get the `AQUAPX_...` variables besides the new
+`AKVARELL_...` ones, but a script with the old plugin folder's path in it has to be changed.
+
 ### From source
 
 Build both programs as your normal user, then install as root:
 
 ```
-go build -o bin/aquapx-plugin ./cmd/aquapx-plugin
-go build -o bin/aquapx ./cmd/aquapx
+go build -o bin/akvarell-plugin ./cmd/akvarell-plugin
+go build -o bin/akvarell ./cmd/akvarell
 sudo bash install.sh
 ```
 
 `install.sh`:
-- copies the plugin and its manifest to `/var/lib/coolercontrol/plugins/aquapx/`;
-- installs the `aquapx` CLI to your `~/.local/bin` (the user who ran `sudo`; a plain root
+- copies the plugin and its manifest to `/var/lib/coolercontrol/plugins/akvarell/`;
+- installs the `akvarell` CLI to your `~/.local/bin` (the user who ran `sudo`; a plain root
   install uses `/usr/local/bin`), so the CLI is always updated with the plugin;
 - on SELinux systems (Bazzite, Fedora Atomic, …) labels the plugin `bin_t` — without that,
   systemd is denied executing a file in `/var/lib` and the plugin never starts;
-- restarts `coolercontrold`, which also restarts the plugin's service (`cc-plugin-aquapx`).
+- restarts `coolercontrold`, which also restarts the plugin's service (`cc-plugin-akvarell`);
+- over an aquapx 1.x install, moves it to Akvarell first (above).
 
 Use `sudo` only for `install.sh`, not for `git` or `go build`, or the checkout ends up owned
 by root (git then refuses to work in it: "detected dubious ownership").
@@ -85,7 +108,7 @@ by root (git then refuses to work in it: "detected dubious ownership").
 To check which build is running:
 
 ```
-journalctl -u cc-plugin-aquapx.service -b | grep "starting, build" | tail -1
+journalctl -u cc-plugin-akvarell.service -b | grep "starting, build" | tail -1
 ```
 
 ### Settings window from a test build or from source
@@ -100,11 +123,11 @@ login`; on Bazzite, `brew install gh`). Artifacts are kept for a limited time.
 
 ```
 mkdir -p ~/AppImages && cd ~/AppImages
-run=$(gh run list -R Leiesoldat/aquafarbwerk -b test/qt-farbwerk -w Release -s success -L 1 \
+run=$(gh run list -R Leiesoldat/akvarell -b test/release-2.0 -w Release -s success -L 1 \
       --json databaseId -q '.[0].databaseId')
-gh run download "$run" -R Leiesoldat/aquafarbwerk -n appimage-wayland   # or appimage-x11
-chmod +x aquapx-settings-*.AppImage
-./aquapx-settings-*.AppImage
+gh run download "$run" -R Leiesoldat/akvarell -n appimage-wayland   # or appimage-x11
+chmod +x akvarell-settings-*.AppImage
+./akvarell-settings-*.AppImage
 ```
 
 The plugin page's **Open Settings Window** button finds it in `~/AppImages`.
@@ -113,19 +136,19 @@ The plugin page's **Open Settings Window** button finds it in `~/AppImages`.
 compiler):
 
 ```
-distrobox create -n aquapx -i registry.fedoraproject.org/fedora-toolbox
-distrobox enter aquapx
-# inside the distrobox, in your aquafarbwerk checkout (your home folder is shared):
+distrobox create -n akvarell -i registry.fedoraproject.org/fedora-toolbox
+distrobox enter akvarell
+# inside the distrobox, in your akvarell checkout (your home folder is shared):
 sudo dnf install -y cmake gcc-c++ qt6-qtbase-devel
 cd ui-qt
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-distrobox-export --bin "$(pwd)/build/aquapx-settings-qt" --export-path ~/.local/bin
+distrobox-export --bin "$(pwd)/build/akvarell-settings-qt" --export-path ~/.local/bin
 cmake --install build --component desktop --prefix ~/.local   # menu entry and icon
 exit
 ```
 
-Then run `aquapx-settings-qt` from the host (it starts inside the distrobox with its Qt), or use
+Then run `akvarell-settings-qt` from the host (it starts inside the distrobox with its Qt), or use
 the plugin page's button. Rebuild after `git pull` with the two `cmake` lines; the exported
 command picks up the new build. A local build and the AppImage can be installed side by side:
 each has its own menu entry and icon. More in [ui-qt/README.md](ui-qt/README.md).
@@ -133,16 +156,16 @@ each has its own menu entry and icon. More in [ui-qt/README.md](ui-qt/README.md)
 ### Device access
 
 The plugin runs privileged. For the CLI, either use `sudo` (with the full path, since `sudo`
-doesn't search `~/.local/bin`: `sudo ~/.local/bin/aquapx …`) or add a udev rule:
+doesn't search `~/.local/bin`: `sudo ~/.local/bin/akvarell …`) or add a udev rule:
 
 ```
 # /etc/udev/rules.d/99-aquacomputer.rules
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c70", GROUP="input", MODE="0660", TAG+="uaccess"
 ```
 
-Commands that only read sensors (`aquapx fw sensors`, `aquapx blend sources`) need neither.
+Commands that only read sensors (`akvarell fw sensors`, `akvarell blend sources`) need neither.
 Commands that change files in the plugin directory need `sudo` even with the udev rule:
-`aquapx blend range`, the `range` commands (to record the range for the ranges page), and the
+`akvarell blend range`, the `range` commands (to record the range for the ranges page), and the
 Farbwerk commands that change the device (`fw set`, `strip`, `options`,
 `range`, `all`), which update its saved config copy and All-off snapshot there.
 
@@ -174,7 +197,7 @@ header), plus a **D5 Next Brightness** channel.
   settings window. The software sensors carry what the plugin feeds them (see
   [software sensors](#software-sensors)).
 - CLI only: Sound Bars, Sound Flash, Sound Slider, Sound Shift and AMBIENTpx (aquasuite drives
-  these with audio or screen data from the PC, which aquapx doesn't send), and the older
+  these with audio or screen data from the PC, which Akvarell doesn't send), and the older
   [sensor and Blend modes](#sensor-and-blend-modes-cli).
 
 ### LEAKSHIELD
@@ -211,7 +234,7 @@ Channels **RGB Output 1**–**RGB Output 4** and **All**.
   °C. An empty range (Rotating Color Change leaves 0–0) gets 30–80 °C for software sensors or
   20–50 °C for hardware sensors.
 - **Strip type, refresh speed, low-pass filter, optimized colors, fading speed and curve**: in
-  the settings window, on the plugin page, or with `aquapx fw strip` / `aquapx fw options`
+  the settings window, on the plugin page, or with `akvarell fw strip` / `akvarell fw options`
   (see [CLI](#cli)).
 - **All**: Off sets every output's brightness to 0, keeping modes and colors; On restores
   them (saved in `farbwerk-levels.json` in the plugin directory, so it survives a restart).
@@ -232,13 +255,13 @@ Software sensors, Farbwerk → Software sensors) or on the plugin page under All
   effects go to their top color.
 - The Farbwerk's sensor 3 carries [System Load](#system-load-and-gaming-load) while an output
   is in it, and sensor 4 carries Gaming Load.
-- `sudo aquapx d5 softsensor <n> <°C>` sends values by hand, for testing.
+- `sudo akvarell d5 softsensor <n> <°C>` sends values by hand, for testing.
 
 ### Settings window
 
-**Aquapx Settings** has a tab per output, laid out like aquasuite's: D5 Next (Pump ring,
+**Akvarell Settings** has a tab per output, laid out like aquasuite's: D5 Next (Pump ring,
 RGBpx LED), LEAKSHIELD and Farbwerk. Start it from the menu, or with the **Open Settings
-Window** button on aquapx's plugin page in CoolerControl.
+Window** button on Akvarell's plugin page in CoolerControl.
 
 - **Select LED mode**: aquasuite's list with each mode's description and an animated preview;
   the gear next to the mode name opens it.
@@ -254,18 +277,18 @@ Window** button on aquapx's plugin page in CoolerControl.
 
 The D5 Next's and LEAKSHIELD's effects follow a sensor through their own settings, as in
 aquasuite, so CoolerControl and the settings window don't offer these separately any more. The
-CLI keeps them (`aquapx d5 effects`, `aquapx ls effects`):
+CLI keeps them (`akvarell d5 effects`, `akvarell ls effects`):
 
 - **Sensor modes** (Brightness, Saturation, ... following a device reading), with ranges set by
-  `aquapx d5 range` / `aquapx ls range`.
+  `akvarell d5 range` / `akvarell ls range`.
 - **Blend modes** ("Blend: CPU Temp / GPU Temp / Water Temp / Pump Speed / Pressure") take 2–4
   colors spread across a range and show the mix for the current reading, written live once a
-  second by the plugin (not saved to the device). `aquapx blend sources` shows each reading
-  and its default range; `aquapx blend range` sets one.
+  second by the plugin (not saved to the device). `akvarell blend sources` shows each reading
+  and its default range; `akvarell blend range` sets one.
 
 ### Plugin page
 
-aquapx's page in CoolerControl (the plugins list → aquapx) has:
+Akvarell's page in CoolerControl (the plugins list → Akvarell) has:
 
 - the **Open Settings Window** button, and a **Device not responding?** box that resets a
   device's USB connection;
@@ -290,15 +313,15 @@ next start).
 
 ### Backups
 
-aquapx backs up its own settings and the configs of the devices it touches (D5 Next, LEAKSHIELD,
+Akvarell backs up its own settings and the configs of the devices it touches (D5 Next, LEAKSHIELD,
 Farbwerk, High Flow Next), each backup one JSON file. CoolerControl's own settings aren't
 included: CoolerControl has its own backup.
 
 - **Back up and restore** from the settings window's **Backups** tab, the plugin page's
-  **Backups** section, or the CLI (`sudo ~/.local/bin/aquapx backup`, `aquapx backup list`,
-  `sudo ~/.local/bin/aquapx restore <name>`).
-- **A restore puts everything back at once**, but on the devices only what aquapx owns: the
-  lighting, effects, ranges, brightness and Strips. The D5 Next's pump and fan settings belong
+  **Backups** section, or the CLI (`sudo ~/.local/bin/akvarell backup`, `akvarell backup list`,
+  `sudo ~/.local/bin/akvarell restore <name>`).
+- **A restore puts everything back at once**, but on the devices only what Akvarell owns: the
+  lighting, effects, ranges, brightness and Strips, and the LEAKSHIELD's alarm settings. The D5 Next's pump and fan settings belong
   to CoolerControl and stay as they are. A backup is taken just before each restore, so a
   restore can be undone. A device in the backup that isn't connected is skipped and reported.
 - **Scheduled backups** work like [Sanoid](https://github.com/jimsalterjrs/sanoid)'s
@@ -308,13 +331,13 @@ included: CoolerControl has its own backup.
   levels off. A scheduled backup is skipped when nothing changed since that level's last one
   (skip unchanged, on by default). Manual and pre-restore backups are never removed.
 - **Every Sanoid option that applies** can be set in the window, on the page, or with
-  `sudo ~/.local/bin/aquapx backup set name=value`: the counts and times of each level,
+  `sudo ~/.local/bin/akvarell backup set name=value`: the counts and times of each level,
   `frequent_period`, `autosnap`, `autoprune`, `prune_defer`, monitoring (`<level>_warn` /
   `<level>_crit` ages such as `28h`, `capacity_warn` / `capacity_crit`, `monitor_dont_warn` /
   `monitor_dont_crit`), presets (`use_template`: `default`, `production`, `backup`,
   `frequent`, `none`, or your own under `templates`), the scripts below, and `path`.
-  `aquapx backup options` lists them all with their values.
-- **Location:** `backups/` in the plugin's folder (`/var/lib/coolercontrol/plugins/aquapx`)
+  `akvarell backup options` lists them all with their values.
+- **Location:** `backups/` in the plugin's folder (`/var/lib/coolercontrol/plugins/akvarell`)
   by default; set another in the window, on the page, or with `path=`. Changing it moves the
   backups there. The plugin runs as root, so it can write to most folders; if it can't (an
   SELinux label, a drive that isn't mounted), it says so and keeps the backups where they were.
@@ -324,15 +347,15 @@ included: CoolerControl has its own backup.
   window or the page, and only from files root put in the plugin folder's `backup-scripts/`:
   give the file's name, not a path. The folder and the file must be owned by root and not
   writable by group or others, or the script isn't run (logged). A script gets
-  `AQUAPX_SCRIPT` (which script), `AQUAPX_BACKUP_TYPE` (the level) and, where there's one,
-  `AQUAPX_BACKUP_FILE`. For example, to copy each new backup elsewhere:
+  `AKVARELL_SCRIPT` (which script), `AKVARELL_BACKUP_TYPE` (the level) and, where there's one,
+  `AKVARELL_BACKUP_FILE`. For example, to copy each new backup elsewhere:
 
   ```sh
-  sudo install -d -m 755 /var/lib/coolercontrol/plugins/aquapx/backup-scripts
-  printf '#!/bin/sh\ncp "$AQUAPX_BACKUP_FILE" /mnt/nas/aquapx/\n' |
-    sudo tee /var/lib/coolercontrol/plugins/aquapx/backup-scripts/copy.sh >/dev/null
-  sudo chmod 755 /var/lib/coolercontrol/plugins/aquapx/backup-scripts/copy.sh
-  sudo ~/.local/bin/aquapx backup set post_snapshot_script=copy.sh
+  sudo install -d -m 755 /var/lib/coolercontrol/plugins/akvarell/backup-scripts
+  printf '#!/bin/sh\ncp "$AKVARELL_BACKUP_FILE" /mnt/nas/akvarell/\n' |
+    sudo tee /var/lib/coolercontrol/plugins/akvarell/backup-scripts/copy.sh >/dev/null
+  sudo chmod 755 /var/lib/coolercontrol/plugins/akvarell/backup-scripts/copy.sh
+  sudo ~/.local/bin/akvarell backup set post_snapshot_script=copy.sh
   ```
 - **Status:** the Backups tab and section show each level's backups, the next one due, and
   ok / warning / critical by the age of the newest one and the disk use; changes are also in
@@ -381,52 +404,55 @@ names in `overrides.toml`); the IDs don't change, so names and settings survive 
 
 | Device | Command | What it does |
 |---|---|---|
-| D5 Next | `aquapx d5 color <color>` | Pump ring: solid color |
-| | `aquapx d5 effect <name> [color]` | Pump ring: effect or sensor mode |
-| | `aquapx d5 effects` | List the effect and sensor mode names |
-| | `aquapx d5 off` | Pump ring off |
-| | `aquapx d5 dump` | Show the pump ring's current settings |
-| | `aquapx d5 brightness [0-100]` | Show or set brightness (pump ring and RGBpx LEDs) |
-| | `aquapx d5 softsensor <1-8> <°C> [...] [--repeat <s>]` | Feed software sensors 1–8 (the others unset; `clear` unsets all), then show what the kernel driver reads back. Needs `sudo` |
-| | `aquapx d5 rgbpx color <color>` | RGBpx LED: solid color (`strip` also works for `rgbpx`) |
-| | `aquapx d5 rgbpx effect <name> [color]` | RGBpx LED: effect or sensor mode |
-| | `aquapx d5 rgbpx off` | RGBpx LED off |
-| | `aquapx d5 rgbpx dump` | Show the RGBpx LED's current settings |
-| | `aquapx d5 sensor` | Sensor and range of the pump ring and RGBpx LED |
-| | `aquapx d5 range pump <from> <to>` | Pump ring sensor range (water temp, °C) |
-| | `aquapx d5 range rgbpx <from> <to>` | RGBpx LED sensor range (water temp, °C) |
-| High Flow Next | `aquapx hfn color <color>` | Flow indicator color |
-| | `aquapx hfn dump` | Show the current settings |
-| LEAKSHIELD | `aquapx ls color <color>` | Solid color |
-| | `aquapx ls effect <name> [color]` | Effect or sensor mode |
-| | `aquapx ls effects` | List the effect and sensor mode names |
-| | `aquapx ls off` | Lighting off |
-| | `aquapx ls dump` | Show the current settings |
-| | `aquapx ls sensor` | Sensor and range |
-| | `aquapx ls range <from> <to>` | Sensor range (rpm, or mbar for pressure) |
-| | `aquapx ls probe [rid] [file]` | Read-only dump of a feature report |
-| Farbwerk | `aquapx fw dump` | Show all four outputs |
-| | `aquapx fw set <1-4> <mode> [c1] [c2]` | Output mode and colors (cold and hot for temperature modes) |
-| | `aquapx fw strip <1-4> [grb\|brg]` | Show or set the strip type (color order) |
-| | `aquapx fw options <1-4> [k=v ...]` | Show or set refresh speed, low-pass filter, optimized colors, fading speed and curve |
-| | `aquapx fw range <1-4> <from> <to>` | Temperature range, °C |
-| | `aquapx fw all on` / `off` | All outputs on or off |
-| | `aquapx fw sensors` | Show what the plugin feeds the Farbwerk's software sensors (from their sources in the settings) |
-| | `aquapx fw feed` | Feed the software sensors in the foreground |
-| Blend modes | `aquapx blend sources` | Each sensor reading and its default range |
-| | `aquapx blend range <output> <from> <to>` | Set an output's range: `leakshield`, `d5pump` or `d5rgbpx` (needs `sudo`) |
-| Backups | `aquapx backup [now]` | Back up aquapx's settings and the connected devices (needs `sudo`) |
-| | `aquapx backup list` | List the backups, newest first |
-| | `aquapx restore <name>` | Restore a backup (takes a backup first; needs `sudo`) |
-| | `aquapx backup options` | Show every backup option and its value |
-| | `aquapx backup set <name>=<value> ...` | Set backup options (needs `sudo`; an empty value goes back to the preset or default) |
+| D5 Next | `akvarell d5 color <color>` | Pump ring: solid color |
+| | `akvarell d5 effect <name> [color]` | Pump ring: effect or sensor mode |
+| | `akvarell d5 effects` | List the effect and sensor mode names |
+| | `akvarell d5 off` | Pump ring off |
+| | `akvarell d5 dump` | Show the pump ring's current settings |
+| | `akvarell d5 brightness [0-100]` | Show or set brightness (pump ring and RGBpx LEDs) |
+| | `akvarell d5 softsensor <1-8> <°C> [...] [--repeat <s>]` | Feed software sensors 1–8 (the others unset; `clear` unsets all), then show what the kernel driver reads back. Needs `sudo` |
+| | `akvarell d5 rgbpx color <color>` | RGBpx LED: solid color (`strip` also works for `rgbpx`) |
+| | `akvarell d5 rgbpx effect <name> [color]` | RGBpx LED: effect or sensor mode |
+| | `akvarell d5 rgbpx off` | RGBpx LED off |
+| | `akvarell d5 rgbpx dump` | Show the RGBpx LED's current settings |
+| | `akvarell d5 sensor` | Sensor and range of the pump ring and RGBpx LED |
+| | `akvarell d5 range pump <from> <to>` | Pump ring sensor range (water temp, °C) |
+| | `akvarell d5 range rgbpx <from> <to>` | RGBpx LED sensor range (water temp, °C) |
+| High Flow Next | `akvarell hfn color <color>` | Flow indicator color |
+| | `akvarell hfn dump` | Show the current settings |
+| LEAKSHIELD | `akvarell ls color <color>` | Solid color |
+| | `akvarell ls effect <name> [color]` | Effect or sensor mode |
+| | `akvarell ls effects` | List the effect and sensor mode names |
+| | `akvarell ls off` | Lighting off |
+| | `akvarell ls dump` | Show the current settings |
+| | `akvarell ls sensor` | Sensor and range |
+| | `akvarell ls range <from> <to>` | Sensor range (rpm, or mbar for pressure) |
+| | `akvarell ls alarms` | Show the alarm settings and which alarms are active (`akvarell ls alarms <backup>`: a backup's settings) |
+| | `akvarell ls alarms set <name>=<value> ...` | Change alarm settings (names and values: see [LEAKSHIELD alarms](#leakshield-alarms)) |
+| | `akvarell ls alarms restore <backup>` | Put back only the alarm settings of a backup |
+| | `akvarell ls probe [rid] [file]` | Read-only dump of a feature report |
+| Farbwerk | `akvarell fw dump` | Show all four outputs |
+| | `akvarell fw set <1-4> <mode> [c1] [c2]` | Output mode and colors (cold and hot for temperature modes) |
+| | `akvarell fw strip <1-4> [grb\|brg]` | Show or set the strip type (color order) |
+| | `akvarell fw options <1-4> [k=v ...]` | Show or set refresh speed, low-pass filter, optimized colors, fading speed and curve |
+| | `akvarell fw range <1-4> <from> <to>` | Temperature range, °C |
+| | `akvarell fw all on` / `off` | All outputs on or off |
+| | `akvarell fw sensors` | Show what the plugin feeds the Farbwerk's software sensors (from their sources in the settings) |
+| | `akvarell fw feed` | Feed the software sensors in the foreground |
+| Blend modes | `akvarell blend sources` | Each sensor reading and its default range |
+| | `akvarell blend range <output> <from> <to>` | Set an output's range: `leakshield`, `d5pump` or `d5rgbpx` (needs `sudo`) |
+| Backups | `akvarell backup [now]` | Back up Akvarell's settings and the connected devices (needs `sudo`) |
+| | `akvarell backup list` | List the backups, newest first |
+| | `akvarell restore <name>` | Restore a backup (takes a backup first; needs `sudo`) |
+| | `akvarell backup options` | Show every backup option and its value |
+| | `akvarell backup set <name>=<value> ...` | Set backup options (needs `sudo`; an empty value goes back to the preset or default) |
 
-`sudo` doesn't search `~/.local/bin`, so give the full path: `sudo ~/.local/bin/aquapx backup`.
+`sudo` doesn't search `~/.local/bin`, so give the full path: `sudo ~/.local/bin/akvarell backup`.
 
 ## How it works
 
 Aquacomputer devices run an **onboard effect engine**. RGB settings live in the device's big
-config feature report (`0x03`), next to pump/fan settings. aquapx reads the config, changes
+config feature report (`0x03`), next to pump/fan settings. Akvarell reads the config, changes
 only the lighting bytes, recomputes the **CRC-16/USB**, writes it back and sends the save
 report. Each device's layout was decoded from aquasuite USB captures (D5 Next originally from
 the captures in [OpenRGB issue #2111](https://gitlab.com/CalcProgrammer1/OpenRGB/-/issues/2111));
@@ -434,34 +460,34 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 (`internal/aqua/testdata/`).
 
 - **D5 Next**: report 809 bytes. Pump ring effect block at 663–729, RGBpx LED at 243–309
-  (same 67-byte layout), master brightness at 237. aquapx writes aquasuite's whole captured
+  (same 67-byte layout), master brightness at 237. Akvarell writes aquasuite's whole captured
   block for an effect and puts your color in its color slot.
 - **LEAKSHIELD**: report 750 bytes on HID interface 1, effect block at 577–643 (same layout
   as the D5 Next's); save is an output report.
 - **High Flow Next**: report 682 bytes, eight LED-group blocks of six color records
   (hue, saturation, value). The effect itself isn't decoded, so the device keeps running its
   flow-indicator effect in the chosen color; the records keep their relative brightness, which
-  is what draws the spinner. aquapx reads that brightness pattern once, while the records
+  is what draws the spinner. Akvarell reads that brightness pattern once, while the records
   still have contrast, keeps it in `highflownext-pattern.json` in the plugin directory and
   colors every record from it, so a dark color or black can't wear it away (#14; not yet
   tested on hardware). A High Flow Next whose records were already flattened (by aquapx 1.0
   after black) needs its spinner restored in aquasuite once.
 - **Farbwerk**: report 237 bytes, four 48-byte output blocks; software sensors in output
   report `0x04`. Unlike the others it doesn't always answer config reads and refuses writes
-  that come too fast, so aquapx keeps the last config it read from or wrote to the Farbwerk
+  that come too fast, so Akvarell keeps the last config it read from or wrote to the Farbwerk
   since it opened it, merges changes arriving together into one write, and waits at least
   a second after each save.
 
 ## Troubleshooting
 
-- **Plugin log**: open **Plugin log** at the bottom of aquapx's plugin page in CoolerControl
-  (its last 200 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-aquapx.service -b`
+- **Plugin log**: open **Plugin log** at the bottom of Akvarell's plugin page in CoolerControl
+  (its last 200 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-akvarell.service -b`
   for the whole boot. It logs every lighting request with its channel.
 - **A device answers "broken pipe" to everything**: its USB control interface has hung (seen
   on the Farbwerk, which also stops taking software sensor values). Reset its USB connection
   with the red **Reset USB** button in the settings window, or the **Device not responding?**
   box on the plugin page. Or from a terminal with its USB ID from the
-  [device table](#aquapx), e.g. for the Farbwerk:
+  [device table](#akvarell), e.g. for the Farbwerk:
 
   ```
   sudo usbreset 0c70:f00a
@@ -479,10 +505,34 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
   in CoolerControl's log, after a D5 Next or Farbwerk reset (or unplug): CoolerControl also
   reads those through liquidctl, which keeps reading the device as it was before it left the
   bus. Restart CoolerControl (`sudo systemctl restart coolercontrold`) to stop it.
-- **"permission denied"** from `aquapx blend range` or a Farbwerk command: run it with
-  `sudo ~/.local/bin/aquapx …`.
+- **"permission denied"** from `akvarell blend range` or a Farbwerk command: run it with
+  `sudo ~/.local/bin/akvarell …`.
 - **After an update the old behavior is still there**: check the build line above, and that
   your checkout is on the branch you expect (`git status -sb`).
+
+## LEAKSHIELD alarms
+
+The LEAKSHIELD watches for leaks and a low fill level by itself and can act on it, also with
+no program running: sound its buzzer, press the computer's power switch (short or long) or send
+a keyboard shortcut. `akvarell ls alarms` shows these
+settings, as on aquasuite's Alarms page, and `akvarell ls alarms set` changes them:
+
+```
+sudo ~/.local/bin/akvarell ls alarms
+sudo ~/.local/bin/akvarell ls alarms set alarm1-action=power-short leak-rate=149
+sudo ~/.local/bin/akvarell ls alarms set fill-warning=on fill-warning-level=20
+```
+
+The name to use is at the end of each line; an action is `none`, `power-short`, `power-long`
+or `shortcut:<keys>` (for example `shortcut:win+l`). `akvarell ls alarms help` lists
+the names and values. With no action on both leak alarms, a leak doesn't switch the computer off; the
+command points that out.
+
+The plugin log says when an alarm starts and ends. The settings window gets the alarms in 2.1.
+
+**Check the settings after changing them, and don't rely on this alone to protect your
+computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be
+tested.
 
 ## Roadmap
 
@@ -494,38 +544,46 @@ as two AppImages (X11 and Wayland).
 them, devices reopened after they leave the USB bus, a lock shared with the CLI, and the fixes
 for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 
-**1.2** (this release): profile backup and restore (the plugin's settings and the devices' own)
+**1.2**: profile backup and restore (the plugin's settings and the devices' own)
 with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
 averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.0** (planned): the plugin renamed to Akvarell with stable device IDs, and a settings window
-that brings in some of CoolerControl's functions (first: the LEAKSHIELD's alarms).
+**2.0** (this release): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
+and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
-**2.1** (planned): High Flow Next: choosing the effect (only the color can be set today) and a
-settings window tab, once there's one to test with.
+**2.1** (planned): a new settings window, with the LEAKSHIELD's alarms as the first of
+CoolerControl's functions in it; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
+today) and a settings window tab, once there's one to test with.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
-Windows (through a display device), so they stay CLI-only. A later 2.0 may rename the plugin
-and go beyond lighting.
+Windows (through a display device), so they stay CLI-only.
 
 ## Safety
 
 Writes change only decoded lighting bytes of the config, so pump and fan settings are left
 as they were. The D5 Next's config also holds its pump and fan settings, which CoolerControl
 writes through the kernel driver or liquidctl. When the pump refuses a write because one of
-those was writing at the same moment, aquapx reads the config again and redoes only its own
+those was writing at the same moment, Akvarell reads the config again and redoes only its own
 change, so a duty CoolerControl just set isn't undone. A write that lands in the few
 milliseconds between another program's read and write can still be lost without an error;
-aquapx takes an exclusive lock (`flock`) on the device's hidraw node around each
-read-modify-write, so the plugin and the `aquapx` CLI never write over each other; CoolerControl
+Akvarell takes an exclusive lock (`flock`) on the device's hidraw node around each
+read-modify-write, so the plugin and the `akvarell` CLI never write over each other; CoolerControl
 is looking at the same kind of lock, and until it takes it too, keep D5 Next lighting changes infrequent while CoolerControl controls the pump (for
 example, avoid System Load and Gaming Load on its outputs and keep D5 Next Brightness at a fixed value), and
 check the pump duty after changing its lighting. On the D5 Next, High Flow Next and LEAKSHIELD every write starts from a config
-read whose CRC checks out. The Farbwerk may refuse that read; aquapx then starts from the last
+read whose CRC checks out. The Farbwerk may refuse that read; Akvarell then starts from the last
 config it read from or wrote to that Farbwerk since the plugin opened it. If it has none yet,
 the change is refused (the plugin log and CoolerControl's log say so) and the next one tries
-the read again, so aquapx never writes over settings it hasn't read.
+the read again, so Akvarell never writes over settings it hasn't read.
+
+## Origin
+
+Akvarell began as a fork of [aquapx](https://github.com/hirparak/aquapx) by Kieran Hirpara,
+which brought the D5 Next and High Flow Next to CoolerControl. Since 2.0 it's a project of its
+own, with its own name and direction, and it no longer follows aquapx. Please report problems
+with Akvarell here, not there.
 
 ## License
 
-GPL-3.0 (derives from the OpenRGB-captured protocol and shares scaffolding with coolerlink).
+GPL-3.0, as aquapx (derives from the OpenRGB-captured protocol and shares scaffolding with
+[coolerlink](https://github.com/hirparak/coolerlink)).

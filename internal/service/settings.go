@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"aquapx/internal/aqua"
+	"akvarell/internal/aqua"
 )
 
 // rangeTarget is one on-device range the settings file controls.
@@ -529,7 +529,7 @@ func setBy(cur aqua.Settings) string {
 	case "window":
 		return "set in the settings window"
 	case "page":
-		return "set on the aquapx page"
+		return "set on the Akvarell page"
 	}
 	return "from the settings file"
 }

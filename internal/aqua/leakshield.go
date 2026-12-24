@@ -61,6 +61,8 @@ type Leakshield struct {
 	// Path and Interface identify the opened hidraw node (for probe diagnostics).
 	Path      string
 	Interface int
+	// Serial is the USB serial read when the device was opened ("" if it reports none).
+	Serial string
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
 	// one hidapi handle EPIPE and wedge the device); also with other programs (devLock).
 	mu devLock
@@ -70,7 +72,7 @@ type Leakshield struct {
 var lsConfig = configReport{lsReport, lsLen, lsOffCRC}
 
 // lsProbeHint is added to a config read that doesn't match the known layout.
-const lsProbeHint = " (run 'aquapx ls probe')"
+const lsProbeHint = " (run 'akvarell ls probe')"
 
 // OpenLeakshield opens the LEAKSHIELD's config interface: the HID interface numbered
 // lsInterface, or the first enumerated path if the platform doesn't report interface numbers
@@ -83,7 +85,7 @@ func OpenLeakshield() (*Leakshield, error) {
 		return nil, err
 	}
 	r := newReopening("LEAKSHIELD", dev, reopener(OpenLeakshield, func(l *Leakshield) hidDev { return l.dev }))
-	return &Leakshield{dev: r, Path: dev.path, Interface: iface, mu: devLock{label: "LEAKSHIELD", path: r.Path}}, nil
+	return &Leakshield{dev: r, Path: dev.path, Interface: iface, Serial: dev.serial, mu: devLock{label: "LEAKSHIELD", path: r.Path}}, nil
 }
 
 // Close releases the device.
