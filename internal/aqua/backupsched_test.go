@@ -245,16 +245,21 @@ func TestBackupScripts(t *testing.T) {
 	}
 }
 
-// The settings window can't set scripts: they stay as the file has them.
-func TestKeepBackupScripts(t *testing.T) {
-	cur := json.RawMessage(`{"weekly": 4, "post_snapshot_script": "sync.sh"}`)
-	in := json.RawMessage(`{"weekly": 8, "post_snapshot_script": "evil.sh", "pre_snapshot_script": "x.sh"}`)
+// The settings window can't set the location or scripts: they stay as the file has them.
+func TestKeepSudoOptions(t *testing.T) {
+	cur := json.RawMessage(`{"weekly": 4, "path": "/var/backups/akvarell", "post_snapshot_script": "sync.sh"}`)
+	in := json.RawMessage(`{"weekly": 8, "post_snapshot_script": "evil.sh", "pre_snapshot_script": "x.sh", "PATH": "/etc", "Pruning_Script": "y.sh",
+		"templates": {"a": {"daily": 2, "Path": "/etc", "pruning_script": "z.sh"}, "b": null}, "Templates": {"c": {"path": "/etc"}}}`)
 	var got map[string]any
-	if err := json.Unmarshal(KeepBackupScripts(cur, in), &got); err != nil {
+	if err := json.Unmarshal(KeepSudoOptions(cur, in), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["weekly"] != float64(8) || got["post_snapshot_script"] != "sync.sh" || got["pre_snapshot_script"] != nil {
+	if got["weekly"] != float64(8) || got["post_snapshot_script"] != "sync.sh" || got["pre_snapshot_script"] != nil ||
+		got["path"] != "/var/backups/akvarell" || len(got) != 4 {
 		t.Errorf("got %v", got)
+	}
+	if p, _ := json.Marshal(got["templates"]); string(p) != `{"a":{"daily":2}}` {
+		t.Errorf("presets %s", p)
 	}
 }
 
@@ -287,5 +292,123 @@ func TestBackupRunnerLevelsAndRuntimeKeys(t *testing.T) {
 	}
 	if strings.Contains(string(b.Files["config.json"]), "log_result") {
 		t.Error("the backup holds the plugin's runtime keys")
+	}
+}
+
+// A backup folder someone else could change isn't used: root would follow their links.
+func TestCheckBackupDir(t *testing.T) {
+	usePluginDir(t)
+	base := t.TempDir()
+	mk := func(name string, mode os.FileMode) string {
+		p := filepath.Join(base, name)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	good, open := mk("good", 0o755), mk("open", 0o777)
+	if err := os.Mkdir(filepath.Join(open, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := func(to, name string) string {
+		p := filepath.Join(base, name)
+		if err := os.Symlink(to, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	file := filepath.Join(base, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ path, want string }{
+		{good, good},
+		{filepath.Join(good, "new", "er"), filepath.Join(good, "new", "er")},
+		{link("good", "rel"), good}, // links in folders only the owner can change are fine, resolved
+		{filepath.Join(link(good, "abs"), "x"), filepath.Join(good, "x")},
+		{open, ""},
+		{filepath.Join(open, "sub"), ""},
+		{filepath.Join(open, "new"), ""},
+		{link(open, "toopen"), ""},
+		{link("loop", "loop"), ""},
+		{file, ""},
+		{"relative", ""},
+	} {
+		got, err := CheckBackupDir(c.path)
+		if got != c.want || (err == nil) != (c.want != "") {
+			t.Errorf("%s: %q, %v; want %q", c.path, got, err, c.want)
+		}
+	}
+	backupDirOwner++ // as if the folders were another user's
+	if _, err := CheckBackupDir(good); err == nil {
+		t.Error("another user's folder accepted")
+	}
+}
+
+// Links in the backup folder are neither read, written through, listed nor moved.
+func TestBackupFilesNoLinks(t *testing.T) {
+	usePluginDir(t)
+	dir, to := t.TempDir(), t.TempDir()
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "akvarell-2026-12-27T120000-manual.json")
+	for _, l := range []string{p, p + ".tmp"} {
+		if err := os.Symlink(secret, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := readBackupFile(p); err == nil {
+		t.Error("read through a link")
+	}
+	if n, err := MoveBackups(dir, to); n != 0 || err != nil {
+		t.Errorf("moved %d, %v", n, err)
+	}
+	if err := writeBackupFile(p, []byte("backup")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(secret); string(b) != "private" {
+		t.Errorf("wrote through a link: %q", b)
+	}
+	if b, err := readBackupFile(p); err != nil || string(b) != "backup" {
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
+// A location from before 2.0.1 that isn't safe: left alone, with new backups in the default one.
+func TestBackupRunnerUnsafeLocation(t *testing.T) {
+	dir := usePluginDir(t)
+	theirs := filepath.Join(t.TempDir(), "theirs")
+	writeBackupOptions(t, dir, `{"daily": 5, "weekly": 0, "monthly": 0, "path": "`+theirs+`"}`)
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.Local)
+	logs := 0
+	r := &BackupRunner{Devices: func() BackupDevices { return BackupDevices{} }, Now: func() time.Time { return now },
+		Logf: func(f string, a ...any) { logs++; t.Logf(f, a...) }}
+	r.Tick()
+	if err := os.Chmod(theirs, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	logs = 0
+	now = now.Add(24 * time.Hour)
+	writeBackupOptions(t, dir, `{"daily": 5, "weekly": 0, "monthly": 0, "skip_unchanged": false, "path": "`+theirs+`"}`)
+	st := r.Tick()
+	def := filepath.Join(dir, "backups")
+	if st.Dir != def || st.LastError == "" || BackupDir() != def {
+		t.Errorf("dir %s, error %q", st.Dir, st.LastError)
+	}
+	if l, _ := ListBackups(theirs); len(l) != 1 {
+		t.Errorf("%d backups in the old folder, want 1 left alone", len(l))
+	}
+	if l, _ := ListBackups(def); len(l) != 1 {
+		t.Errorf("%d backups in the default folder, want 1", len(l))
+	}
+	n := logs
+	now = now.Add(time.Minute)
+	if r.Tick(); logs != n {
+		t.Error("logged again a minute later")
 	}
 }

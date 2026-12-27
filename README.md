@@ -338,9 +338,17 @@ included: CoolerControl has its own backup.
   `frequent`, `none`, or your own under `templates`), the scripts below, and `path`.
   `akvarell backup options` lists them all with their values.
 - **Location:** `backups/` in the plugin's folder (`/var/lib/coolercontrol/plugins/akvarell`)
-  by default; set another in the window, on the page, or with `path=`. Changing it moves the
-  backups there. The plugin runs as root, so it can write to most folders; if it can't (an
+  by default. The plugin writes there as root, so another location is set only with `sudo`, and
+  only to a folder that root alone can change: it and every folder above it must be owned by
+  root and not writable by group or others (your home folder isn't). Changing it moves the
+  backups there; `path=` alone goes back to the default. If the plugin can't write there (an
   SELinux label, a drive that isn't mounted), it says so and keeps the backups where they were.
+
+  ```sh
+  sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell
+  ```
+
+  To have copies in a folder of your own or on a NAS, use a script (below).
 - **Scripts** (`pre_snapshot_script`, `post_snapshot_script`, `pre_pruning_script`,
   `pruning_script`, with `script_timeout`, `no_inconsistent_snapshot` and
   `force_post_snapshot_script`) run as root, so they're set only with `sudo`, never from the

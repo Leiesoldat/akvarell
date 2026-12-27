@@ -205,13 +205,13 @@ settings here.</p>
   <details class="sub" id="backup-opts">
     <summary>Options</summary>
     <div class="bkform">
-      <label>Location <input type="text" id="bk-path" placeholder="the plugin's folder (default)" style="width:22rem"></label>
+      <label>Location <span id="bk-path"></span></label>
       <label>Preset <select id="bk-preset"></select></label>
       <label><input type="checkbox" data-bk="autosnap"> Take scheduled backups</label>
       <label><input type="checkbox" data-bk="autoprune"> Remove old scheduled backups (beyond each level's count)</label>
       <label><input type="checkbox" data-bk="skip_unchanged"> Skip a scheduled backup when nothing changed since that level's last one</label>
-      <p class="note">Changing the location moves the backups there; a folder outside the plugin's may need its
-        systemd service to be allowed to write there (see README).</p>
+      <p class="note">The plugin writes there as root, so the location is set only with sudo, to a folder only root
+        can change (the backups move along): <code>sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell</code></p>
       <table id="bk-sched"><thead><tr><th>Level</th><th>Keep (0 = off)</th><th>When</th></tr></thead><tbody></tbody></table>
       <details class="sub">
         <summary>Advanced: pruning, scripts and monitoring</summary>
@@ -1884,7 +1884,7 @@ function bkShow(rep) {
   }
   bkOptions = rep.options || {};
   bkSet = rep.set || {};
-  document.getElementById('bk-path').value = bkSet.path || '';
+  document.getElementById('bk-path').textContent = bkSet.path || "the plugin's folder (default)";
   const sel = document.getElementById('bk-preset');
   sel.innerHTML = '<option value="">(none)</option>' + (rep.presets || []).map(p => `<option>${esc(p)}</option>`).join('');
   sel.value = bkOptions.use_template || '';
@@ -1928,8 +1928,6 @@ async function bkRequest(op) {
 // changed, so values still following the preset or the defaults keep doing so.
 function bkSave() {
   const out = {...bkSet};
-  const path = document.getElementById('bk-path').value.trim();
-  if (path) out.path = path; else delete out.path;
   const preset = document.getElementById('bk-preset').value;
   if (preset) out.use_template = preset; else delete out.use_template;
   document.querySelectorAll('[data-bk]').forEach(el => {

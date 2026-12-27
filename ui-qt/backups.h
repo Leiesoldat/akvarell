@@ -7,7 +7,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -92,18 +91,11 @@ public:
         auto *optBox = new QGroupBox(QStringLiteral("Options"));
         auto *ov = new QVBoxLayout(optBox);
         auto *form = new QFormLayout;
-        auto *where = new QHBoxLayout;
-        path_ = new QLineEdit;
-        path_->setPlaceholderText(QStringLiteral("the plugin's folder (default)"));
-        auto *browse = new QPushButton(QStringLiteral("Choose\u2026"));
-        where->addWidget(path_, 1);
-        where->addWidget(browse);
-        form->addRow(QStringLiteral("Location"), where);
-        connect(browse, &QPushButton::clicked, this, [this] {
-            const QString d = QFileDialog::getExistingDirectory(this, QStringLiteral("Backup location"), path_->text());
-            if (!d.isEmpty())
-                path_->setText(d);
-        });
+        path_ = new QLabel;
+        path_->setTextFormat(Qt::PlainText);
+        path_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        path_->setWordWrap(true);
+        form->addRow(QStringLiteral("Location"), path_);
         preset_ = new QComboBox;
         form->addRow(QStringLiteral("Preset"), preset_);
         autosnap_ = new QCheckBox(QStringLiteral("Take scheduled backups"));
@@ -114,8 +106,10 @@ public:
         form->addRow(QString(), skip_);
         ov->addLayout(form);
         auto *pathNote = new QLabel(QStringLiteral(
-            "Changing the location moves the backups there. A folder outside the plugin's may need its systemd "
-            "service to be allowed to write there (see README)."));
+            "The plugin writes there as root, so the location is set only with sudo, to a folder only root can change "
+            "(the backups move along): <tt>sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell</tt>"));
+        pathNote->setTextFormat(Qt::RichText);
+        pathNote->setTextInteractionFlags(Qt::TextSelectableByMouse);
         pathNote->setWordWrap(true);
         ov->addWidget(pathNote);
 
@@ -405,7 +399,8 @@ private:
         // Options: the resolved values, and the ones set (to send back only what changed).
         options_ = rep.value(QStringLiteral("options")).toObject();
         set_ = rep.value(QStringLiteral("set")).toObject();
-        path_->setText(set_.value(QStringLiteral("path")).toString());
+        const QString path = set_.value(QStringLiteral("path")).toString();
+        path_->setText(path.isEmpty() ? QStringLiteral("the plugin's folder (default)") : path);
         preset_->blockSignals(true);
         preset_->clear();
         preset_->addItem(QStringLiteral("(none)"), QString());
@@ -444,11 +439,6 @@ private:
             if (v != options_.value(k))
                 out.insert(k, v);
         };
-        const QString path = path_->text().trimmed();
-        if (path.isEmpty())
-            out.remove(QStringLiteral("path"));
-        else
-            out.insert(QStringLiteral("path"), path);
         const QString preset = preset_->currentData().toString();
         if (preset.isEmpty())
             out.remove(QStringLiteral("use_template"));
@@ -468,10 +458,9 @@ private:
         request(QStringLiteral("set"), {{QStringLiteral("options"), out}});
     }
 
-    QLabel *status_ = nullptr, *message_ = nullptr, *scripts_ = nullptr;
+    QLabel *status_ = nullptr, *message_ = nullptr, *scripts_ = nullptr, *path_ = nullptr;
     QTreeWidget *list_ = nullptr;
     QPushButton *restore_ = nullptr;
-    QLineEdit *path_ = nullptr;
     QComboBox *preset_ = nullptr;
     QCheckBox *autosnap_ = nullptr, *autoprune_ = nullptr, *skip_ = nullptr;
     std::map<QString, QSpinBox *> ints_;
