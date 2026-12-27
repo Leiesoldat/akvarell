@@ -37,6 +37,10 @@ A security update: **update from 1.2.0 or 2.0.0.**
   the plugin's folder from now on, and the plugin log says so. The old ones stay where they are; to
   restore one, copy it to `/var/lib/coolercontrol/plugins/akvarell/backups/` with `sudo`.
 
+### Fixed
+- A plugin built from source showed version 0.1.0 in CoolerControl; it now shows the version it
+  belongs to. The released downloads were right already.
+
 ## 2.0.0
 
 ### Changed
