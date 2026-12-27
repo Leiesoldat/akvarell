@@ -19,6 +19,24 @@
 - The page offers the settings window only when the machine with the devices has a desktop it
   can open on. It went by the address before, which was wrong through an SSH tunnel.
 
+## 2.0.1
+
+A security update: **update from 1.2.0 or 2.0.0.**
+
+### Security
+- **The backup location could be used by a local user to become root.** Any program running as the
+  desktop user could make the plugin, which runs as root, write and read backups in a folder of its
+  choosing. Found and reported by codifryed (CoolerControl).
+  - The location is now set only with `sudo` (`sudo ~/.local/bin/akvarell backup set path=…`), like
+    the scripts; the settings window and the plugin page show it. Presets can't set either.
+  - It must be a folder that only root can change, along with every folder above it, e.g.
+    `/var/backups/akvarell`. Links in the backup folder aren't followed.
+
+### Changed
+- **If your backups are in a folder of your own** (set in the window or on the page), new ones go to
+  the plugin's folder from now on, and the plugin log says so. The old ones stay where they are; to
+  restore one, copy it to `/var/lib/coolercontrol/plugins/akvarell/backups/` with `sudo`.
+
 ## 2.0.0
 
 ### Changed

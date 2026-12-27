@@ -186,9 +186,19 @@ func (r *BackupRunner) Tick() BackupStatus {
 		o = DefaultBackupOptions()
 	}
 	state := loadBackupState()
-	dir := o.Path
-	if dir == "" {
-		dir = filepath.Join(filepath.Dir(SettingsPath()), "backups")
+	dir, err := backupLocation(o.Path)
+	if err != nil {
+		st.LastError = fmt.Sprintf("%v; using %s", err, dir)
+		if st.LastError != r.status.LastError { // once, not every minute
+			r.logf("backup: %s", st.LastError)
+		}
+	}
+	if state.Dir != "" && state.Dir != dir {
+		// The folder they were in may be one the window chose before 2.0.1: don't touch it then.
+		if old, err := backupLocation(state.Dir); err != nil && old != state.Dir {
+			r.logf("backup: the backups in %s stay there; new ones go to %s", state.Dir, dir)
+			state.Dir = dir
+		}
 	}
 	if state.Dir != "" && state.Dir != dir {
 		if n, err := MoveBackups(state.Dir, dir); err != nil {
@@ -247,10 +257,7 @@ func (r *BackupRunner) Peek() BackupStatus {
 		o = DefaultBackupOptions()
 	}
 	state := loadBackupState()
-	st.Dir = state.Dir
-	if st.Dir == "" {
-		st.Dir = BackupDir()
-	}
+	st.Dir = BackupDir()
 	r.monitor(o, st.Dir, state, now, &st, false)
 	return st
 }
@@ -536,13 +543,21 @@ func SetBackupDir(dir string) error {
 
 // MoveBackups moves the backups from old to dir (created if missing), after checking Akvarell
 // can write there, and returns how many it moved. Across filesystems they're copied, then
-// removed from old.
+// removed from old. Both folders must be ones only root can change (see CheckBackupDir).
 func MoveBackups(old, dir string) (int, error) {
+	for _, d := range []string{old, dir} {
+		if d == defaultBackupDir() {
+			continue
+		}
+		if _, err := CheckBackupDir(d); err != nil {
+			return 0, err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
 	probe := filepath.Join(dir, ".akvarell-write-test")
-	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+	if err := writeBackupFile(probe, nil); err != nil {
 		return 0, fmt.Errorf("can't write there (%w); if it's outside the plugin's folder, the plugin's systemd service may need to be allowed to write to it (see README)", err)
 	}
 	_ = os.Remove(probe)
@@ -558,11 +573,11 @@ func MoveBackups(old, dir string) (int, error) {
 			n++
 			continue
 		}
-		raw, err := os.ReadFile(f.Path)
+		raw, err := readBackupFile(f.Path)
 		if err != nil {
 			return n, err
 		}
-		if err := saveFile(to, raw); err != nil {
+		if err := writeBackupFile(to, raw); err != nil {
 			return n, err
 		}
 		if err := os.Remove(f.Path); err != nil {

@@ -142,6 +142,11 @@ func showBackupOptions() {
 		}
 		fmt.Printf("%-28s %s%s\n", name, v, mark)
 	}
+	if p := aqua.BackupPathSet(set.Backup); p != "" {
+		if _, err := aqua.CheckBackupDir(p); err != nil {
+			fmt.Fprintln(os.Stderr, "\nwarning:", err)
+		}
+	}
 	fmt.Printf("\nbackups in %s; scripts from %s\n", aqua.BackupDir(), aqua.BackupScriptDir())
 }
 
@@ -158,6 +163,11 @@ func setBackupOptions(pairs []string) {
 			var err error
 			if raw, err = aqua.SetBackupOption(raw, strings.TrimSpace(name), strings.TrimSpace(value)); err != nil {
 				return err
+			}
+		}
+		if p := aqua.BackupPathSet(raw); p != "" && p != aqua.BackupPathSet(s.Backup) {
+			if _, err := aqua.CheckBackupDir(p); err != nil {
+				return err // nothing is saved
 			}
 		}
 		s.Backup = raw

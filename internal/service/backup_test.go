@@ -10,8 +10,8 @@ import (
 	"akvarell/internal/aqua"
 )
 
-// The window's and the page's backup actions: back up now, set the options (scripts kept as
-// the file has them, the location change moving the backups), restore by name.
+// The window's and the page's backup actions: back up now, set the options (location and
+// scripts kept as the file has them), restore by name.
 func TestBackupDo(t *testing.T) {
 	dir := t.TempDir()
 	t.Cleanup(aqua.UsePluginDirForTest(dir))
@@ -25,19 +25,15 @@ func TestBackupDo(t *testing.T) {
 	}
 	name := rep.List[0].Name
 
-	to := filepath.Join(t.TempDir(), "moved")
-	rep = s.backupDo(aqua.BackupOp{Action: "set", Options: json.RawMessage(`{"weekly": 8, "path": "` + to + `", "post_snapshot_script": "evil.sh"}`)})
+	rep = s.backupDo(aqua.BackupOp{Action: "set", Options: json.RawMessage(`{"weekly": 8, "post_snapshot_script": "evil.sh"}`)})
 	if !rep.OK || rep.Options.Weekly != 8 || rep.Options.PostSnapshotScript != "sync.sh" {
 		t.Fatalf("set: ok %v %q weekly %d script %q", rep.OK, rep.Error, rep.Options.Weekly, rep.Options.PostSnapshotScript)
-	}
-	if len(rep.List) != 1 || !strings.HasPrefix(rep.List[0].Path, to) {
-		t.Fatalf("not moved: %+v", rep.List)
 	}
 	if rep = s.backupDo(aqua.BackupOp{Action: "set", Options: json.RawMessage(`{"daily_hour": 30}`)}); rep.OK {
 		t.Error("daily_hour 30 accepted")
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"d5_brightness": 90, "backup": {"weekly": 8, "path": "`+to+`", "post_snapshot_script": "sync.sh"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"d5_brightness": 90, "backup": {"weekly": 8, "post_snapshot_script": "sync.sh"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rep = s.backupDo(aqua.BackupOp{Action: "restore", File: "../../" + name}) // only a name in the folder counts
