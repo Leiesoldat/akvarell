@@ -245,7 +245,7 @@ aquasuite fills the D5 Next's eight and the Farbwerk's four software sensors fro
 plugin does instead, once a second, from a source you choose per sensor: the CPU or GPU
 temperature, or any temperature sensor the system lists (hwmon: NVMe drives, the motherboard,
 the D5 Next's coolant temperature, ...). Choose them in the settings window (D5 Next →
-Software sensors, Farbwerk → Software sensors) or on the plugin page under All Settings.
+Software sensors, Farbwerk → Software sensors) or on the plugin page (the D5 Next's and Farbwerk's tabs).
 
 - The D5 Next keeps a value about 15 seconds, so a sensor goes back to unset when its source
   has no reading or the plugin stops. The kernel driver shows them read-only as "Virtual sensor
@@ -290,21 +290,22 @@ CLI keeps them (`akvarell d5 effects`, `akvarell ls effects`):
 
 Akvarell's page in CoolerControl (the plugins list → Akvarell) has:
 
-- the **Open Settings Window** button, and a **Device not responding?** box that resets a
-  device's USB connection;
-- **lighting**: tick **Set here** for an output, pick the mode and its colors, and save (the
-  same as the window's Set here). Save writes only what you changed on the page, so changes
-  made in the window meanwhile are kept;
-- the **ranges** (below) and the Farbwerk options, under **All Settings**;
-- the **Plugin log**.
+- **D5 Next**: its readings, and the pump ring, the RGBpx LED and the software sensors laid out as in the
+  settings window: mode list with previews, color wheel, data source, effect settings, Strips and
+  brightness. Changes apply on their own, about 2 seconds after the last edit.
+- **LEAKSHIELD** and **Farbwerk**: tick **Set here** for an output, pick the mode and its colors, and
+  press **Save** (these tabs get the same layout next). Save writes only what you changed on the
+  page, so changes made in the window meanwhile are kept.
+- **Backups** and the **Plugin log**.
+- **More**: the load modes, the ranges (below) and the High Flow Next.
 
-With CoolerControl 4.2 or newer the page also shows live readings and applies changes as soon as
-they're saved.
+The buttons at the top open the settings window and reset a device's USB connection. With
+CoolerControl 4.2 or newer the page shows live readings and applies changes at once.
 
 ### Remote and headless systems
 
 The plugin page needs no desktop on the machine with the devices: open CoolerControl's web UI in
-a browser on any computer and go to Akvarell's page. The **Open Settings Window** button only shows
+a browser on any computer and go to Akvarell's page. The **Settings window** button only shows
 where that machine has a desktop to open it on. How to reach the web UI from another computer is in
 [CoolerControl's documentation](https://docs.coolercontrol.org/daemon/).
 
@@ -316,7 +317,7 @@ coolercontrold.
 ### Ranges page
 
 CoolerControl's lighting settings send a mode and colors but no range, so ranges are set in the
-settings window or under **All Settings** on the plugin page:
+settings window, or on the plugin page (**More**; the Farbwerk's on its own tab):
 
 - **Farbwerk temperature modes**: each output's range in °C.
 - **Blend and sensor modes** (CLI): per output, in the sensor's unit; empty = the default.
@@ -395,7 +396,7 @@ aquasuite modes, but show at a glance what the PC is doing and that the plugin i
   color.
 - **Adjustable:** the busy threshold (1–100%) and how many seconds the load is averaged over
   (0–300; 0 follows each sample) can be set per mode, in the settings window (shown while an
-  output is in System Load or Gaming Load) or on the plugin page (All Settings → Load modes).
+  output is in System Load or Gaming Load) or on the plugin page (the same way on the D5 Next's tab, for the others under More → Load modes).
   They're shared by every output in that mode and saved as `"load"` in the plugin's settings:
   `"load": {"sysload": {"threshold": 70, "smoothing": 15}, "status": {"threshold": 30}}`.
 - The GPU load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most VRAM,
@@ -495,13 +496,13 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 
 ## Troubleshooting
 
-- **Plugin log**: open **Plugin log** at the bottom of Akvarell's plugin page in CoolerControl
+- **Plugin log**: open the **Plugin log** tab of Akvarell's plugin page in CoolerControl
   (its last 200 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-akvarell.service -b`
   for the whole boot. It logs every lighting request with its channel.
 - **A device answers "broken pipe" to everything**: its USB control interface has hung (seen
   on the Farbwerk, which also stops taking software sensor values). Reset its USB connection
-  with the red **Reset USB** button in the settings window, or the **Device not responding?**
-  box on the plugin page. Or from a terminal with its USB ID from the
+  with the red **Reset USB** button in the settings window, or the **Reset USB** button
+  on the plugin page. Or from a terminal with its USB ID from the
   [device table](#akvarell), e.g. for the Farbwerk:
 
   ```
