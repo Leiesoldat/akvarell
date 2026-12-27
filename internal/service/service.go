@@ -87,7 +87,7 @@ type Server struct {
 
 // pluginVersion is reported to CoolerControl; keep it in step with manifest.toml. Release
 // builds set it from the tag: -ldflags "-X akvarell/internal/service.pluginVersion=1.2.3".
-var pluginVersion = "0.1.0"
+var pluginVersion = "2.0.1"
 
 // deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
 // open yet (the plugin starts listening before the device is ready). CoolerControl gives each

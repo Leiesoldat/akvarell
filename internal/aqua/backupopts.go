@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,7 +20,8 @@ var BackupLevels = []string{"frequently", "hourly", "daily", "weekly", "monthly"
 
 // BackupOptions are the backup options with every value filled in.
 type BackupOptions struct {
-	// Location of the backups ("" = "backups" in the plugin's folder).
+	// Location of the backups ("" = "backups" in the plugin's folder). Set with sudo only, like
+	// the scripts, and used only if just root can change it (see CheckBackupDir).
 	Path string `json:"path"`
 	// SkipUnchanged (Akvarell's own): a scheduled backup is skipped when it would hold the same
 	// profile as the newest backup.
@@ -140,6 +142,7 @@ func ParseBackupOptions(raw json.RawMessage) (BackupOptions, error) {
 	if t := head.UseTemplate; t != "" {
 		var preset []byte
 		if user, ok := head.Templates[t]; ok {
+			delete(user, "path") // the location is set on its own, never by a preset
 			preset, _ = json.Marshal(user)
 		} else if built, ok := BackupPresets[t]; ok {
 			preset, _ = json.Marshal(built)
@@ -256,9 +259,10 @@ func ParseBackupAge(s string) (time.Duration, error) {
 	return time.Duration(n * float64(unit)), nil
 }
 
-// BackupOptionScripts are the script options: set only in the plugin's settings file (with
-// sudo), never from the settings window or the plugin page.
-var BackupOptionScripts = []string{"pre_snapshot_script", "post_snapshot_script", "pre_pruning_script", "pruning_script"}
+// backupOptionsSudo are the options set only with sudo (akvarell backup set), never from the
+// settings window or the plugin page, because root acts on them: which folder it writes to,
+// and which scripts it runs.
+var backupOptionsSudo = []string{"path", "pre_snapshot_script", "post_snapshot_script", "pre_pruning_script", "pruning_script"}
 
 // BackupOptionNames lists the options by their config.json names, in the struct's order.
 func BackupOptionNames() []string {
@@ -329,10 +333,10 @@ func SetBackupOption(raw json.RawMessage, name, value string) (json.RawMessage, 
 	return out, nil
 }
 
-// KeepBackupScripts is the backup options incoming (from the settings window) with the script
-// options as they are in cur (the file): scripts are set only in the file, with sudo. Either
-// may be empty.
-func KeepBackupScripts(cur, incoming json.RawMessage) json.RawMessage {
+// KeepSudoOptions is the backup options incoming (from the settings window or the plugin page)
+// with the options only sudo may set (backupOptionsSudo) as they are in cur (the file), in the
+// user's presets too. Either may be empty.
+func KeepSudoOptions(cur, incoming json.RawMessage) json.RawMessage {
 	in := map[string]json.RawMessage{}
 	if len(incoming) > 0 && json.Unmarshal(incoming, &in) != nil {
 		return cur // not an object: keep the file's options
@@ -341,18 +345,59 @@ func KeepBackupScripts(cur, incoming json.RawMessage) json.RawMessage {
 	if len(cur) > 0 {
 		_ = json.Unmarshal(cur, &old)
 	}
-	for _, k := range BackupOptionScripts {
-		if v, ok := old[k]; ok {
-			in[k] = v
-		} else {
-			delete(in, k)
+	// Names are compared as encoding/json matches them to the options: in any letter case.
+	keep := func(in, old map[string]json.RawMessage) {
+		for k := range in {
+			if isSudoOption(k) {
+				delete(in, k)
+			}
 		}
+		for k, v := range old {
+			if isSudoOption(k) {
+				in[k] = v
+			}
+		}
+	}
+	keep(in, old)
+	var presets, oldPresets map[string]map[string]json.RawMessage
+	for k, v := range in {
+		if !strings.EqualFold(k, "templates") {
+			continue
+		}
+		delete(in, k)
+		if k == "templates" && json.Unmarshal(v, &presets) != nil {
+			presets = nil // not presets: left out
+		}
+	}
+	_ = json.Unmarshal(old["templates"], &oldPresets)
+	for name, p := range presets {
+		if p == nil {
+			delete(presets, name)
+			continue
+		}
+		keep(p, oldPresets[name])
+	}
+	if len(presets) > 0 {
+		in["templates"], _ = json.Marshal(presets)
 	}
 	if len(in) == 0 {
 		return nil
 	}
 	out, _ := json.Marshal(in)
 	return out
+}
+
+func isSudoOption(name string) bool {
+	return slices.ContainsFunc(backupOptionsSudo, func(o string) bool { return strings.EqualFold(o, name) })
+}
+
+// BackupPathSet is the location in the "backup" object raw ("" = the default).
+func BackupPathSet(raw json.RawMessage) string {
+	var o struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	return o.Path
 }
 
 // BackupOp is a backup action from the settings window or the plugin page.

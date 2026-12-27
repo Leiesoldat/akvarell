@@ -91,9 +91,13 @@ func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
 		log.Printf("backup: restored %s: %s; skipped: %s", name, strings.Join(res.Restored, ", "), strings.Join(res.Skipped, ", "))
 		s.wakeSettings() // apply the restored settings now
 	case "set":
-		oldDir := aqua.BackupDir()
 		err := aqua.UpdateSettings(aqua.SettingsPath(), func(st *aqua.Settings) error {
-			raw := aqua.KeepBackupScripts(st.Backup, op.Options) // scripts: only with sudo
+			// Windows from before 2.0.1 still offer a location: say why it isn't taken.
+			if p := aqua.BackupPathSet(op.Options); p != "" && p != aqua.BackupPathSet(st.Backup) {
+				return fmt.Errorf("nothing was saved: the backup location can only be changed with sudo, " +
+					"since the plugin writes there as root: sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell")
+			}
+			raw := aqua.KeepSudoOptions(st.Backup, op.Options) // the location and the scripts
 			if _, err := aqua.ParseBackupOptions(raw); err != nil {
 				return err
 			}
@@ -104,18 +108,7 @@ func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
 			fail(err)
 			break
 		}
-		if newDir := aqua.BackupDir(); newDir != oldDir {
-			n, err := aqua.MoveBackups(oldDir, newDir)
-			if err != nil {
-				fail(fmt.Errorf("the options are saved, but %v; the backups stay in %s", err, oldDir))
-				break
-			}
-			_ = aqua.SetBackupDir(newDir)
-			rep.Message = fmt.Sprintf("Saved; moved %d backups to %s", n, newDir)
-			log.Printf("backup: moved %d backups from %s to %s", n, oldDir, newDir)
-		} else {
-			rep.Message = "Saved"
-		}
+		rep.Message = "Saved"
 		log.Printf("backup: options saved")
 	default:
 		fail(fmt.Errorf("unknown backup action %q", op.Action))
