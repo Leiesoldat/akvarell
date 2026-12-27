@@ -1708,16 +1708,38 @@ function showHost() {
 // Live readings, while the page can be seen.
 const readingsBox = document.getElementById('readings');
 let readingsTimer = null;
+// readingName names a reading with the part it comes from. The plugin's own labels are
+// aquasuite's ("Fan Speed"), which only make sense next to the device they belong to.
+const READING_NAMES = {
+  water: 'D5 Next water temperature', flow: 'D5 Next flow',
+  pumpspeed: 'D5 Next pump speed', pumpduty: 'D5 Next pump power',
+  fanspeed: 'D5 Next fan header speed', fanduty: 'D5 Next fan header power',
+  pressure: 'LEAKSHIELD pressure', cputemp: 'CPU temperature', gputemp: 'GPU temperature',
+};
+const READING_NOTES = {
+  pumpduty: 'How hard the D5 Next drives its pump, in percent of full power (not watts)',
+  fanspeed: 'The fan connected to the D5 Next itself; 0 rpm if there is none',
+  fanduty: 'How hard the D5 Next drives its own fan header, in percent of full power (not watts), ' +
+    'even with no fan connected',
+};
+function readingName(key, r) {
+  if (READING_NAMES[key]) return READING_NAMES[key];
+  if (/^soft\d$/.test(key)) return 'D5 Next ' + r.label;
+  if (/^fwsoft\d$/.test(key)) return r.label.replace(/^Software/, 'Farbwerk software');
+  return r.label;
+}
 function renderReadings(readings) {
   const shown = Object.entries(readings).filter(([, r]) => r && r.value !== null && r.value !== undefined)
-    .sort((a, b) => a[1].label.localeCompare(b[1].label, 'en', { numeric: true }));
+    .map(([key, r]) => ({ key, name: readingName(key, r), text: `${r.value} ${r.unit}` }))
+    .sort((x, y) => x.name.localeCompare(y.name, 'en', { numeric: true }));
   readingsBox.hidden = !shown.length;
-  readingsBox.replaceChildren(...shown.map(([key, r]) => {
+  readingsBox.replaceChildren(...shown.map(({ key, name, text }) => {
     const el = document.createElement('div');
     el.className = 'rd';
     el.dataset.key = key;
-    el.append(Object.assign(document.createElement('span'), { textContent: r.label }),
-      Object.assign(document.createElement('b'), { textContent: `${r.value} ${r.unit}` }));
+    if (READING_NOTES[key]) el.title = READING_NOTES[key];
+    el.append(Object.assign(document.createElement('span'), { textContent: name }),
+      Object.assign(document.createElement('b'), { textContent: text }));
     return el;
   }));
 }
