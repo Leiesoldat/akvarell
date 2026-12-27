@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -30,7 +31,7 @@ import (
 // "settings" is config.json (see aqua.Settings). "readings" has each Blend sensor's current
 // value (null when unavailable) and default range; "blend" names the Blend source each output
 // is following right now, if any. A saved range is applied by RunSettings like one saved by
-// the plugin page.
+// the plugin page. The page itself sends the same requests over HTTP (see pageapi.go).
 
 // UISocketPath is where the settings socket listens.
 const UISocketPath = "/run/akvarell-ui.sock"
@@ -40,6 +41,8 @@ type uiRequest struct {
 	Settings *aqua.Settings `json:"settings,omitempty"`
 	Device   string         `json:"device,omitempty"` // "usb_reset": an aqua.USBDevices key
 	Backup   *aqua.BackupOp `json:"backup,omitempty"` // "backup"
+
+	by string // who sent it, for the plugin log: "page", or "" for a settings window
 }
 
 // uiDevice is a device the settings window's "Reset USB" menu lists.
@@ -93,6 +96,10 @@ type uiResponse struct {
 	CoolerControl map[string]aqua.OutputLighting `json:"coolercontrol,omitempty"`
 	// Backup answers "backup".
 	Backup *aqua.BackupReply `json:"backup,omitempty"`
+	// Log, Host and Window answer the plugin page's "log", "host" and "open_window".
+	Log    []string           `json:"log,omitempty"`
+	Host   *uiHost            `json:"host,omitempty"`
+	Window *aqua.WindowResult `json:"window,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the
@@ -211,13 +218,17 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 			st.LogRequest, st.LogResult, st.WindowResult = logReq, logRes, winRes
 			st.BackupRequest, st.BackupResult = bReq, bRes
 			st.SoftSourcesAvailable = avail // the plugin's, not the window's
-			st.SavedBy, st.SavedAt = "window", time.Now().UnixMilli()
+			st.SavedBy, st.SavedAt = cmp.Or(req.by, "window"), time.Now().UnixMilli()
 			return nil
 		})
 		if err != nil {
 			return uiResponse{Error: err.Error()}
 		}
-		log.Printf("settings: saved from a settings window")
+		if req.by == "page" {
+			log.Printf("settings: saved on the Akvarell page")
+		} else {
+			log.Printf("settings: saved from a settings window")
+		}
 		s.wakeSettings() // apply it now, not at the next poll
 		return uiResponse{OK: true}
 	default:

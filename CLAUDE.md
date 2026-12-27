@@ -28,11 +28,11 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2026-12-22)
+## Status (as of 2026-12-27)
 
-- **v1.2.0 released** on 2026-12-22 (PR #16; v1.1.0 on 2026-12-21, PR #15; v1.0.0 on 2026-12-06, PR #9).
-- **Current work branch: `test/release-2.0`** (from `main` at v1.2.0). Findings and first tasks are in `claude/release-2.0.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
-- **Release 2.0 is feature-complete and tested on hardware**; the release candidate `v2.0.0-rc1` comes next, then the PR `test/release-2.0` → main.
+- **v2.0.0 released** on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
+- **Current work branch: `test/release-2.1`** (from `main` at v2.0.0). Findings and plan are in `claude/release-2.1.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
+- **2.1 starts with the plugin page** as a full settings screen, so remote and headless systems get the settings window's UI; the iced window is decided after that. The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
@@ -40,14 +40,16 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Roadmap
 
-### Release 2.0 (done, release candidate next)
+### Release 2.0 (released 2026-12-24)
 - Rename to **Akvarell** (plugin, CLI, settings window, sockets, folders, release files), with a migration for existing installs. Keep the CoolerControl channel names unchanged.
 - Stable device UIDs (`uid_info`: the USB serial, or the plugin's device ID if there is none), in the same release as the rename. The installer moves the saved CoolerControl settings to the new UIDs (`internal/aqua/ccmigrate.go`; `akvarell migrate --check` shows the plan without changing anything).
 - LEAKSHIELD alarms: decoded 2026-12-22 (`re/PROTOCOL.md`); `akvarell ls alarms` and the plugin log's alarm messages are in (`internal/aqua/leakshield_alarms.go`), tested on hardware with the fill level warning.
 - The settings window stays Qt6.
 
 ### Release 2.1
-- Settings window rewrite from Qt6 to iced (Rust); prototype on `test/iced-window`. The LEAKSHIELD alarms' window part is built there.
+- The plugin page as a full settings screen: direct line to the plugin (done), then a tab per device in the window's layout, instant apply and the LEAKSHIELD alarms.
+- Ready for CoolerControl 5.3.0: its new plugin device UIDs, and installing plugins from its UI (needs a new manifest and packaging, once codifryed publishes the format).
+- Then decide: settings window rewrite from Qt6 to iced (Rust; prototype on `test/iced-window`), or keep the Qt window.
 - Active LEAKSHIELD alarms in CoolerControl: find out what a plugin can show there.
 - High Flow Next support (I don't own one yet).
 

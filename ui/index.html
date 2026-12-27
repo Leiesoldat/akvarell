@@ -149,6 +149,11 @@
   .fxrow input[type=range] { width: 14rem; }
   .fxrow input[type=number] { width: 4.5rem; }
   .fxrow .muted { color: rgb(var(--muted)); }
+  #readings { display: flex; flex-wrap: wrap; gap: .4rem; max-width: 50rem; margin: .75rem 0; }
+  #readings .rd { background: rgb(var(--bg-one)); border: 1px solid rgb(var(--border)); border-radius: .4rem;
+                  padding: .3rem .6rem; min-width: 7rem; }
+  #readings .rd span { display: block; color: rgb(var(--muted)); font-size: .8rem; }
+  #readings .rd b { font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -157,13 +162,15 @@
      title stands apart from it. -->
 <h1 style="font-size: 24px; font-weight: 700; line-height: 32px; margin: 0 0 .35rem;">Akvarell Settings</h1>
 <p class="lead">Lighting colors, ranges and options CoolerControl's lighting settings can't
-send. The settings window has them all in one place; "All Settings" below lists the same
-settings here.</p>
+send. <span id="lead-window">The settings window has them all in one place; "All Settings" below lists the same
+settings here.</span></p>
+
+<div id="readings" hidden></div>
 
 <div class="launch" id="window-bar">
   <div class="line">
     <strong>&#10697; Settings window</strong>
-    <span class="note" style="margin:0">Every lighting setting in one place, on this computer's desktop.</span>
+    <span class="note" style="margin:0" id="window-where">Every lighting setting in one place, on this computer's desktop.</span>
   </div>
   <div class="line" style="margin-top:.4rem">
     <button class="primary small" id="popout" title="Opens Akvarell's settings window on this computer's desktop">Open Settings Window</button>
@@ -236,7 +243,7 @@ settings here.</p>
 
 <details class="all" id="all">
   <summary><h2>All Settings</h2></summary>
-  <p class="note">Changes apply within a few seconds of saving; no restart needed.</p>
+  <p class="note" id="apply-note">Changes apply within a few seconds of saving; no restart needed.</p>
 
   <details class="card" id="lighting-card">
     <summary><h3>Lighting</h3></summary>
@@ -415,7 +422,55 @@ function americanKeys(cfg) {
   return t === s ? cfg : JSON.parse(t);
 }
 
+// --- The plugin itself, through CoolerControl's plugin data proxy (internal/service/pageapi.go):
+// answers come back at once, with live readings. live is whether that works here; without it
+// (an older CoolerControl, or the port taken by another program) the page reaches the plugin
+// through config.json, which the plugin looks at every 2 seconds.
+let live = false;
+let host = null; // the machine the plugin runs on, once it has said
+
+// CoolerControl's pluginFetch numbers its requests with crypto.randomUUID, which browsers only
+// have on https and localhost. Opened by address over plain http, as a headless machine often
+// is, pluginFetch would fail without this.
+if (window.crypto && !crypto.randomUUID) {
+  crypto.randomUUID = () => {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    return [...b].map((v, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + v.toString(16).padStart(2, '0')).join('');
+  };
+}
+
+// callPlugin sends one request and returns the plugin's answer. An answer that says the
+// request failed is thrown as an error, unless raw.
+async function callPlugin(req, timeoutMs = 32000, raw = false) {
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(undefined), timeoutMs); });
+  const res = await Promise.race([late, pluginFetch('/api', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req),
+  })]);
+  clearTimeout(timer);
+  if (!res || typeof res !== 'object') {
+    // Never sent again another way: the plugin may have carried it out.
+    throw new Error("The plugin didn't answer. Check that it's running, and its log.");
+  }
+  if (!res.ok && !raw) throw new Error(res.error || 'The plugin refused the request.');
+  return res;
+}
+
+// connect finds out whether the plugin answers directly.
+async function connect() {
+  if (live || !inCC || typeof pluginFetch !== 'function') return;
+  try {
+    host = (await callPlugin({ op: 'host' }, 4000)).host || {};
+    live = true;
+  } catch (e) {
+    console.info('Akvarell: no direct line to the plugin; using config.json:', e.message);
+  }
+}
+
 async function loadConfig() {
+  if (live) return normalize((await callPlugin({ op: 'get' })).settings || {});
   // force: the plugin itself adds the devices' current ranges to config.json, so the
   // library's cached copy can be out of date.
   if (typeof getPluginConfig === 'function') return normalize(await getPluginConfig(true));
@@ -437,6 +492,7 @@ async function sendRequest(field, value, drop = []) {
 }
 
 async function saveConfig(cfg) {
+  if (live) return callPlugin({ op: 'set', settings: cfg });
   if (typeof savePluginConfig === 'function') return savePluginConfig(cfg);
   if (inCC) {
     const ok = await ask({ type: 'saveConfig', body: cfg }, 'configSaved', 5000);
@@ -1537,6 +1593,9 @@ function collect() {
 async function reload() {
   status('Loading…');
   try {
+    await connect();
+    showHost();
+    pollReadings();
     config = await loadConfig();
     render();
     status('');
@@ -1618,7 +1677,7 @@ document.getElementById('save').onclick = async () => {
     await saveConfig(cfg);
     config = cfg;
     render(); // show what was saved, including the window's newer settings
-    status('Saved. The plugin applies it within a few seconds.', 'ok');
+    status(live ? 'Saved. The plugin is applying it now.' : 'Saved. The plugin applies it within a few seconds.', 'ok');
   } catch (e) {
     status(String(e.message || e), 'err');
   }
@@ -1627,11 +1686,55 @@ document.getElementById('reload').onclick = reload;
 
 const popout = document.getElementById('popout');
 const windowNote = document.getElementById('window-note');
-if (!LOCAL) {
-  // The window would open on the other computer's desktop: offer the list instead.
-  document.getElementById('window-bar').hidden = true;
-  document.getElementById('all').open = true;
+// showHost offers the settings window only where it can open: on the desktop of the machine
+// the plugin runs on. The plugin knows if there is one. Without its answer, go by the address,
+// which is wrong through an SSH tunnel (localhost, but another computer).
+function showHost() {
+  const known = host && typeof host.desktop === 'boolean';
+  const offer = known ? host.desktop : LOCAL;
+  document.getElementById('window-bar').hidden = !offer;
+  document.getElementById('lead-window').hidden = !offer;
+  if (!offer) document.getElementById('all').open = true;
+  if (offer && !LOCAL && host && host.name) {
+    document.getElementById('window-where').textContent =
+      `Opens on the desktop of ${host.name}, the computer with the devices.`;
+    popout.title = `Opens Akvarell's settings window on ${host.name}`;
+  }
+  if (live) {
+    document.getElementById('apply-note').textContent = 'Changes apply as soon as they are saved; no restart needed.';
+  }
 }
+
+// Live readings, while the page can be seen.
+const readingsBox = document.getElementById('readings');
+let readingsTimer = null;
+function renderReadings(readings) {
+  const shown = Object.entries(readings).filter(([, r]) => r && r.value !== null && r.value !== undefined)
+    .sort((a, b) => a[1].label.localeCompare(b[1].label, 'en', { numeric: true }));
+  readingsBox.hidden = !shown.length;
+  readingsBox.replaceChildren(...shown.map(([key, r]) => {
+    const el = document.createElement('div');
+    el.className = 'rd';
+    el.dataset.key = key;
+    el.append(Object.assign(document.createElement('span'), { textContent: r.label }),
+      Object.assign(document.createElement('b'), { textContent: `${r.value} ${r.unit}` }));
+    return el;
+  }));
+}
+async function pollReadings() {
+  clearTimeout(readingsTimer);
+  if (!live) return;
+  if (!document.hidden) {
+    try {
+      renderReadings((await callPlugin({ op: 'readings' }, 10000)).readings || {});
+    } catch (e) {
+      readingsBox.hidden = true; // no old values left standing
+    }
+  }
+  clearTimeout(readingsTimer); // another call may have started meanwhile
+  readingsTimer = setTimeout(pollReadings, 2000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollReadings(); });
 // showWindowNote sets the line under the button: kind is '', 'ok', 'warn' or 'err'; html is
 // built from escaped parts only.
 function showWindowNote(kind, html) {
@@ -1647,9 +1750,13 @@ popout.onclick = async () => {
   popout.disabled = true;
   showWindowNote('', 'Opening…');
   try {
-    await sendRequest('open_window', at);
-    showWindowNote('', 'Requested; the window opens in a few seconds…');
     let result = null;
+    if (live) {
+      result = (await callPlugin({ op: 'open_window' })).window;
+    } else {
+      await sendRequest('open_window', at);
+      showWindowNote('', 'Requested; the window opens in a few seconds…');
+    }
     for (let i = 0; i < 10 && !result; i++) { // the plugin checks the file every 2 seconds
       await new Promise(r => setTimeout(r, 1500));
       const c = await loadConfig();
@@ -1715,8 +1822,9 @@ for (const [key, label] of RESET_DEVICES) {
     resetNote.style.color = '';
     resetNote.textContent = `Resetting the ${label}…`;
     try {
-      await sendRequest('usb_reset', { device: key, at });
       let result = null;
+      if (live) result = await callPlugin({ op: 'usb_reset', device: key }, undefined, true); // .error if it failed
+      else await sendRequest('usb_reset', { device: key, at });
       // The plugin checks the file every 2 seconds, then waits until the device is back on
       // the bus (up to 15 s): the buttons stay disabled until then.
       for (let i = 0; i < 22 && !result; i++) {
@@ -1787,8 +1895,9 @@ async function fetchLog() {
   logNote.style.color = '';
   logNote.textContent = 'Asking the plugin…';
   try {
-    await sendRequest('log_request', at, ['log_result']);
     let result = null;
+    if (live) result = { lines: (await callPlugin({ op: 'log' })).log };
+    else await sendRequest('log_request', at, ['log_result']);
     for (let i = 0; i < 10 && !result; i++) { // the plugin checks the file every 2 seconds
       await new Promise(r => setTimeout(r, 1000));
       const c = await loadConfig();
@@ -1905,8 +2014,9 @@ async function bkRequest(op) {
   bkNote.textContent = op.action === 'restore' ? 'Restoring…' : op.action === 'now' ? 'Backing up…' : 'Asking the plugin…';
   document.querySelectorAll('#backup-box button').forEach(b => { b.disabled = true; });
   try {
-    await sendRequest('backup_request', {...op, at}, ['backup_result']);
     let result = null;
+    if (live) result = (await callPlugin({ op: 'backup', backup: {...op, at} })).backup;
+    else await sendRequest('backup_request', {...op, at}, ['backup_result']);
     for (let i = 0; i < 30 && !result; i++) { // the plugin checks the file every 2 seconds
       await new Promise(r => setTimeout(r, 1000));
       const c = await loadConfig();

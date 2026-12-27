@@ -298,6 +298,21 @@ Akvarell's page in CoolerControl (the plugins list → Akvarell) has:
 - the **ranges** (below) and the Farbwerk options, under **All Settings**;
 - the **Plugin log**.
 
+With CoolerControl 4.2 or newer the page also shows live readings and applies changes as soon as
+they're saved.
+
+### Remote and headless systems
+
+The plugin page needs no desktop on the machine with the devices: open CoolerControl's web UI in
+a browser on any computer and go to Akvarell's page. The **Open Settings Window** button only shows
+where that machine has a desktop to open it on. How to reach the web UI from another computer is in
+[CoolerControl's documentation](https://docs.coolercontrol.org/daemon/).
+
+The page reaches the plugin through CoolerControl, for signed-in users, over port 11995 on
+127.0.0.1; the plugin turns down connections there from any program that doesn't run as root. If
+another program uses the port, change it under `[proxy]` in the plugin's `manifest.toml` and restart
+coolercontrold.
+
 ### Ranges page
 
 CoolerControl's lighting settings send a mode and colors but no range, so ranges are set in the
@@ -548,12 +563,12 @@ for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
 averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.0** (this release): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
+**2.0**: aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
 and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
-**2.1** (planned): a new settings window, with the LEAKSHIELD's alarms as the first of
-CoolerControl's functions in it; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
-today) and a settings window tab, once there's one to test with.
+**2.1** (in progress): the plugin page as a full settings screen, for remote and headless systems
+too: live readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
+today) and a tab of its own, once there's one to test with.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only.

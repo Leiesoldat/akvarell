@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.1.0 (in progress)
+
+### New
+- **The plugin page talks to the plugin directly** through CoolerControl's plugin data proxy
+  (CoolerControl 4.2 or newer), so it works fully in a browser, on another computer and on a
+  machine without a desktop: live readings, settings applied as soon as they're saved, and
+  answers at once for the log, backups and USB resets. The plugin accepts only root (as
+  CoolerControl runs) on the port this uses, 127.0.0.1:11995. If the direct line isn't
+  available, the page works as before.
+
+### Fixed
+- The page offers the settings window only when the machine with the devices has a desktop it
+  can open on. It went by the address before, which was wrong through an SSH tunnel.
+
 ## 2.0.0
 
 ### Changed
