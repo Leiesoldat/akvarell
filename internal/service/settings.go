@@ -484,23 +484,11 @@ func handleWindowRequest(path string, at int64, openWindow func() error, copies 
 	res := &aqua.WindowResult{At: at}
 	age := time.Since(time.UnixMilli(at))
 	if age < windowRequestMaxAge && age > -windowRequestMaxAge {
-		if err := openWindow(); err != nil {
-			log.Printf("settings window: %v", err)
-			res.Error = err.Error()
-		} else {
-			log.Printf("settings window: opened")
-		}
+		res = openWindowResult(openWindow, copies)
+		res.At = at
 	} else {
 		log.Printf("settings window: ignoring a request from %v ago", age.Round(time.Second))
 		res.Error = "the request was too old (saved while the plugin wasn't running?)"
-	}
-	if copies != nil {
-		res.Program, res.Others = copies()
-		if len(res.Others) > 0 {
-			log.Printf("settings window: more than one copy found; started %s, also found %s "+
-				"(keep one: the button prefers ~/AppImages, then ~/Applications, then ~/.local/bin)",
-				res.Program, strings.Join(res.Others, ", "))
-		}
 	}
 	err := aqua.UpdateSettings(path, func(st *aqua.Settings) error {
 		if st.OpenWindow == at {
@@ -512,6 +500,27 @@ func handleWindowRequest(path string, at int64, openWindow func() error, copies 
 	if err != nil {
 		log.Printf("settings window: clearing the request: %v", err)
 	}
+}
+
+// openWindowResult opens the settings window and says how it went, naming any other copies of
+// the window it found (copies may be nil).
+func openWindowResult(openWindow func() error, copies func() (string, []string)) *aqua.WindowResult {
+	res := &aqua.WindowResult{}
+	if err := openWindow(); err != nil {
+		log.Printf("settings window: %v", err)
+		res.Error = err.Error()
+	} else {
+		log.Printf("settings window: opened")
+	}
+	if copies != nil {
+		res.Program, res.Others = copies()
+		if len(res.Others) > 0 {
+			log.Printf("settings window: more than one copy found; started %s, also found %s "+
+				"(keep one: the button prefers ~/AppImages, then ~/Applications, then ~/.local/bin)",
+				res.Program, strings.Join(res.Others, ", "))
+		}
+	}
+	return res
 }
 
 // pluginStarted is when the plugin started: settings saved before then are applied as the

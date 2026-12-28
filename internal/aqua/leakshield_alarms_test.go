@@ -221,3 +221,14 @@ func TestLSStatusInterrupted(t *testing.T) {
 		t.Errorf("device gone: %v", err)
 	}
 }
+
+func TestLSStatusLevel(t *testing.T) {
+	for active, want := range map[byte]int{
+		0: LevelOK, lsAlarmFillWarn: LevelWarning, lsAlarmLeakRate: LevelWarning, lsAlarmLeakPumpTime: LevelWarning,
+		lsAlarmFill: LevelAlarm, lsAlarmFill | lsAlarmFillWarn: LevelAlarm, 0x40: LevelAlarm,
+	} {
+		if got := (LSStatus{active: active}).Level(); got != want {
+			t.Errorf("0x%02x: level %d, want %d", active, got, want)
+		}
+	}
+}

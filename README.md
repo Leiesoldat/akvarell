@@ -245,7 +245,7 @@ aquasuite fills the D5 Next's eight and the Farbwerk's four software sensors fro
 plugin does instead, once a second, from a source you choose per sensor: the CPU or GPU
 temperature, or any temperature sensor the system lists (hwmon: NVMe drives, the motherboard,
 the D5 Next's coolant temperature, ...). Choose them in the settings window (D5 Next →
-Software sensors, Farbwerk → Software sensors) or on the plugin page under All Settings.
+Software sensors, Farbwerk → Software sensors) or on the plugin page (the D5 Next's and Farbwerk's tabs).
 
 - The D5 Next keeps a value about 15 seconds, so a sensor goes back to unset when its source
   has no reading or the plugin stops. The kernel driver shows them read-only as "Virtual sensor
@@ -290,18 +290,34 @@ CLI keeps them (`akvarell d5 effects`, `akvarell ls effects`):
 
 Akvarell's page in CoolerControl (the plugins list → Akvarell) has:
 
-- the **Open Settings Window** button, and a **Device not responding?** box that resets a
-  device's USB connection;
-- **lighting**: tick **Set here** for an output, pick the mode and its colors, and save (the
-  same as the window's Set here). Save writes only what you changed on the page, so changes
-  made in the window meanwhile are kept;
-- the **ranges** (below) and the Farbwerk options, under **All Settings**;
-- the **Plugin log**.
+- **D5 Next**: its readings, and the pump ring, the RGBpx LED and the software sensors laid out as in the
+  settings window: mode list with previews, color wheel, data source, effect settings, Strips and
+  brightness. Changes apply on their own, about 2 seconds after the last edit.
+- **LEAKSHIELD** and **Farbwerk**: tick **Set here** for an output, pick the mode and its colors, and
+  press **Save** (these tabs get the same layout next). Save writes only what you changed on the
+  page, so changes made in the window meanwhile are kept.
+- **Backups** and the **Plugin log**.
+- **More**: the load modes, the ranges (below) and the High Flow Next.
+
+The buttons at the top open the settings window and reset a device's USB connection. With
+CoolerControl 4.2 or newer the page shows live readings and applies changes at once.
+
+### Remote and headless systems
+
+The plugin page needs no desktop on the machine with the devices: open CoolerControl's web UI in
+a browser on any computer and go to Akvarell's page. The **Settings window** button only shows
+where that machine has a desktop to open it on. How to reach the web UI from another computer is in
+[CoolerControl's documentation](https://docs.coolercontrol.org/daemon/).
+
+The page reaches the plugin through CoolerControl, for signed-in users, over port 11995 on
+127.0.0.1; the plugin turns down connections there from any program that doesn't run as root. If
+another program uses the port, change it under `[proxy]` in the plugin's `manifest.toml` and restart
+coolercontrold.
 
 ### Ranges page
 
 CoolerControl's lighting settings send a mode and colors but no range, so ranges are set in the
-settings window or under **All Settings** on the plugin page:
+settings window, or on the plugin page (**More**; the Farbwerk's on its own tab):
 
 - **Farbwerk temperature modes**: each output's range in °C.
 - **Blend and sensor modes** (CLI): per output, in the sensor's unit; empty = the default.
@@ -388,7 +404,7 @@ aquasuite modes, but show at a glance what the PC is doing and that the plugin i
   color.
 - **Adjustable:** the busy threshold (1–100%) and how many seconds the load is averaged over
   (0–300; 0 follows each sample) can be set per mode, in the settings window (shown while an
-  output is in System Load or Gaming Load) or on the plugin page (All Settings → Load modes).
+  output is in System Load or Gaming Load) or on the plugin page (the same way on the D5 Next's tab, for the others under More → Load modes).
   They're shared by every output in that mode and saved as `"load"` in the plugin's settings:
   `"load": {"sysload": {"threshold": 70, "smoothing": 15}, "status": {"threshold": 30}}`.
 - The GPU load comes from an AMD GPU (`gpu_busy_percent` of the amdgpu card with the most VRAM,
@@ -488,13 +504,13 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 
 ## Troubleshooting
 
-- **Plugin log**: open **Plugin log** at the bottom of Akvarell's plugin page in CoolerControl
-  (its last 200 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-akvarell.service -b`
+- **Plugin log**: open the **Plugin log** tab of Akvarell's plugin page in CoolerControl
+  (its last 1000 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-akvarell.service -b`
   for the whole boot. It logs every lighting request with its channel.
 - **A device answers "broken pipe" to everything**: its USB control interface has hung (seen
   on the Farbwerk, which also stops taking software sensor values). Reset its USB connection
-  with the red **Reset USB** button in the settings window, or the **Device not responding?**
-  box on the plugin page. Or from a terminal with its USB ID from the
+  with the red **Reset USB** button in the settings window, or the **Reset USB** button
+  on the plugin page. Or from a terminal with its USB ID from the
   [device table](#akvarell), e.g. for the Farbwerk:
 
   ```
@@ -522,8 +538,15 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 
 The LEAKSHIELD watches for leaks and a low fill level by itself and can act on it, also with
 no program running: sound its buzzer, press the computer's power switch (short or long) or send
-a keyboard shortcut. `akvarell ls alarms` shows these
-settings, as on aquasuite's Alarms page, and `akvarell ls alarms set` changes them:
+a keyboard shortcut.
+
+The plugin page has these settings under **LEAKSHIELD → Alarms**, as on aquasuite's Alarms page.
+Nothing is written before you press Apply, which lists the changes first. An active alarm shows at
+the top of the page, on every tab. The alarms can be changed only on the page (signed in to
+CoolerControl) or with `sudo`, not from the settings window, whose connection any program of
+yours could use.
+
+`akvarell ls alarms` shows the same settings, and `akvarell ls alarms set` changes them:
 
 ```
 sudo ~/.local/bin/akvarell ls alarms
@@ -536,7 +559,31 @@ or `shortcut:<keys>` (for example `shortcut:win+l`). `akvarell ls alarms help` l
 the names and values. With no action on both leak alarms, a leak doesn't switch the computer off; the
 command points that out.
 
-The plugin log says when an alarm starts and ends. The settings window gets the alarms in 2.1.
+The plugin log says when an alarm starts and ends.
+
+**An alert in CoolerControl** can notify you of an alarm while the plugin page is closed. A plugin
+can't raise one itself, so you make it once, on the LEAKSHIELD's **Alarm Status** sensor. The sensor
+shows the alarms as a number:
+
+| Alarm Status | Meaning |
+|---|---|
+| 0 | No data: the plugin or the LEAKSHIELD stopped reporting |
+| 1 | All is well |
+| 5 | A warning is active (leak or fill level) |
+| 10 | An alarm is active (fill level, or one Akvarell doesn't know) |
+
+So the alert has to go off at 5 and 10, and at 0. In CoolerControl's Alerts,
+make a new alert, pick the LEAKSHIELD's Alarm Status as its source and set:
+
+| Setting | Value | Why |
+|---|---|---|
+| Greater Than | 4 | Goes off for a warning (5) or an alarm (10). For alarms only, use 9 |
+| Less Than | 1 | Goes off when there's no data (0) |
+| Condition Triggered Longer Than | 5 seconds | Skips the short gap while the plugin starts |
+| Shutdown on Activation | off | It would also shut the computer down when there's no data |
+
+Type the two limits in: the sliders move in steps of 100. The notification shows in the
+CoolerControl app or in a browser signed in to it. With neither open, nobody is told.
 
 **Check the settings after changing them, and don't rely on this alone to protect your
 computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be
@@ -556,12 +603,21 @@ for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
 averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.0** (this release): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
+**2.0**: aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
 and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
-**2.1** (planned): a new settings window, with the LEAKSHIELD's alarms as the first of
-CoolerControl's functions in it; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
-today) and a settings window tab, once there's one to test with.
+**2.1**: the plugin page as a full settings screen, for remote and headless systems too: live
+readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms, with a sensor
+for CoolerControl's alerts. See [CHANGELOG.md](CHANGELOG.md).
+
+**2.2** (planned): the settings window rewritten from Qt6 to iced (Rust).
+
+**Waiting for CoolerControl**: the plugin making the alert on the LEAKSHIELD's alarms by itself. It
+depends on CoolerControl's planned way of granting plugins an access token. Also installing
+Akvarell from CoolerControl's UI, once its new plugin format is out.
+
+**Once there's one to test with**: High Flow Next: choosing the effect (only the color can be set
+today) and a tab of its own.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only.

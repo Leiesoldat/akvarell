@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -150,12 +151,23 @@ type LSAlarmSetting struct {
 	Name   string // as in "ls alarms set"
 	Label  string
 	Values string // what it takes
-	get    func(cfg []byte) string
-	set    func(cfg []byte, v string) error
+	// For a settings page: LSSwitch, LSNumber (whole, Min to Max, in Unit) or LSAction.
+	Kind     string
+	Min, Max int
+	Unit     string
+
+	get func(cfg []byte) string
+	set func(cfg []byte, v string) error
 }
 
+const (
+	LSSwitch = "switch"
+	LSNumber = "number"
+	LSAction = "action"
+)
+
 func lsBit(name, label string, off int, bit byte, inverted bool) LSAlarmSetting {
-	return LSAlarmSetting{Name: name, Label: label, Values: "on|off",
+	return LSAlarmSetting{Name: name, Label: label, Values: "on|off", Kind: LSSwitch,
 		get: func(cfg []byte) string {
 			if (cfg[off]&bit == bit) != inverted {
 				return "on"
@@ -180,6 +192,7 @@ func lsBit(name, label string, off int, bit byte, inverted bool) LSAlarmSetting 
 // seen in captures.
 func lsNumber(name, label, unit string, off int, scale float64, lo, hi int) LSAlarmSetting {
 	return LSAlarmSetting{Name: name, Label: label, Values: fmt.Sprintf("%d-%d %s", lo, hi, unit),
+		Kind: LSNumber, Min: lo, Max: hi, Unit: unit,
 		get: func(cfg []byte) string {
 			return fmt.Sprintf("%.0f %s", float64(be16(cfg[off:]))/scale, unit)
 		},
@@ -195,6 +208,7 @@ func lsNumber(name, label, unit string, off int, scale float64, lo, hi int) LSAl
 
 // lsPumpTime is the one trigger in a single byte.
 var lsPumpTime = LSAlarmSetting{Name: "leak-pump-time", Label: "  daily pump time above", Values: "1-240 s",
+	Kind: LSNumber, Min: 1, Max: 240, Unit: "s",
 	get: func(cfg []byte) string { return fmt.Sprintf("%d s", cfg[lsOffPumpTime]) },
 	set: func(cfg []byte, v string) error {
 		n, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(v, "s")))
@@ -206,7 +220,7 @@ var lsPumpTime = LSAlarmSetting{Name: "leak-pump-time", Label: "  daily pump tim
 	}}
 
 func lsAction(name, label string, off int) LSAlarmSetting {
-	return LSAlarmSetting{Name: name, Label: label, Values: "none|power-short|power-long|shortcut:<keys>",
+	return LSAlarmSetting{Name: name, Label: label, Values: "none|power-short|power-long|shortcut:<keys>", Kind: LSAction,
 		get: func(cfg []byte) string { return lsActionText(cfg[off : off+4]) },
 		set: func(cfg []byte, v string) error {
 			if err := lsPutAction(cfg[off:off+4], v); err != nil {
@@ -262,6 +276,13 @@ func lsSetAlarms(cfg []byte, changes []string) error {
 // LSNoLeakAction reports whether neither of the leak alarms does anything (a leak is then only
 // shown by the device).
 func LSNoLeakAction(cfg []byte) bool { return cfg[lsOffAlarm1Act] == 0 && cfg[lsOffAlarm2Act] == 0 }
+
+// Config reads the config report.
+func (l *Leakshield) Config() ([]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.readConfig()
+}
 
 // SetAlarms changes alarm settings ("name=value") and returns the config as written.
 func (l *Leakshield) SetAlarms(changes []string) ([]byte, error) {
@@ -333,6 +354,28 @@ func (s LSStatus) Active() []string {
 		out = append(out, fmt.Sprintf("another alarm (0x%02x)", rest))
 	}
 	return out
+}
+
+// Alarm levels, for CoolerControl's "Alarm Status" sensor. No data is a level of its own, and
+// 0, the value CoolerControl fills in when a plugin stops answering, so an alert on the sensor
+// notices that too. The gaps leave room for an alert's limits: "less than 1, greater than 4".
+const (
+	LevelNoData  = 0
+	LevelOK      = 1
+	LevelWarning = 5
+	LevelAlarm   = 10
+)
+
+// Level is the most serious active alarm's level. One that isn't known counts as an alarm.
+func (s LSStatus) Level() int {
+	const warnings = lsAlarmFillWarn | lsAlarmLeak
+	switch {
+	case s.active&^warnings != 0:
+		return LevelAlarm
+	case s.active != 0:
+		return LevelWarning
+	}
+	return LevelOK
 }
 
 func parseLSStatus(b []byte) (LSStatus, bool) {
@@ -407,6 +450,21 @@ func ReadLSStatus() (LSStatus, error) {
 	return r.next()
 }
 
+// lsLast is the last status report WatchLSAlarms got.
+var lsLast struct {
+	sync.Mutex
+	s  LSStatus
+	at time.Time
+}
+
+// LastLSStatus is the LEAKSHIELD's status as WatchLSAlarms last got it, false if that's not
+// from the last few seconds (it isn't connected, or isn't watched).
+func LastLSStatus() (LSStatus, bool) {
+	lsLast.Lock()
+	defer lsLast.Unlock()
+	return lsLast.s, !lsLast.at.IsZero() && time.Since(lsLast.at) < 2*lsStatusWait
+}
+
 // WatchLSAlarms logs each alarm of the LEAKSHIELD when it starts and ends, until stop is closed.
 func WatchLSAlarms(stop <-chan struct{}) {
 	watchLSAlarms(stop, func() (lsStatusSource, error) { return openLSStatus() }, 5*time.Second)
@@ -435,6 +493,9 @@ func watchLSAlarms(stop <-chan struct{}, open func() (lsStatusSource, error), re
 					break
 				}
 				failed = false
+				lsLast.Lock()
+				lsLast.s, lsLast.at = s, time.Now()
+				lsLast.Unlock()
 				now := s.Active()
 				for _, a := range now {
 					if !slices.Contains(active, a) {

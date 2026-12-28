@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -67,8 +68,19 @@ func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
 		rep.Message = "Backed up to " + filepath.Base(path)
 		log.Printf("backup: manual backup %s", filepath.Base(path))
 	case "restore":
-		name := filepath.Base(op.File) // a name in the backup folder, nothing else
-		b, err := aqua.ReadBackup(filepath.Join(aqua.BackupDir(), name))
+		// Only one of the backups in the folder: its path comes from the list, not from the request.
+		list, err := aqua.ListBackups(aqua.BackupDir())
+		if err != nil {
+			fail(err)
+			break
+		}
+		i := slices.IndexFunc(list, func(f aqua.BackupFile) bool { return f.Name == op.File })
+		if i < 0 {
+			fail(fmt.Errorf("there's no backup %q", op.File))
+			break
+		}
+		name := list[i].Name
+		b, err := aqua.ReadBackup(list[i].Path)
 		if err != nil {
 			fail(err)
 			break

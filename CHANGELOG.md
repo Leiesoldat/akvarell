@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.0
+
+### New
+- **The plugin page talks to the plugin directly** through CoolerControl's plugin data proxy
+  (CoolerControl 4.2 or newer), so it works fully in a browser, on another computer and on a
+  machine without a desktop: live readings, settings applied as soon as they're saved, and
+  answers at once for the log, backups and USB resets. The plugin accepts only root (as
+  CoolerControl runs) on the port this uses, 127.0.0.1:11995. If the direct line isn't
+  available, the page works as before.
+- **The plugin page has a tab per device** that looks and works like the settings window: mode list
+  with previews, color wheel, LED row, data source, every effect setting, Strips and brightness,
+  and for the Farbwerk each output's temperature range, strip type, refresh speed and fading
+  effect with its curve. Changes apply on their own, and it all fits a phone's screen.
+- **LEAKSHIELD alarms on the plugin page:** the leak, fill level and system alarms' limits, actions
+  and buzzer, written when you press Apply. An active alarm shows at the top of every tab, and the
+  LEAKSHIELD's readings include the fill level.
+- **Alarm Status**, a sensor on the LEAKSHIELD in CoolerControl, for an alert on its alarms: 0 no data,
+  1 no alarm, 5 warning, 10 alarm. The README says how to set the alert up.
+- The plugin log on the page fills the page's height and goes back up to 1000 lines (200 before).
+
+### Fixed
+- The page offers the settings window only when the machine with the devices has a desktop it
+  can open on. It went by the address before, which was wrong through an SSH tunnel.
+
 ## 2.0.1
 
 A security update: **update from 1.2.0 or 2.0.0.**
