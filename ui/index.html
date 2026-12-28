@@ -217,6 +217,18 @@
   .ak-rbar b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: rgb(var(--text)); }
   .ak-limit { width: 100%; height: 48px; cursor: pointer; }
   .ak-more { margin-top: .75rem; }
+  .ak-alarms { margin-top: .5rem; }
+  .ak-alarms select, .ak-act { max-width: 100%; justify-self: start; }
+  .ak-act { display: grid; gap: .4rem; }
+  .ak-alarms > .ak-soft { opacity: .55; }
+  .ak-alarms > .ak-changed { color: rgb(var(--accent)); }
+  .ak-apply { position: sticky; bottom: .5rem; border-color: rgb(var(--accent)); z-index: 2; }
+  .ak-apply ul { margin: .4rem 0; padding-left: 1.2rem; list-style: disc; }
+  .ak-apply .ak-line { margin-top: .6rem; }
+  .ak-apply .primary { padding: .4rem 1.1rem; }
+  .ak-active { color: rgb(var(--err)); }
+  #alarm-now { background: rgb(var(--err) / .18); border: 1px solid rgb(var(--err)); border-radius: .5rem; color: rgb(var(--text));
+               font-weight: 600; padding: .6rem .9rem; margin: .6rem 0; max-width: 74rem; }
   .ak-more select { max-width: 100%; justify-self: start; }
   .ak-more .ak-lab { max-width: 11rem; }
   .ak-curve { width: 100%; height: 170px; cursor: ns-resize; touch-action: none; }
@@ -276,6 +288,8 @@
   <button class="small" id="reload" title="Read the settings from the plugin again">Reload</button>
 </div>
 
+<div id="alarm-now" role="alert" hidden></div>
+
 <div class="launch" id="window-bar" hidden>
   <div class="line">
     <strong>&#10697; Settings window</strong>
@@ -327,8 +341,15 @@
 
 <div id="tab-leakshield" role="tabpanel" hidden>
   <div class="ak-readings" data-device="leakshield"></div>
-  <div id="sub-leakshield"></div>
-  <div class="ak-box" id="ls-strip"></div>
+  <div class="ak-tabs ak-subtabs" id="ls-tabs" role="tablist">
+    <button class="ak-tab" role="tab" aria-controls="sub-lslight">Lighting</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-lsalarms">Alarms</button>
+  </div>
+  <div id="sub-lslight" role="tabpanel">
+    <div id="sub-leakshield"></div>
+    <div class="ak-box" id="ls-strip"></div>
+  </div>
+  <div id="sub-lsalarms" role="tabpanel" hidden></div>
 </div>
 
 <div id="tab-farbwerk" role="tabpanel" hidden>
@@ -1099,6 +1120,7 @@ async function reload() {
     render();
     loadTabs(config);
     showDevices();
+    if (!document.getElementById('sub-lsalarms').hidden) loadAlarms();
     status('');
   } catch (e) {
     render();
@@ -2286,6 +2308,180 @@ function applyEditsNow() {
 document.documentElement.addEventListener('mouseleave', () => { if (pending()) applyEditsNow(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && pending()) applyEditsNow(); });
 
+// ---- The LEAKSHIELD's alarms. They protect the computer, so unlike the lighting nothing here is
+// written before Apply, which says what it changes first.
+
+const alarms = { list: null, edits: {}, now: null, error: '', busy: false }; // list: as the device has them; edits: by name
+const ALARM_KEYS = [...'abcdefghijklmnopqrstuvwxyz', ...'1234567890', ...Array.from({ length: 12 }, (_, i) => `f${i + 1}`)];
+const ALARM_ACTIONS = [['none', 'None'], ['power-short', 'Press the power switch (short)'], ['power-long', 'Press the power switch (long)'], ['shortcut', 'Keyboard shortcut']];
+// As on aquasuite's Alarms page: a box per kind, with a row per setting (its name in the CLI).
+const ALARM_BOXES = [
+  ['Leak warning', 'Starts when the leak rate or the time the pump runs in a day goes above its limit.', [
+    ['leak', 'Leak warning'], ['leak-rate', 'Leak rate above'], ['leak-pump-time', 'Daily pump time above'], ['leak-action', 'Action'], ['leak-buzzer', 'Buzzer']]],
+  ['Leak alarms', 'These are always on and have no limits to set: the LEAKSHIELD decides when they start.', [
+    ['alarm1-action', 'Alarm 1 (minor leaks)'], ['alarm2-action', 'Alarm 2 (large leaks)']]],
+  ['Fill level warning', '', [
+    ['fill-warning', 'Fill level warning'], ['fill-warning-level', 'Below'], ['fill-warning-action', 'Action'], ['fill-warning-buzzer', 'Buzzer']]],
+  ['Fill level alarm', '', [
+    ['fill-alarm', 'Fill level alarm'], ['fill-alarm-level', 'Below'], ['fill-alarm-action', 'Action'], ['fill-alarm-buzzer', 'Buzzer']]],
+  ['System and buzzer', '', [
+    ['system-action', 'System alarms: action'], ['buzzer', 'Alarm buzzer (all alarms)'], ['buzzer-until-confirmed', 'Buzzer until confirmed'], ['standby-actions', 'Alarm actions in standby']]],
+];
+// Settings that count only while their alarm is on.
+const ALARM_PART_OF = { 'leak-rate': 'leak', 'leak-pump-time': 'leak', 'leak-action': 'leak', 'leak-buzzer': 'leak',
+  'fill-warning-level': 'fill-warning', 'fill-warning-action': 'fill-warning', 'fill-warning-buzzer': 'fill-warning',
+  'fill-alarm-level': 'fill-alarm', 'fill-alarm-action': 'fill-alarm', 'fill-alarm-buzzer': 'fill-alarm' };
+const alarmTitle = name => { const box = ALARM_BOXES.find(b => b[2].some(x => x[0] === name)), label = box[2].find(x => x[0] === name)[1];
+  const of = ALARM_PART_OF[name]; return of ? `${{ leak: 'Leak warning', 'fill-warning': 'Fill level warning', 'fill-alarm': 'Fill level alarm' }[of]}: ${label.toLowerCase()}`
+    : label; };
+const alarmWas = name => (alarms.list.find(a => a.name === name) || {}).value || '';
+const alarmValue = name => alarms.edits[name] ?? alarmWas(name);
+const alarmChanges = () => alarms.list ? Object.keys(alarms.edits).filter(n => alarms.edits[n] !== alarmWas(n)) : [];
+const alarmText = v => { const [a, keys] = v.split(':'), known = ALARM_ACTIONS.find(x => x[0] === a); return known ? known[1].toLowerCase() + (keys ? ` ${keys}` : '') : v; };
+const doesSomething = v => v !== 'none';
+
+async function loadAlarms() {
+  if (alarms.busy) return;
+  alarms.error = '';
+  if (!alarms.list) buildAlarms(); // says it's reading them
+  if (!live) {
+    alarms.list = null;
+    alarms.error = "The alarms need the page's direct line to the plugin (CoolerControl 4.2 or newer).";
+  } else {
+    try {
+      alarms.list = (await callPlugin({ op: 'alarms' })).alarms;
+    } catch (e) {
+      alarms.list = null;
+      alarms.error = String(e.message || e);
+    }
+  }
+  alarms.edits = {};
+  buildAlarms();
+}
+function buildAlarms() {
+  const root = document.getElementById('sub-lsalarms');
+  alarms.parts = {};
+  if (!alarms.list) {
+    root.replaceChildren(h('div', { class: 'ak-box' }, h('p', { class: 'ak-note' }, alarms.error || 'Reading the alarms…'),
+      h('button', { class: 'small', style: 'margin-top:.6rem', onclick: loadAlarms }, 'Try again')));
+    return;
+  }
+  const status = h('div', { class: 'ak-box' });
+  const boxes = ALARM_BOXES.map(([title, note, rows]) => h('div', { class: 'ak-box' }, h('h3', { class: 'ak-h' }, title),
+    note ? h('p', { class: 'ak-note' }, note) : null, h('div', { class: 'ak-opts ak-alarms' }, ...rows.flatMap(([name, label]) => alarmRow(name, label)))));
+  const noAction = h('p', { class: 'ak-warn' }, "⚠ Neither leak alarm has an action, so a leak doesn't switch the computer off.");
+  boxes[1].append(noAction);
+  const changes = h('ul'), danger = h('p', { class: 'ak-warn' }), note = h('span', { class: 'ak-note' });
+  const apply = h('button', { class: 'primary', onclick: applyAlarms }, 'Apply'), discard = h('button', { class: 'small', onclick: () => { alarms.edits = {}; buildAlarms(); } }, 'Discard');
+  const bar = h('div', { class: 'ak-box ak-apply' }, h('strong', {}, 'Not applied yet'), changes, danger, h('div', { class: 'ak-line' }, apply, discard, note));
+  Object.assign(alarms, { status, noAction, changes, danger, apply, discard, note, bar });
+  root.replaceChildren(status, ...boxes, bar, h('p', { class: 'ak-note' },
+    "The LEAKSHIELD evaluates these and acts by itself, also with no program running. Check them after changing something, and don't rely on this alone to protect your computer: a real leak can't be tested."));
+  syncAlarms();
+  showAlarmsNow();
+}
+function alarmRow(name, label) {
+  const a = alarms.list.find(x => x.name === name);
+  if (!a) return [];
+  const put = v => { alarms.edits[name] = v; syncAlarms(); };
+  let els;
+  if (a.kind === 'switch') {
+    const sw = pill(label, a.value === 'on', on => put(on ? 'on' : 'off'));
+    sw.classList.add('ak-wide');
+    els = [sw];
+  } else if (a.kind === 'number') {
+    const n = h('input', { type: 'number', class: 'ak-num', min: a.min, max: a.max, step: 1, 'aria-label': alarmTitle(name) });
+    n.value = parseInt(a.value, 10);
+    n.addEventListener('change', () => {
+      const v = Math.round(Number(n.value));
+      if (n.value.trim() === '' || !Number.isFinite(v)) { n.value = parseInt(alarmValue(name), 10); return; }
+      n.value = clamp(v, a.min, a.max);
+      put(`${n.value} ${a.unit}`);
+    });
+    els = [h('span', { class: 'ak-lab' }, label), inLine(n, `${a.unit} (${a.min}–${a.max})`)];
+  } else els = [h('span', { class: 'ak-lab' }, label), alarmAction(a, put)];
+  alarms.parts[name] = els;
+  return els;
+}
+// alarmAction chooses an action: "none", "power-short", "power-long" or "shortcut:win+l".
+function alarmAction(a, put) {
+  const [action, keys = ''] = a.value.split(':'), ps = keys.split('+'), known = ALARM_ACTIONS.some(x => x[0] === action);
+  const what = h('select', { 'aria-label': alarmTitle(a.name) }, known ? null : h('option', { value: a.value }, a.value),
+    ...ALARM_ACTIONS.map(([v, t]) => h('option', { value: v }, t)));
+  what.value = known ? action : a.value;
+  const mods = ['ctrl', 'alt', 'shift', 'win'].map(m => { const b = h('input', { type: 'checkbox', checked: action === 'shortcut' ? ps.includes(m) : m === 'win' }); return { m, b, el: h('label', { class: 'ak-sw' }, b, m[0].toUpperCase() + m.slice(1)) }; });
+  const last = ps[ps.length - 1], other = action === 'shortcut' && !ALARM_KEYS.includes(last);
+  const key = h('select', { 'aria-label': 'Key' }, other ? h('option', { value: '' }, last) : null, ...ALARM_KEYS.map(k => h('option', { value: k }, k.toUpperCase())));
+  key.value = other ? '' : ALARM_KEYS.includes(last) ? last : 'l';
+  const line = h('div', { class: 'ak-line' }, ...mods.map(x => x.el), h('span', {}, '+'), key);
+  const changed = () => {
+    line.hidden = what.value !== 'shortcut';
+    if (what.value !== 'shortcut') put(what.value);
+    else put(key.value ? `shortcut:${[...['win', 'alt', 'shift', 'ctrl'].filter(m => mods.find(x => x.m === m).b.checked), key.value].join('+')}` : a.value); // the device's order
+  };
+  for (const el of [what, key, ...mods.map(x => x.b)]) el.addEventListener('change', changed);
+  line.hidden = what.value !== 'shortcut';
+  return h('div', { class: 'ak-act' }, what, line);
+}
+// startsNow is the fill level alarms that the changes would set off at the level it has now.
+function startsNow() {
+  if (!alarms.now) return [];
+  return ['fill-warning', 'fill-alarm'].filter(n => alarmChanges().some(c => c === n || ALARM_PART_OF[c] === n)
+    && alarmValue(n) === 'on' && parseInt(alarmValue(`${n}-level`), 10) > alarms.now.fill);
+}
+function syncAlarms() {
+  if (!alarms.list) return;
+  const changed = alarmChanges();
+  for (const [name, els] of Object.entries(alarms.parts)) {
+    const of = ALARM_PART_OF[name];
+    els.forEach(x => { x.classList.toggle('ak-soft', !!of && alarmValue(of) !== 'on'); x.classList.toggle('ak-changed', changed.includes(name)); });
+  }
+  alarms.noAction.hidden = doesSomething(alarmValue('alarm1-action')) || doesSomething(alarmValue('alarm2-action'));
+  alarms.bar.hidden = !changed.length;
+  alarms.changes.replaceChildren(...changed.map(n => h('li', {}, `${alarmTitle(n)}: ${alarmText(alarmWas(n))} → `, h('b', {}, alarmText(alarmValue(n))))));
+  const starts = startsNow();
+  alarms.danger.hidden = !starts.length;
+  alarms.danger.textContent = starts.map(n => { const act = alarmValue(`${n}-action`);
+    return `⚠ The fill level is ${alarms.now.fill.toFixed(1)} % now, so the ${alarmTitle(n).toLowerCase()} starts as soon as this is applied${doesSomething(act) ? `, with its action: ${alarmText(act)}` : ''}.`; }).join(' ');
+  alarms.apply.textContent = 'Apply';
+  alarms.sure = false;
+}
+async function applyAlarms() {
+  const changed = alarmChanges();
+  if (!changed.length || alarms.busy) return;
+  // An alarm that would press the power switch right away takes a second click.
+  if (!alarms.sure && startsNow().some(n => doesSomething(alarmValue(`${n}-action`)))) {
+    alarms.sure = true;
+    alarms.apply.textContent = 'Apply anyway';
+    return;
+  }
+  alarms.busy = true;
+  alarms.bar.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  alarms.note.textContent = 'Writing to the LEAKSHIELD…';
+  try {
+    const res = await callPlugin({ op: 'alarms_set', changes: changed.map(n => `${n}=${alarms.edits[n]}`) });
+    alarms.list = res.alarms;
+    const kept = changed.filter(n => alarmWas(n) !== alarms.edits[n]); // what the device didn't take
+    alarms.edits = {};
+    buildAlarms();
+    if (kept.length) status(`The LEAKSHIELD didn't take: ${kept.map(alarmTitle).join(', ')}.`, 'err');
+    else status(`Alarms changed at ${new Date().toLocaleTimeString()}.`, 'ok');
+  } catch (e) {
+    alarms.note.textContent = `Not applied: ${e.message || e}`;
+    alarms.bar.querySelectorAll('button').forEach(b => { b.disabled = false; });
+  }
+  alarms.busy = false;
+}
+// showAlarmsNow shows the active alarms, on every tab.
+function showAlarmsNow() {
+  const now = alarms.now, banner = document.getElementById('alarm-now'), text = now && now.active.length ? `⚠ LEAKSHIELD: ${now.active.join(', ')} (fill level ${now.fill.toFixed(1)} %)` : '';
+  banner.hidden = !text;
+  if (banner.textContent !== text) banner.textContent = text; // read out once, not at every poll
+  if (!alarms.list || !alarms.status) return;
+  alarms.status.replaceChildren(h('strong', { class: text ? 'ak-active' : '' }, !now ? "The LEAKSHIELD's status isn't known right now."
+    : now.active.length ? `Active now: ${now.active.join(', ')}` : 'No alarm is active.'));
+}
+
 // ---- Tabs
 
 function tabBar(bar, onShow) {
@@ -2414,7 +2610,7 @@ let readingsTimer = null;
 const READINGS = {
   d5next: { water: 'Water temperature', flow: 'Flow', pumpspeed: 'Pump speed', pumpduty: 'Pump power',
     fanspeed: 'Fan header speed', fanduty: 'Fan header power' },
-  leakshield: { pressure: 'Pressure', pumpspeed: 'Pump speed (D5 Next)' },
+  leakshield: { fill: 'Fill level', pressure: 'Pressure', pumpspeed: 'Pump speed (D5 Next)' },
   farbwerk: { fwsensor1: 'Sensor 1', fwsensor2: 'Sensor 2', fwsensor3: 'Sensor 3', fwsensor4: 'Sensor 4',
     fwsoft1: 'Software sensor 1', fwsoft2: 'Software sensor 2', fwsoft3: 'Software sensor 3', fwsoft4: 'Software sensor 4' },
   other: { cputemp: 'CPU temperature', gputemp: 'GPU temperature' },
@@ -2427,6 +2623,7 @@ const READING_NOTES = {
 };
 function showReadings() {
   const readings = latest.readings || {};
+  showAlarmsNow();
   document.querySelectorAll('.ak-readings').forEach(box => {
     box.replaceChildren(...Object.entries(READINGS[box.dataset.device]).filter(([key]) => readingOf(key) !== null).map(([key, name]) => {
       const label = /^fwsoft/.test(key) ? readings[key].label : name; // with what feeds it
@@ -2444,9 +2641,13 @@ async function pollReadings() {
   if (!live) return;
   if (!document.hidden) {
     try {
-      latest.readings = (await callPlugin({ op: 'readings' }, 10000)).readings;
+      const now = await callPlugin({ op: 'readings' }, 10000);
+      latest.readings = now.readings;
+      alarms.now = now.ls_status || null;
+      if (alarms.now) latest.readings.fill = { value: Math.round(alarms.now.fill * 10) / 10, unit: '%' };
     } catch (e) {
       latest.readings = {}; // no old values left standing
+      alarms.now = null;
     }
     showReadings();
   }
@@ -2775,6 +2976,7 @@ document.getElementById('bk-save').onclick = bkSave;
 let formDirty = false; // edits that wait for Save (on the More tab)
 for (const ev of ['input', 'change']) document.getElementById('tab-more').addEventListener(ev, () => { formDirty = true; });
 const showD5Tab = tabBar(document.getElementById('d5-tabs'), id => { document.getElementById('d5-strip').hidden = id === 'sub-d5soft'; });
+const showLsTab = tabBar(document.getElementById('ls-tabs'), id => { if (id === 'sub-lsalarms' && opened && !alarmChanges().length) loadAlarms(); });
 const showFwTab = tabBar(document.getElementById('fw-tabs'));
 const showTab = tabBar(document.getElementById('tabs'), id => {
   document.getElementById('save-bar').hidden = id !== 'tab-more';
@@ -2800,11 +3002,12 @@ function showDevices() {
 }
 // Back on the page: show what was changed elsewhere meanwhile (the settings window, another device).
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && live && opened && !pending() && !formDirty && !applying) reload();
+  if (!document.hidden && live && opened && !pending() && !formDirty && !applying && !alarmChanges().length) reload();
 });
 buildTabs();
 showD5Tab('sub-d5pump');
 showFwTab('sub-fw1');
+showLsTab('sub-lslight');
 
 // runPluginScript loads CoolerControl's styles before running the page (see cc-plugins).
 if (typeof runPluginScript === 'function') runPluginScript(reload);

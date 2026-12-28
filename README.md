@@ -538,8 +538,15 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 
 The LEAKSHIELD watches for leaks and a low fill level by itself and can act on it, also with
 no program running: sound its buzzer, press the computer's power switch (short or long) or send
-a keyboard shortcut. `akvarell ls alarms` shows these
-settings, as on aquasuite's Alarms page, and `akvarell ls alarms set` changes them:
+a keyboard shortcut.
+
+The plugin page has these settings under **LEAKSHIELD → Alarms**, as on aquasuite's Alarms page.
+Nothing is written before you press Apply, which lists the changes first. An active alarm shows at
+the top of the page, on every tab. The alarms can be changed only on the page (signed in to
+CoolerControl) or with `sudo`, not from the settings window, whose connection any program of
+yours could use.
+
+`akvarell ls alarms` shows the same settings, and `akvarell ls alarms set` changes them:
 
 ```
 sudo ~/.local/bin/akvarell ls alarms
@@ -552,7 +559,7 @@ or `shortcut:<keys>` (for example `shortcut:win+l`). `akvarell ls alarms help` l
 the names and values. With no action on both leak alarms, a leak doesn't switch the computer off; the
 command points that out.
 
-The plugin log says when an alarm starts and ends. The settings window gets the alarms in 2.1.
+The plugin log says when an alarm starts and ends.
 
 **Check the settings after changing them, and don't rely on this alone to protect your
 computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be

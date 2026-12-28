@@ -39,8 +39,9 @@ const UISocketPath = "/run/akvarell-ui.sock"
 type uiRequest struct {
 	Op       string         `json:"op"`
 	Settings *aqua.Settings `json:"settings,omitempty"`
-	Device   string         `json:"device,omitempty"` // "usb_reset": an aqua.USBDevices key
-	Backup   *aqua.BackupOp `json:"backup,omitempty"` // "backup"
+	Device   string         `json:"device,omitempty"`  // "usb_reset": an aqua.USBDevices key
+	Backup   *aqua.BackupOp `json:"backup,omitempty"`  // "backup"
+	Changes  []string       `json:"changes,omitempty"` // "alarms_set" (the page only)
 
 	by string // who sent it, for the plugin log: "page", or "" for a settings window
 }
@@ -100,6 +101,9 @@ type uiResponse struct {
 	Log    []string           `json:"log,omitempty"`
 	Host   *uiHost            `json:"host,omitempty"`
 	Window *aqua.WindowResult `json:"window,omitempty"`
+	// Alarms answers the page's "alarms" and "alarms_set"; LSStatus comes with "readings".
+	Alarms   []pageAlarm `json:"alarms,omitempty"`
+	LSStatus *pageStatus `json:"ls_status,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the

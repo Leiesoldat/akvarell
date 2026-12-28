@@ -14,6 +14,9 @@
   with previews, color wheel, LED row, data source, every effect setting, Strips and brightness,
   and for the Farbwerk each output's temperature range, strip type, refresh speed and fading
   effect with its curve. Changes apply on their own, and it all fits a phone's screen.
+- **LEAKSHIELD alarms on the plugin page:** the leak, fill level and system alarms' limits, actions
+  and buzzer, written when you press Apply. An active alarm shows at the top of every tab, and the
+  LEAKSHIELD's readings include the fill level.
 
 ### Fixed
 - The page offers the settings window only when the machine with the devices has a desktop it

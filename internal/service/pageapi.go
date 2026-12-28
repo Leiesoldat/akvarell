@@ -6,7 +6,7 @@ package service
 // on another computer and on a machine without a desktop.
 //
 // It takes the settings socket's requests (see uisock.go) as POST /api, one JSON object each
-// way, plus "readings", "log", "host" and "open_window". Every answer is HTTP 200, since pluginFetch hides
+// way, plus "readings", "log", "host", "open_window", "alarms" and "alarms_set". Every answer is HTTP 200, since pluginFetch hides
 // the body of any other: failures are {"ok":false,"error":"..."}.
 //
 // Any program on the machine can connect to a local port, so connections are accepted only
@@ -199,7 +199,13 @@ func (s *Server) handlePage(req uiRequest, settingsPath string) uiResponse {
 	owner := UIOwner(filepath.Dir(settingsPath)) // whose desktop the window opens on
 	switch req.Op {
 	case "readings": // polled while the page is open: only what's read without the devices' configs
-		return uiResponse{OK: true, Readings: uiReadings(), SoftFed: uiSoftFed()}
+		return uiResponse{OK: true, Readings: uiReadings(), SoftFed: uiSoftFed(), LSStatus: leakshieldStatus()}
+	case "alarms", "alarms_set":
+		ls := s.getLS()
+		if ls == nil {
+			return uiResponse{Error: "The LEAKSHIELD isn't connected, or wasn't when the plugin started."}
+		}
+		return alarmsReply(ls, req)
 	case "log":
 		return uiResponse{OK: true, Log: PluginLog.Lines(200)}
 	case "host":

@@ -47,7 +47,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - The settings window stays Qt6.
 
 ### Release 2.1
-- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), then the LEAKSHIELD alarms.
+- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; on the page only, `internal/service/pagealarms.go`, not on the settings socket, which any program of the user's can use).
 - Ready for CoolerControl 5.3.0: its new plugin device UIDs, and installing plugins from its UI (needs a new manifest and packaging, once codifryed publishes the format).
 - Then decide: settings window rewrite from Qt6 to iced (Rust; prototype on `test/iced-window`), or keep the Qt window.
 - Active LEAKSHIELD alarms in CoolerControl: find out what a plugin can show there.
