@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 (in progress)
+
+### Fixed
+- The plugin page said "Unsaved changes" for a moment after some changes on the device tabs, which
+  save on their own.
+
 ## 2.1.0
 
 ### New

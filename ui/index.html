@@ -1054,7 +1054,7 @@ function render() {
       body.appendChild(tr);
     }
   }
-  document.querySelectorAll('input').forEach(el => el.addEventListener('input', () => status('Unsaved changes')));
+  document.querySelectorAll('#tab-more input').forEach(el => el.addEventListener('input', () => status('Unsaved changes'))); // the other tabs save on their own
 }
 
 // The settings window opens on the desktop of the computer the plugin runs on, so the button
