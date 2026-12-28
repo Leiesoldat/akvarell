@@ -90,7 +90,9 @@ jobs:
           cargo test --locked
       - name: Build
         run: cargo build --release --locked
-      - uses: actions/upload-artifact@v4
+      # Not on a release tag: the release job attaches every artifact there is.
+      - if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/upload-artifact@v4
         with:
           name: settings-iced
           path: ui-iced/target/release/akvarell-settings-iced
