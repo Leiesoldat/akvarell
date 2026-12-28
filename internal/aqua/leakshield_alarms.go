@@ -358,8 +358,7 @@ func (s LSStatus) Active() []string {
 
 // Alarm levels, for CoolerControl's "Alarm Status" sensor. No data is a level of its own, and
 // 0, the value CoolerControl fills in when a plugin stops answering, so an alert on the sensor
-// notices that too. The gap above LevelOK is there because its alert editor wants the two limits
-// at least 1 apart: "less than 1, greater than 2".
+// notices that too. The gaps leave room for an alert's limits: "less than 1, greater than 4".
 const (
 	LevelNoData  = 0
 	LevelOK      = 1

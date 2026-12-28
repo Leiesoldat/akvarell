@@ -222,6 +222,9 @@
   .ak-act { display: grid; gap: .4rem; }
   .ak-alarms > .ak-soft { opacity: .55; }
   .ak-alarms > .ak-changed { color: rgb(var(--accent)); }
+  .ak-levels { display: grid; grid-template-columns: auto 1fr; gap: .2rem .9rem; margin: .6rem 0; }
+  .ak-levels strong { text-align: right; font-variant-numeric: tabular-nums; }
+  .ak-steps { margin: .5rem 0; padding-left: 1.2rem; list-style: disc; display: grid; gap: .3rem; }
   .ak-apply { position: sticky; bottom: .5rem; border-color: rgb(var(--accent)); z-index: 2; }
   .ak-apply ul { margin: .4rem 0; padding-left: 1.2rem; list-style: disc; }
   .ak-apply .ak-line { margin-top: .6rem; }
@@ -2372,8 +2375,17 @@ function buildAlarms() {
   const noAction = h('p', { class: 'ak-warn' }, "⚠ Neither leak alarm has an action, so a leak doesn't switch the computer off.");
   boxes[1].append(noAction);
   boxes.push(h('div', { class: 'ak-box' }, h('h3', { class: 'ak-h' }, 'Alert in CoolerControl'),
-    h('p', { class: 'ak-note' }, "To be told about an alarm while this page is closed, make an alert in CoolerControl on the LEAKSHIELD's Alarm Status sensor: " +
-      'Greater Than 2, Less Than 1, Condition Triggered Longer Than 5 seconds. The sensor reads 1 with no alarm, 5 with a warning, 10 with an alarm and 0 without data.')));
+    h('p', { class: 'ak-note' }, "CoolerControl can notify you of an alarm while this page is closed. It needs an alert, made once, on the LEAKSHIELD's Alarm Status sensor. The sensor shows the alarms as a number:"),
+    h('div', { class: 'ak-levels' }, ...[['0', 'No data: the plugin or the LEAKSHIELD stopped reporting'], ['1', 'All is well'], ['5', 'A warning is active'], ['10', 'An alarm is active']]
+      .flatMap(([n, t]) => [h('strong', {}, n), h('span', {}, t)])),
+    h('p', { class: 'ak-note' }, "So the alert has to go off at 5 and 10, and at 0. In CoolerControl's Alerts, make a new alert, pick the LEAKSHIELD's Alarm Status as its source and set:"),
+    h('ul', { class: 'ak-steps' }, ...[
+      ['Greater Than: 4', 'goes off for a warning (5) or an alarm (10). For alarms only, use 9.'],
+      ['Less Than: 1', 'goes off when there is no data (0).'],
+      ['Condition Triggered Longer Than: 5 seconds', 'skips the short gap while the plugin starts.'],
+      ['Shutdown on Activation: off', 'it would also shut the computer down when there is no data.'],
+    ].map(([what, why]) => h('li', {}, h('strong', {}, what), h('span', { class: 'ak-note' }, ` – ${why}`)))),
+    h('p', { class: 'ak-note' }, 'Type the two limits in: the sliders move in steps of 100. The notification shows in the CoolerControl app, or in a browser signed in to it.')));
   const changes = h('ul'), danger = h('p', { class: 'ak-warn' }), note = h('span', { class: 'ak-note' });
   const apply = h('button', { class: 'primary', onclick: applyAlarms }, 'Apply'), discard = h('button', { class: 'small', onclick: () => { alarms.edits = {}; buildAlarms(); } }, 'Discard');
   const bar = h('div', { class: 'ak-box ak-apply' }, h('strong', {}, 'Not applied yet'), changes, danger, h('div', { class: 'ak-line' }, apply, discard, note));

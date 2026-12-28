@@ -561,21 +561,29 @@ command points that out.
 
 The plugin log says when an alarm starts and ends.
 
-**An alert in CoolerControl** tells you about an alarm with the plugin page closed. A plugin can't
-raise one itself, so the LEAKSHIELD has a read-only sensor, **Alarm Status**, for an alert to watch:
+**An alert in CoolerControl** can notify you of an alarm while the plugin page is closed. A plugin
+can't raise one itself, so you make it once, on the LEAKSHIELD's **Alarm Status** sensor. The sensor
+shows the alarms as a number:
 
 | Alarm Status | Meaning |
 |---|---|
-| 0 | no data: the plugin has stopped, or the LEAKSHIELD doesn't report |
-| 1 | no alarm |
-| 5 | a warning is active (leak or fill level) |
-| 10 | an alarm is active (fill level, or one Akvarell doesn't know) |
+| 0 | No data: the plugin or the LEAKSHIELD stopped reporting |
+| 1 | All is well |
+| 5 | A warning is active (leak or fill level) |
+| 10 | An alarm is active (fill level, or one Akvarell doesn't know) |
 
-Make the alert once: in CoolerControl, a new alert with the LEAKSHIELD's Alarm Status as its source,
-**Greater Than** 2, **Less Than** 1 and **Condition Triggered Longer Than** 5 seconds, so a short gap
-at startup doesn't set it off. It then also tells you when there's no data. CoolerControl shows it
-in its app or in a browser signed in to it; with neither open, nobody is told. Its option to shut
-the computer down counts for "no data" too, so leave it off unless you want that.
+So the alert has to go off at 5 and 10, and at 0. In CoolerControl's Alerts,
+make a new alert, pick the LEAKSHIELD's Alarm Status as its source and set:
+
+| Setting | Value | Why |
+|---|---|---|
+| Greater Than | 4 | Goes off for a warning (5) or an alarm (10). For alarms only, use 9 |
+| Less Than | 1 | Goes off when there's no data (0) |
+| Condition Triggered Longer Than | 5 seconds | Skips the short gap while the plugin starts |
+| Shutdown on Activation | off | It would also shut the computer down when there's no data |
+
+Type the two limits in: the sliders move in steps of 100. The notification shows in the
+CoolerControl app or in a browser signed in to it. With neither open, nobody is told.
 
 **Check the settings after changing them, and don't rely on this alone to protect your
 computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be
