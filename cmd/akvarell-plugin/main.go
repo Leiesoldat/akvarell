@@ -150,6 +150,15 @@ func main() {
 		}
 	}()
 
+	// The plugin page, through CoolerControl's plugin data proxy (see service.ServePage).
+	go func() {
+		port, err := service.PagePort(filepath.Join(filepath.Dir(aqua.SettingsPath()), "manifest.toml"))
+		if err == nil {
+			err = svc.ServePage(port, aqua.SettingsPath())
+		}
+		log.Printf("plugin page: %v (the page goes through config.json instead: slower, without live readings)", err)
+	}()
+
 	log.Printf("plugin: device service listening on %s", sock)
 	if err := srv.Serve(lis); err != nil {
 		log.Fatalf("serve: %v", err)

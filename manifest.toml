@@ -6,7 +6,7 @@
 id = "akvarell"
 type = "device"
 description = "Aquacomputer RGB lighting (Akvarell)"
-version = "2.0.1"
+version = "2.1.0"
 url = "https://github.com/Leiesoldat/akvarell"
 address = "/run/akvarell.sock"
 # Path to the service executable. (optional)
@@ -16,3 +16,11 @@ address = "/run/akvarell.sock"
 # If this is commented out, then CoolerControl will not manage the service and assume it is managed by other means (systemd, etc).
 executable = "akvarell-plugin"
 privileged = true
+
+# The plugin page talks to the plugin through CoolerControl's plugin data proxy (CoolerControl
+# 4.2 or newer): CoolerControl passes the page's requests on to this port on 127.0.0.1, where
+# the plugin only accepts connections from root. If another program uses the port, change it
+# here and restart coolercontrold; installing again sets it back.
+[proxy]
+enabled = true
+port = 11995

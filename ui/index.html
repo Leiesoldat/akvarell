@@ -36,7 +36,7 @@
   details.sub summary { color: rgb(var(--muted)); }
   .bar.top { margin: .25rem 0 .5rem; }
   /* Pill toggle for on/off options (Fading, Optimized colors). */
-  input.pill { appearance: none; width: 2.4rem; height: 1.3rem; border-radius: 1rem; position: relative;
+  input.pill { flex: none; appearance: none; width: 2.4rem; height: 1.3rem; border-radius: 1rem; position: relative;
                background: rgb(var(--border)); cursor: pointer; transition: background .15s; vertical-align: middle; }
   input.pill::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: 1rem; height: 1rem;
                       border-radius: 50%; background: #fff; transition: left .15s; }
@@ -70,6 +70,7 @@
   button.secondary { border-color: rgb(var(--accent) / .8); background: rgb(var(--accent) / .14); color: rgb(var(--accent)); }
   button.secondary:hover { background: rgb(var(--accent) / .26); }
   button.secondary:disabled { opacity: .5; cursor: default; }
+  .bar button { padding: .4rem .9rem; }
   .bar { display: flex; gap: .75rem; align-items: center; max-width: 46rem; }
   #status { color: rgb(var(--muted)); }
   #status.ok { color: rgb(var(--ok)); }
@@ -83,7 +84,6 @@
   #window-note:empty { display: none; }
   #window-note.ok { color: rgb(var(--ok)); }
   #window-note.warn { color: rgb(var(--warn)); }
-  .fxrow .warn { grid-column: 2; color: rgb(var(--warn)); font-size: .85em; }
   #window-note.err { color: rgb(var(--err)); }
   #window-note code { font-size: .8rem; }
   /* USB reset: a red box, for when a device stops responding. */
@@ -95,7 +95,7 @@
   button.danger:hover { opacity: 1; }
   button.danger:disabled { opacity: .45; cursor: default; }
   /* Plugin log: a line per entry, "time [subject] message", wrapped lines hang under the text. */
-  .log { max-height: 24rem; overflow: auto; margin: 0; padding: .4rem .5rem; border-radius: .4rem;
+  .log { height: 24rem; overflow: auto; margin: 0; padding: .4rem .5rem; border-radius: .4rem;
          border: 1px solid rgb(var(--border)); background: rgb(var(--bg-one));
          font: .8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .log .ln { padding-left: 2.5em; text-indent: -2.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -124,9 +124,6 @@
                       border-radius: .3rem; background: none; cursor: pointer; }
   .swatches .hint { color: rgb(var(--muted)); font-size: .85rem; }
   /* Mode picker ("Select LED mode", like aquasuite's) and animated LED rows. */
-  .modecell { display: flex; flex-direction: column; gap: .3rem; }
-  .modecell .line { display: flex; gap: .35rem; }
-  .modecell select { flex: 1; min-width: 0; }
   canvas.leds { display: block; }
   .picker { position: fixed; inset: 0; background: rgb(0 0 0 / .55); display: flex;
             align-items: center; justify-content: center; z-index: 10; }
@@ -142,28 +139,164 @@
   .mcard.na { cursor: not-allowed; opacity: .5; }
   .mcard b { font-weight: 600; }
   .mcard .desc { color: rgb(var(--muted)); font-size: .85rem; grid-column: 1 / -1; }
-  /* Effect settings (speed, color range, ...) under a lighting row. */
-  .fxrow { grid-column: 1 / -1; display: grid; grid-template-columns: max-content 1fr; gap: .35rem .75rem;
-           align-items: center; padding: .25rem 0 .25rem 11.5rem; font-size: .9rem; }
-  .fxrow .line { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
-  .fxrow input[type=range] { width: 14rem; }
-  .fxrow input[type=number] { width: 4.5rem; }
-  .fxrow .muted { color: rgb(var(--muted)); }
+  .ak-readings { display: flex; flex-wrap: wrap; gap: .4rem; max-width: 76rem; margin: 0 0 .75rem; }
+  .ak-readings:empty { display: none; }
+  .ak-readings .rd { background: rgb(var(--bg-one)); border: 1px solid rgb(var(--border)); border-radius: .4rem;
+                     padding: .3rem .6rem; min-width: 6.5rem; }
+  .ak-readings .rd span { display: block; color: rgb(var(--muted)); font-size: .8rem; }
+  .ak-readings .rd b { font-variant-numeric: tabular-nums; }
+  .ak-h { display: block; margin: 0 0 .5rem; font-size: 1.05rem; font-weight: 600; }
+  /* --- The device tabs (the settings window's layout). Prefixed classes: CoolerControl's own
+     stylesheet is loaded into this page after these rules. */
+  [hidden] { display: none !important; }
+  .ak-head { display: flex; gap: .5rem .75rem; align-items: center; flex-wrap: wrap; max-width: 76rem; }
+  .ak-head h1 { flex: 0 1 auto; }
+  .ak-tabs { display: flex; gap: .15rem; overflow-x: auto; border-bottom: 1px solid rgb(var(--border));
+             margin: .75rem 0; max-width: 76rem; scrollbar-width: thin; }
+  .ak-tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: rgb(var(--muted));
+            padding: .5rem .8rem; white-space: nowrap; font: inherit; cursor: pointer; }
+  .ak-tab:hover { color: rgb(var(--text)); }
+  .ak-tab[aria-selected=true] { color: rgb(var(--text)); border-bottom-color: rgb(var(--accent)); font-weight: 600; }
+  .ak-tab.ak-off { opacity: .55; }
+  .ak-subtabs { margin: 0 0 .75rem; }
+  .ak-subtabs .ak-tab { padding: .3rem .7rem; font-size: .92rem; }
+  .ak-note { color: rgb(var(--muted)); font-size: .88rem; margin: 0; }
+  .ak-warn { color: rgb(var(--warn)); font-size: .85rem; }
+  .ak-box { background: rgb(var(--bg-one)); border: 1px solid rgb(var(--border)); border-radius: .5rem;
+            padding: .8rem 1rem; margin-bottom: .75rem; max-width: 74rem; }
+  .ak-top { display: flex; gap: .5rem 1.25rem; align-items: center; flex-wrap: wrap; margin-bottom: .6rem; }
+  .ak-title { flex: 1 1 14rem; }
+  .ak-modebtn { background: none; border: none; padding: 0; color: rgb(var(--text)); font: inherit; font-size: 1.3rem;
+                cursor: pointer; display: inline-flex; gap: .45rem; align-items: center; text-align: left; }
+  .ak-modebtn:hover { color: rgb(var(--accent)); }
+  .ak-modebtn span { font-size: 1.35rem; color: rgb(var(--muted)); }
+  .ak-line { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+  .ak-sw { display: inline-flex; gap: .5rem; align-items: center; cursor: pointer; color: rgb(var(--text)); }
+  canvas.ak-leds { display: block; width: 100%; max-width: 34rem; height: 18px; }
+  .ak-cols { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem 2.25rem; align-items: start; max-width: 74rem;
+             margin-bottom: .75rem; }
+  .ak-color { display: grid; grid-template-columns: 7.2rem 290px 35px; gap: .6rem 1rem; align-items: start; }
+  .ak-fields { display: grid; grid-template-columns: auto 1fr; gap: .35rem .45rem; align-items: center; }
+  .ak-fields .ak-editing { grid-column: 1 / -1; font-weight: 600; min-height: 2.6em; }
+  .ak-num { width: 100%; box-sizing: border-box; padding: .28rem .4rem; border-radius: .35rem; font: inherit;
+            border: 1px solid rgb(var(--border)); background: rgb(var(--bg-two)); color: rgb(var(--text)); }
+  .ak-fields input.ak-num { min-width: 0; width: 100%; }
+  .ak-opts .ak-num { width: 5.4rem; }
+  .ak-preview { width: 36px; height: 36px; border: 1px solid rgb(var(--border)); border-radius: .3rem; }
+  .ak-bright { grid-column: 1 / -1; display: flex; gap: .6rem; align-items: center; }
+  .ak-bright .ak-num { width: 5rem; }
+  .ak-bright canvas { flex: 1; min-width: 0; height: 24px; }
+  .ak-color canvas, .ak-opts canvas { touch-action: none; }
+  .ak-wheel { width: 100%; max-width: 290px; aspect-ratio: 1; cursor: crosshair; }
+  .ak-palette { display: grid; grid-template-columns: 16px 16px; gap: 1px 3px; }
+  .ak-chip { width: 16px; height: 16px; padding: 0; border: none; border-radius: 2px; cursor: pointer; }
+  .ak-dim { opacity: .4; pointer-events: none; }
+  .ak-opts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .55rem .9rem; align-items: center;
+             max-width: 40rem; }
+  .ak-wide { grid-column: 1 / -1; }
+  .ak-tile { text-align: left; border: 1px solid rgb(var(--border)); border-radius: .4rem; background: rgb(var(--bg-two));
+             color: rgb(var(--text)); padding: .35rem .7rem; min-width: 10rem; font: inherit; cursor: pointer; line-height: 1.35; }
+  .ak-tile small { display: block; color: rgb(var(--muted)); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .ak-tile:hover, .ak-tile.ak-sel { border-color: rgb(var(--accent)); }
+  .ak-tile.ak-sel { background: rgb(var(--accent) / .18); box-shadow: inset 0 0 0 1px rgb(var(--accent)); }
+  .ak-opts > .ak-tile { justify-self: start; }
+  .ak-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: .5rem; }
+  .ak-slider { min-width: 0; display: flex; gap: .6rem; align-items: center; }
+  .ak-slider input { flex: 1; min-width: 0; accent-color: rgb(var(--accent)); }
+  .ak-slider output { min-width: 2.4rem; text-align: right; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; }
+  .ak-swatch { width: 46px; height: 26px; border: 1px solid rgb(var(--border)); border-radius: 4px; padding: 0; cursor: pointer; }
+  .ak-swatch.ak-sel { border: 3px solid rgb(var(--accent)); }
+  .ak-round { width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgb(var(--border)); padding: 0; line-height: 1;
+              background: transparent; color: rgb(var(--text)); font: inherit; cursor: pointer; }
+  .ak-round:hover { border-color: rgb(var(--accent)); }
+  .ak-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem 1.25rem; }
+  .ak-att { color: rgb(var(--text)); margin: 0; }
+  .ak-att > div { display: grid; grid-template-columns: max-content 1fr; gap: .4rem .9rem; padding: .3rem 0 .2rem 1rem; }
+  .ak-rbar { position: relative; flex: 1 1 8rem; height: 8px; border-radius: 4px; background: rgb(var(--border)); }
+  .ak-rbar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #2f7dff, #35c46a, #ffd23a, #ff3b30); }
+  .ak-rbar b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: rgb(var(--text)); }
+  .ak-limit { width: 100%; height: 48px; cursor: pointer; }
+  .ak-more { margin-top: .75rem; }
+  .ak-alarms { margin-top: .5rem; }
+  .ak-alarms select, .ak-act { max-width: 100%; justify-self: start; }
+  .ak-act { display: grid; gap: .4rem; }
+  .ak-alarms > .ak-soft { opacity: .55; }
+  .ak-alarms > .ak-changed { color: rgb(var(--accent)); }
+  .ak-levels { display: grid; grid-template-columns: auto 1fr; gap: .2rem .9rem; margin: .6rem 0; }
+  .ak-levels strong { text-align: right; font-variant-numeric: tabular-nums; }
+  .ak-steps { margin: .5rem 0; padding-left: 1.2rem; list-style: disc; display: grid; gap: .3rem; }
+  .ak-apply { position: sticky; bottom: .5rem; border-color: rgb(var(--accent)); z-index: 2; }
+  .ak-apply ul { margin: .4rem 0; padding-left: 1.2rem; list-style: disc; }
+  .ak-apply .ak-line { margin-top: .6rem; }
+  .ak-apply .primary { padding: .4rem 1.1rem; }
+  .ak-active { color: rgb(var(--err)); }
+  #alarm-now { background: rgb(var(--err) / .18); border: 1px solid rgb(var(--err)); border-radius: .5rem; color: rgb(var(--text));
+               font-weight: 600; padding: .6rem .9rem; margin: .6rem 0; max-width: 74rem; }
+  .ak-more select { max-width: 100%; justify-self: start; }
+  .ak-more .ak-lab { max-width: 11rem; }
+  .ak-curve { width: 100%; height: 170px; cursor: ns-resize; touch-action: none; }
+  /* Each value under its point: the graph's area starts 30 px in and ends 14 px before the edge. */
+  .ak-points { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: .3rem; justify-items: center;
+               padding: .4rem calc(14px + (100% - 44px) / 14) 0 calc(30px + (100% - 44px) / 14); }
+  .ak-points .ak-num { width: 100%; min-width: 0; max-width: 5.4rem; text-align: center; padding-left: .1rem; padding-right: .1rem;
+                       appearance: textfield; -moz-appearance: textfield; }
+  .ak-points .ak-num::-webkit-inner-spin-button { display: none; }
+  .ak-softs { display: grid; grid-template-columns: max-content 5rem minmax(0, 20rem); gap: .5rem .9rem; align-items: center; }
+  .ak-softs select { max-width: 100%; width: 100%; }
+  .ak-head #status { flex: 1 1 12rem; text-align: right; font-size: .9rem; }
+  .ak-leds + .ak-note { margin-top: .45rem; }
+  @media (max-width: 1050px) { .ak-cols { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 560px) {
+    body { padding: .7rem; }
+    .ak-box { padding: .7rem .75rem; }
+    /* The wheel on its own, the number fields in a row below it, the palette as a strip. */
+    .ak-color { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+    .ak-wheel { order: -1; }
+    .ak-fields { grid-template-columns: repeat(3, auto minmax(0, 1fr)); width: 100%; }
+    .ak-fields > :nth-last-child(2) { display: none; }
+    .ak-tab { padding: .5rem .6rem; }
+    .ak-readings { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr)); }
+    .ak-readings .rd { min-width: 0; }
+    .ak-tiles { grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); }
+    .ak-tiles .ak-tile { min-width: 0; }
+    .ak-softs { grid-template-columns: minmax(0, 1fr) auto; }
+    .ak-softs select { grid-column: 1 / -1; grid-row: auto; }
+    #backup-box { overflow-x: auto; }
+    #backup-box input[type=text] { max-width: 100%; }
+    .ak-fields .ak-editing { min-height: 0; }
+    .ak-preview { display: none; }
+    .ak-palette { grid-template-columns: repeat(16, 1fr); width: 100%; gap: 3px; }
+    .ak-chip { width: 100%; height: 22px; }
+    .ak-bright { width: 100%; }
+    .ak-opts { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+    .ak-opts > * + .ak-lab { margin-top: .4rem; }
+    .ak-more .ak-lab { max-width: none; }
+    .ak-points { column-gap: .15rem; }
+    .ak-points .ak-num { font-size: .8rem; }
+    .lrow { grid-template-columns: 1fr auto; }
+    .lrow .swatches, .lrow > select { grid-column: 1 / -1; }
+    .card { padding: .8rem; overflow-x: auto; }
+  }
 </style>
 </head>
 <body>
-<!-- Styled inline: CoolerControl's own CSS resets h1 (the rule above lost to it). 24 px bold,
+<div class="ak-head">
+  <!-- Styled inline: CoolerControl's own CSS resets h1 (the rule above lost to it). 24 px bold,
      larger than CoolerControl's "akvarell" (the plugin's technical name), so the page's own
      title stands apart from it. -->
-<h1 style="font-size: 24px; font-weight: 700; line-height: 32px; margin: 0 0 .35rem;">Akvarell Settings</h1>
-<p class="lead">Lighting colors, ranges and options CoolerControl's lighting settings can't
-send. The settings window has them all in one place; "All Settings" below lists the same
-settings here.</p>
+  <h1 style="font-size: 24px; font-weight: 700; line-height: 32px; margin: 0;">Akvarell Settings</h1>
+  <div id="status" role="status"></div>
+  <button class="secondary small" id="window-open" hidden aria-expanded="false" aria-controls="window-bar">&#10697; Settings window</button>
+  <button class="danger small" id="reset-open" aria-expanded="false" aria-controls="reset-box">&#8635; Reset USB</button>
+  <button class="small" id="reload" title="Read the settings from the plugin again">Reload</button>
+</div>
 
-<div class="launch" id="window-bar">
+<div id="alarm-now" role="alert" hidden></div>
+
+<div class="launch" id="window-bar" hidden>
   <div class="line">
     <strong>&#10697; Settings window</strong>
-    <span class="note" style="margin:0">Every lighting setting in one place, on this computer's desktop.</span>
+    <span class="note" style="margin:0" id="window-where">Every lighting setting in one place, on this computer's desktop.</span>
   </div>
   <div class="line" style="margin-top:.4rem">
     <button class="primary small" id="popout" title="Opens Akvarell's settings window on this computer's desktop">Open Settings Window</button>
@@ -171,7 +304,7 @@ settings here.</p>
   <div id="window-note" role="status"></div>
 </div>
 
-<div class="reset" id="reset-box">
+<div class="reset" id="reset-box" hidden>
   <div class="line">
     <strong>&#8635; Device not responding?</strong>
     <span class="note" style="margin:0">Reset its USB connection (the same as <code>usbreset</code>):</span>
@@ -180,18 +313,73 @@ settings here.</p>
   <div id="reset-note"></div>
 </div>
 
-<details class="all" id="log-box">
-  <summary>Plugin log</summary>
-  <div class="line" style="margin:.4rem 0">
-    <button class="secondary small" id="log-refresh">&#8635; Refresh</button>
-    <span class="note" style="margin:0" id="log-note">The plugin's last 200 log lines (the same as
-      <code>journalctl -u cc-plugin-akvarell</code>).</span>
-  </div>
-  <div id="log-text" class="log"></div>
-</details>
+<div class="ak-tabs" id="tabs" role="tablist">
+  <button class="ak-tab" role="tab" aria-controls="tab-d5next" data-device="d5next">D5 Next</button>
+  <button class="ak-tab" role="tab" aria-controls="tab-leakshield" data-device="leakshield">LEAKSHIELD</button>
+  <button class="ak-tab" role="tab" aria-controls="tab-farbwerk" data-device="farbwerk">Farbwerk</button>
+  <button class="ak-tab" role="tab" aria-controls="tab-backups">Backups</button>
+  <button class="ak-tab" role="tab" aria-controls="tab-log">Plugin log</button>
+  <button class="ak-tab" role="tab" aria-controls="tab-more">More</button>
+</div>
 
-<details class="all" id="backup-box">
-  <summary>Backups</summary>
+<div id="tab-d5next" role="tabpanel">
+  <div class="ak-readings" data-device="d5next"></div>
+  <div class="ak-tabs ak-subtabs" id="d5-tabs" role="tablist">
+    <button class="ak-tab" role="tab" aria-controls="sub-d5pump">Pump ring</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-d5rgbpx">RGBpx LED</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-d5soft">Software sensors</button>
+  </div>
+  <div id="sub-d5pump" role="tabpanel"></div>
+  <div id="sub-d5rgbpx" role="tabpanel" hidden></div>
+  <div class="ak-box" id="d5-strip"></div>
+  <div id="sub-d5soft" role="tabpanel" hidden>
+    <div class="ak-box">
+      <p class="note">The plugin sends these to the D5 Next once a second. Effects on the pump ring and the
+      RGBpx LED can follow them as Soft. Sensor 1–8 under Data source. The D5 Next keeps a value about 15
+      seconds, so a sensor goes back to unset when its source has no reading or the plugin stops.</p>
+      <div class="ak-softs" id="d5-soft"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tab-leakshield" role="tabpanel" hidden>
+  <div class="ak-readings" data-device="leakshield"></div>
+  <div class="ak-tabs ak-subtabs" id="ls-tabs" role="tablist">
+    <button class="ak-tab" role="tab" aria-controls="sub-lslight">Lighting</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-lsalarms">Alarms</button>
+  </div>
+  <div id="sub-lslight" role="tabpanel">
+    <div id="sub-leakshield"></div>
+    <div class="ak-box" id="ls-strip"></div>
+  </div>
+  <div id="sub-lsalarms" role="tabpanel" hidden></div>
+</div>
+
+<div id="tab-farbwerk" role="tabpanel" hidden>
+  <div class="ak-readings" data-device="farbwerk"></div>
+  <div class="ak-tabs ak-subtabs" id="fw-tabs" role="tablist">
+    <button class="ak-tab" role="tab" aria-controls="sub-fw1">RGB Output 1</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fw2">RGB Output 2</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fw3">RGB Output 3</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fw4">RGB Output 4</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fwsoft">Software sensors</button>
+  </div>
+  <div id="sub-fw1" role="tabpanel"></div>
+  <div id="sub-fw2" role="tabpanel" hidden></div>
+  <div id="sub-fw3" role="tabpanel" hidden></div>
+  <div id="sub-fw4" role="tabpanel" hidden></div>
+  <div id="sub-fwsoft" role="tabpanel" hidden>
+    <div class="ak-box">
+      <p class="note">The plugin sends these to the Farbwerk once a second; its Software Sensor 1–4 modes follow
+      them. While an output is in System Load, software sensor 3 carries the CPU load instead, and while one is
+      in Gaming Load, software sensor 4 carries the GPU load.</p>
+      <div class="ak-softs" id="fw-soft"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tab-backups" role="tabpanel" hidden>
+  <div class="ak-box" id="backup-box">
   <p class="note">Backups of Akvarell's settings and of the devices it touches (their lighting, effects, ranges,
     brightness and Strips); CoolerControl's own settings aren't included. A restore puts everything back at
     once but leaves the D5 Next's pump and fan settings alone, and takes a backup first so it can be undone.</p>
@@ -232,23 +420,51 @@ settings here.</p>
       <div class="line"><button class="primary" id="bk-save">Save options</button></div>
     </div>
   </details>
-</details>
+</div>
+</div>
 
-<details class="all" id="all">
-  <summary><h2>All Settings</h2></summary>
-  <p class="note">Changes apply within a few seconds of saving; no restart needed.</p>
+<div id="tab-log" role="tabpanel" hidden>
+  <div class="ak-box" id="log-box">
+  <div class="line" style="margin:.4rem 0">
+    <button class="secondary small" id="log-refresh">&#8635; Refresh</button>
+    <span class="note" style="margin:0" id="log-note">The plugin's latest log lines (the same as
+      <code>journalctl -u cc-plugin-akvarell</code>).</span>
+  </div>
+  <div id="log-text" class="log"></div>
+</div>
+</div>
 
-  <details class="card" id="lighting-card">
-    <summary><h3>Lighting</h3></summary>
+<div id="tab-more" role="tabpanel" hidden>
+  <div class="ak-readings" data-device="other"></div>
+  <section class="card">
+    <h3 class="ak-h">High Flow Next lighting</h3>
     <p class="note">Set an output's mode and colors here instead of in CoolerControl's lighting
-    panel. While "Set here" is on, the plugin ignores CoolerControl's lighting setting for that
-    output (CoolerControl's panel keeps showing its own setting). Switch it off to hand the output
-    back; it keeps these colors until you change it in CoolerControl.</p>
-    <div id="lighting"></div>
-  </details>
+    panel. While "Set here" is on, CoolerControl's lighting setting for that output is ignored.
+    Switch it off to hand the output back.</p>
+    <div id="lighting-other"></div>
+  </section>
 
-  <details class="card">
-    <summary><h3>Blend modes</h3></summary>
+  <section class="card">
+    <h3 class="ak-h">Load modes</h3>
+    <p class="note">When System Load and Gaming Load switch to the busy color: the CPU or GPU load
+    at or above which it counts as busy, and how many seconds the load is averaged over (a longer
+    average keeps a short spike from switching the colors; 0 follows each sample). Shared by every
+    output in that mode. Leave a box empty for the default.</p>
+    <table>
+      <thead><tr><th>Mode</th><th>Busy at (%)</th><th>Averaged over (s)</th></tr></thead>
+      <tbody>
+        <tr><td>System Load (CPU)</td>
+          <td><input type="number" min="1" max="100" data-load="sysload" data-field="threshold" placeholder="50"></td>
+          <td><input type="number" min="0" max="300" data-load="sysload" data-field="smoothing" placeholder="8"></td></tr>
+        <tr><td>Gaming Load (GPU)</td>
+          <td><input type="number" min="1" max="100" data-load="status" data-field="threshold" placeholder="20"></td>
+          <td><input type="number" min="0" max="300" data-load="status" data-field="smoothing" placeholder="8"></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h3 class="ak-h">Blend modes</h3>
     <p class="note">The range a Blend mode spreads its colors across: the first color at "From", the
     last at "To". It's in the unit of the Blend's sensor. Leave both empty to use that sensor's
     default.</p>
@@ -266,84 +482,23 @@ settings here.</p>
         <tr><td>Pressure</td><td>mbar</td><td>0–20</td></tr>
       </table>
     </details>
-  </details>
+  </section>
 
-  <details class="card">
-    <summary><h3>Sensor modes (on the device)</h3></summary>
+  <section class="card">
+    <h3 class="ak-h">Sensor modes (on the device)</h3>
     <p class="note">The range of the devices' own sensor modes (Brightness, Saturation, Color
     Gradient, Color Switch, Bar Graph), stored on the device. Whole numbers.</p>
     <table>
       <thead><tr><th>Output</th><th>From</th><th>To</th><th>Unit</th></tr></thead>
       <tbody id="sensor"></tbody>
     </table>
-  </details>
+  </section>
+</div>
 
-  <details class="card">
-    <summary><h3>Farbwerk outputs</h3></summary>
-    <p class="note">Each output's temperature range, strip type and fading effect. In the Software
-    Sensor and Temperature Sensor modes the output stays color 1 below the first temperature and
-    color 2 above the second; in between it blends up the hues (red → yellow → green → cyan →
-    blue → purple).</p>
-    <table>
-      <thead><tr><th>Output</th><th>Color 1 at</th><th>Color 2 at</th><th>Unit</th><th>Strip type</th><th>Fading</th></tr></thead>
-      <tbody id="farbwerk"></tbody>
-    </table>
-    <p class="note" style="margin-top: .75rem">aquasuite's refresh speed, controller source low-pass
-    filter, optimized colors (for Aqua Computer LED strips) and fading effect speed. "Unknown" is
-    a value aquasuite set that Akvarell can't show; it's kept unless you change it.</p>
-    <table>
-      <thead><tr><th>Output</th><th>Refresh speed</th><th>Low-pass filter</th><th>Optimized colors</th><th>Fading speed</th></tr></thead>
-      <tbody id="farbwerk-more"></tbody>
-    </table>
-    <p class="note" style="margin-top: .75rem">Fading effect curve: the brightness (%) of the six
-    points between the curve's ends, which stay at 0 %.</p>
-    <table>
-      <thead><tr><th>Output</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead>
-      <tbody id="farbwerk-curve"></tbody>
-    </table>
-  </details>
-
-  <details class="card">
-    <summary><h3>Software sensors</h3></summary>
-    <p class="note">What the plugin sends the D5 Next's and the Farbwerk's software sensors once a
-    second, as aquasuite does on Windows: the CPU or GPU temperature, or any temperature sensor
-    the system lists. D5 Next effects can follow them as Soft. Sensor 1–8 (choose the data source
-    in the settings window); the Farbwerk's Software Sensor 1–4 modes follow its four. While a
-    Farbwerk output is in System Load, its software sensor 3 carries the CPU load instead, and
-    while one is in Gaming Load, software sensor 4 carries the GPU load.</p>
-    <p class="note" id="soft-none" hidden>The plugin hasn't listed the sources yet (it does
-    within a minute of starting); press Reload in a moment.</p>
-    <table>
-      <thead><tr><th>Device</th><th>Sensor</th><th>Source</th></tr></thead>
-      <tbody id="soft"></tbody>
-    </table>
-  </details>
-
-  <details class="card">
-    <summary><h3>Load modes</h3></summary>
-    <p class="note">When System Load and Gaming Load switch to the busy color: the CPU or GPU load
-    at or above which it counts as busy, and how many seconds the load is averaged over (a longer
-    average keeps a short spike from switching the colors; 0 follows each sample). Shared by every
-    output in that mode. Leave a box empty for the default.</p>
-    <table>
-      <thead><tr><th>Mode</th><th>Busy at (%)</th><th>Averaged over (s)</th></tr></thead>
-      <tbody>
-        <tr><td>System Load (CPU)</td>
-          <td><input type="number" min="1" max="100" data-load="sysload" data-field="threshold" placeholder="50"></td>
-          <td><input type="number" min="0" max="300" data-load="sysload" data-field="smoothing" placeholder="8"></td></tr>
-        <tr><td>Gaming Load (GPU)</td>
-          <td><input type="number" min="1" max="100" data-load="status" data-field="threshold" placeholder="20"></td>
-          <td><input type="number" min="0" max="300" data-load="status" data-field="smoothing" placeholder="8"></td></tr>
-      </tbody>
-    </table>
-  </details>
-
-  <div class="bar">
-    <button class="primary" id="save">Save</button>
-    <button id="reload">Reload</button>
-    <span id="status"></span>
-  </div>
-</details>
+<div class="bar" id="save-bar" hidden>
+  <button class="primary" id="save">Save</button>
+  <span class="note" style="margin:0" id="apply-note">Changes on this tab apply when saved.</span>
+</div>
 
 <script>
 'use strict';
@@ -360,14 +515,8 @@ const ROWS = {
     ['d5rgbpx', 'D5 Next RGBpx LED', 'water °C'],
     ['leakshield', 'LEAKSHIELD', 'rpm (pump speed) or mbar (pressure)'],
   ],
-  farbwerk: [
-    ['1', 'RGB Output 1', '°C'],
-    ['2', 'RGB Output 2', '°C'],
-    ['3', 'RGB Output 3', '°C'],
-    ['4', 'RGB Output 4', '°C'],
-  ],
 };
-const STEP = { blend: 'any', sensor: '1', farbwerk: '0.1' };
+const STEP = { blend: 'any', sensor: '1' };
 
 let config = {};
 
@@ -415,7 +564,58 @@ function americanKeys(cfg) {
   return t === s ? cfg : JSON.parse(t);
 }
 
+// --- The plugin itself, through CoolerControl's plugin data proxy (internal/service/pageapi.go):
+// answers come back at once, with live readings. live is whether that works here; without it
+// (an older CoolerControl, or the port taken by another program) the page reaches the plugin
+// through config.json, which the plugin looks at every 2 seconds.
+let live = false;
+let host = null; // the machine the plugin runs on, once it has said
+
+// CoolerControl's pluginFetch numbers its requests with crypto.randomUUID, which browsers only
+// have on https and localhost. Opened by address over plain http, as a headless machine often
+// is, pluginFetch would fail without this.
+if (window.crypto && !crypto.randomUUID) {
+  crypto.randomUUID = () => {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    return [...b].map((v, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + v.toString(16).padStart(2, '0')).join('');
+  };
+}
+
+// callPlugin sends one request and returns the plugin's answer. An answer that says the
+// request failed is thrown as an error, unless raw.
+async function callPlugin(req, timeoutMs = 32000, raw = false) {
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(undefined), timeoutMs); });
+  const res = await Promise.race([late, pluginFetch('/api', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req),
+  })]);
+  clearTimeout(timer);
+  if (!res || typeof res !== 'object') {
+    // Never sent again another way: the plugin may have carried it out.
+    throw new Error("The plugin didn't answer. Check that it's running, and its log.");
+  }
+  if (!res.ok && !raw) throw new Error(res.error || 'The plugin refused the request.');
+  return res;
+}
+
+// connect finds out whether the plugin answers directly.
+async function connect() {
+  if (live || !inCC || typeof pluginFetch !== 'function') return;
+  try {
+    host = (await callPlugin({ op: 'host' }, 4000)).host || {};
+    live = true;
+  } catch (e) {
+    console.info('Akvarell: no direct line to the plugin; using config.json:', e.message);
+  }
+}
+
 async function loadConfig() {
+  if (live) {
+    latest = await callPlugin({ op: 'get' });
+    return normalize(latest.settings || {});
+  }
   // force: the plugin itself adds the devices' current ranges to config.json, so the
   // library's cached copy can be out of date.
   if (typeof getPluginConfig === 'function') return normalize(await getPluginConfig(true));
@@ -437,6 +637,7 @@ async function sendRequest(field, value, drop = []) {
 }
 
 async function saveConfig(cfg) {
+  if (live) return callPlugin({ op: 'set', settings: cfg });
   if (typeof savePluginConfig === 'function') return savePluginConfig(cfg);
   if (inCC) {
     const ok = await ask({ type: 'saveConfig', body: cfg }, 'configSaved', 5000);
@@ -468,15 +669,13 @@ function input(section, key, end, value) {
 
 // renderLighting builds one row per output: "Set here", the mode, and its colors.
 function renderLighting() {
-  const card = document.getElementById('lighting-card');
-  const box = document.getElementById('lighting');
+  const box = document.getElementById('lighting-other');
   box.textContent = '';
-  if (!Array.isArray(OUTPUTS)) {
-    card.hidden = true; // page not installed by install.sh (no output list)
-    return;
-  }
+  box.parentElement.hidden = !Array.isArray(OUTPUTS); // page not installed by install.sh (no output list)
+  if (!Array.isArray(OUTPUTS)) return;
   const have = config.lighting || {};
   for (const out of OUTPUTS) {
+    if (out.key !== 'hfn') continue; // the others are on their devices' tabs (LightPanel)
     const cur = have[out.key];
     const row = document.createElement('div');
     row.className = 'lrow';
@@ -570,412 +769,15 @@ function renderLighting() {
     const enable = () => { mode.disabled = !check.checked; draw(); };
     check.addEventListener('change', () => { enable(); status('Unsaved changes'); });
     mode.addEventListener('change', () => { draw(); status('Unsaved changes'); });
-    // Effect settings for modes that have them (Rotating rainbow on the D5 Next).
-    const fx = effectSettings(cur && cur.effect, () => { row.dirty = true; status('Unsaved changes'); }, out.sources);
-    const fitFx = () => {
-      const m = out.modes.find(x => x.name === mode.value);
-      fx.el.hidden = !(m && (m.params || m.attenuation));
-      fx.setMode(m);
-      fx.setEnabled(check.checked);
-    };
-    mode.addEventListener('change', fitFx);
-    check.addEventListener('change', fitFx);
-    row.collect = () => {
-      if (!check.checked) return null;
-      const l = { mode: mode.value, colors: colors.slice() };
-      const m = out.modes.find(x => x.name === mode.value);
-      if (m && (m.params || m.attenuation) && fx.touched()) l.effect = fx.value(!!m.params);
-      return l;
-    };
-    row.badInputs = () => {
-      const m = out.modes.find(x => x.name === mode.value);
-      return check.checked && m && m.params && fx.touched() ? fx.badInputs() : [];
-    };
+    row.collect = () => check.checked ? { mode: mode.value, colors: colors.slice() } : null;
     enable();
 
-    let modeCell = mode;
-    if (PICKER_OUTPUTS.includes(out.key)) {
-      // aquasuite-style "Select LED mode" list and a LED row animating the chosen mode.
-      modeCell = document.createElement('div');
-      modeCell.className = 'modecell';
-      const line = document.createElement('div');
-      line.className = 'line';
-      const btn = document.createElement('button');
-      btn.className = 'small';
-      btn.textContent = 'Modes…';
-      btn.title = 'Select LED mode';
-      btn.addEventListener('click', () => openPicker(out, mode.value, name => {
-        if (!check.checked) { check.checked = true; enable(); }
-        row.dirty = true;
-        mode.value = name;
-        mode.dispatchEvent(new Event('change'));
-      }));
-      line.append(mode, btn);
-      const strip = ledCanvas(30, 6);
-      animate(strip, () => {
-        const m = out.modes.find(x => x.name === mode.value);
-        if (m && m.color_labels && colors.length > 1) {
-          // System Load / Gaming Load: idle and busy in turn.
-          const f = 0.5 - 0.5 * Math.cos(performance.now() / 1000 * 2 * Math.PI / 6);
-          return { name: '', leds: Array(30).fill(mix(rgb(colors[0]), rgb(colors[1]), f)) };
-        }
-        if (m && m.max > 1 && colors.length > 1) return { name: '', leds: spread(colors, 30) };
-        return { name: mode.value, color: colors.length ? colors[0] : demoColor(mode.value) };
-      });
-      modeCell.append(line, strip);
-    }
-    row.append(name, own, modeCell, swatches, fx.el);
-    fitFx();
+    row.append(name, own, mode, swatches);
     box.appendChild(row);
   }
 }
 
-// effectSettings builds an effect's settings like aquasuite's from saved settings e: the data
-// source and its controls (speed / brightness by data source, Attenuation) for effects that
-// have one, then the effect's colors and sliders (rebuilt for each effect from its "effect"
-// definition) and direction. value() is the "effect" to save; touched() is whether there's
-// anything to save (loaded or edited), so aquasuite's own settings are kept until changed here.
-function effectSettings(e, onEdit, sources) {
-  e = e || {};
-  sources = sources && sources.length ? sources : [{ name: 'water', label: 'Water Temp', unit: '°C', from: 20, to: 70 }];
-  let touched = Object.keys(e).length > 0;
-  const vals = Object.assign({}, e.values), cols = Object.assign({}, e.colors), sws = Object.assign({}, e.switches);
-  let list = Array.isArray(e.color_list) && e.color_list.length ? e.color_list.slice() : null; // null: default
-  // Color switch's limits between the list's colors (null: default).
-  let lims = Array.isArray(e.limits) && e.limits.length ? e.limits.slice() : null;
-  // and the bar they lie on, [low, high] (aquasuite's editable ends; null: default).
-  let lrange = Array.isArray(e.limit_range) && e.limit_range.length === 2 ? e.limit_range.slice() : null;
-  const rangeFor = d => lrange || (d.limits && d.limits.default_range) || [0, 100];
-  // limitsFor: the n limits as set (or the default), cut or extended (10 above the last, up to
-  // the bar's end), on the bar, ascending.
-  const limitsFor = (d, n) => {
-    const [lo, hi] = rangeFor(d);
-    const l = (lims || (d.limits && d.limits.default) || []).slice(0, Math.max(n, 0));
-    while (l.length < n) l.push(Math.min(hi, (l.length ? l[l.length - 1] : lo + 15) + 10));
-    return l.map(v => Math.min(hi, Math.max(lo, v))).sort((a, b) => a - b);
-  };
-  const el = document.createElement('div');
-  el.className = 'fxrow';
-  const inputs = [];
-  let enabled = true, mode = null;
-  const edited = () => { touched = true; fit(); onEdit(); };
-  const FAST_ROTATION = 20; // Rotation above this gets a photosensitivity warning
-  const slider = (v, def, min = 0, max = 100, onInput = null) => {
-    const r = document.createElement('input');
-    r.type = 'range'; r.min = String(min); r.max = String(max); r.step = '1';
-    r.value = String(Number.isInteger(v) ? v : def);
-    const out = document.createElement('span');
-    out.className = 'muted';
-    out.textContent = r.value;
-    r.addEventListener('input', () => { out.textContent = r.value; if (onInput) onInput(Number(r.value)); edited(); });
-    inputs.push(r);
-    const line = document.createElement('div');
-    line.className = 'line';
-    line.append(r, out);
-    return { r, line };
-  };
-  const bySource = (label, range) => {
-    const on = document.createElement('input');
-    on.type = 'checkbox'; on.className = 'pill';
-    on.checked = Array.isArray(range) && range.length === 2;
-    const lab = document.createElement('label');
-    lab.className = 'line';
-    const labText = document.createTextNode(label);
-    lab.append(on, labText);
-    const num = v => {
-      const n = document.createElement('input');
-      n.type = 'number'; n.min = '0'; n.max = '10000'; n.step = '1'; n.value = String(v);
-      n.addEventListener('input', edited);
-      inputs.push(n);
-      return n;
-    };
-    const from = num(on.checked ? range[0] : 20), to = num(on.checked ? range[1] : 70);
-    const line = document.createElement('div');
-    line.className = 'line';
-    const u1 = document.createElement('span'), u2 = document.createElement('span');
-    line.append(document.createTextNode('0 % at'), from, u1, document.createTextNode('100 % at'), to, u2);
-    on.addEventListener('change', edited);
-    inputs.push(on);
-    return { on, from, to, lab, line, units: [u1, u2], labText };
-  };
-  const text = t => Object.assign(document.createElement('span'), { textContent: t });
-  const blank = () => document.createElement('span');
-  // The data source both "by data source" controls follow.
-  const srcSel = document.createElement('select');
-  for (const so of sources) {
-    const o = document.createElement('option');
-    o.value = so.name;
-    o.textContent = so.label;
-    srcSel.appendChild(o);
-  }
-  srcSel.value = sources.some(so => so.name === e.source) ? e.source : sources[0].name;
-  inputs.push(srcSel);
-  const curSrc = () => sources.find(so => so.name === srcSel.value) || sources[0];
-  // Attenuation (aquasuite's "Filtering of fluctuating values"), folded like aquasuite's.
-  const att = document.createElement('details');
-  att.style.gridColumn = '1 / -1';
-  const attSum = document.createElement('summary');
-  attSum.textContent = 'Attenuation';
-  const rising = slider(e.rising, 10, 1), falling = slider(e.falling, 15, 1);
-  const attGrid = document.createElement('div');
-  attGrid.className = 'fxrow';
-  attGrid.style.paddingLeft = '1rem';
-  attGrid.append(Object.assign(text('Filtering of fluctuating values'), { className: 'muted' }), blank(),
-    text('Rising values'), rising.line, text('Falling values'), falling.line);
-  att.append(attSum, attGrid);
-  // The effect's two "control ... by data source" switches (worded per effect in fit).
-  const speedBy = bySource('Control speed by data source', e.control1_by);
-  const brightBy = bySource('Control brightness by data source', e.control2_by);
-  srcSel.addEventListener('change', () => {
-    // aquasuite sets the new source's default range when one is chosen.
-    const so = curSrc();
-    for (const b of [speedBy, brightBy]) { b.from.value = String(so.from); b.to.value = String(so.to); }
-    builtFor = null; // the limits show the new source's unit
-    edited();
-  });
-  // The effect's own colors and sliders, rebuilt for each effect.
-  const dyn = document.createElement('div');
-  dyn.className = 'fxrow';
-  dyn.style.gridColumn = '1 / -1';
-  dyn.style.padding = '0';
-  let rows = {}; // each slider's label and line, by setting key
-  const rev = document.createElement('input');
-  rev.type = 'checkbox'; rev.className = 'pill'; rev.checked = !!e.reverse;
-  rev.addEventListener('change', edited);
-  inputs.push(rev);
-  const revLab = document.createElement('label');
-  revLab.className = 'line';
-  revLab.append(rev, document.createTextNode('Reverse direction'));
-  const srcLabel = text('Data source');
-  const dsEls = [srcLabel, srcSel, blank(), speedBy.lab, blank(), speedBy.line, blank(), brightBy.lab, blank(), brightBy.line];
-  const revCell = blank();
-  el.append(att, ...dsEls, dyn, revCell, revLab);
-  const def = () => (mode && mode.params && mode.effect) || null;
-  let builtFor = null;
-  const build = () => {
-    const d = def();
-    const name = d ? mode.name : '';
-    if (name === builtFor) return;
-    builtFor = name;
-    dyn.textContent = '';
-    rows = {};
-    if (!d) return;
-    if (d.color_list) {
-      const cl = d.color_list;
-      const cur = () => {
-        // At least the list's minimum (a list saved before 1.1 may be shorter), padded with red.
-        const l = (list || cl.default).slice(0, cl.max);
-        while (l.length < (cl.min || 1)) l.push('#ff0000');
-        return l;
-      };
-      const add = Object.assign(document.createElement('button'), { className: 'small', textContent: '+' });
-      const drop = Object.assign(document.createElement('button'), { className: 'small', textContent: '−' });
-      add.disabled = cur().length >= cl.max;
-      drop.disabled = cur().length <= (cl.min || 1);
-      // A plain list adds red at the end, as aquasuite does; a range list copies its last color.
-      add.onclick = () => { list = cur(); list.push(d.limits ? list[list.length - 1] : '#ff0000'); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
-      drop.onclick = () => { list = cur(); list.pop(); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
-      inputs.push(add, drop);
-      const colorPick = (c, i) => {
-        const pick = document.createElement('input');
-        pick.type = 'color';
-        pick.value = c;
-        pick.addEventListener('input', () => { list = cur(); list[i] = pick.value; edited(); });
-        inputs.push(pick);
-        return pick;
-      };
-      if (!d.limits) {
-        // The color list: a color per entry, + to add one, − to drop the last.
-        add.title = 'Add a color';
-        drop.title = 'Remove the last color';
-        const line = document.createElement('div');
-        line.className = 'line';
-        cur().forEach((c, i) => line.appendChild(colorPick(c, i)));
-        line.append(add, drop);
-        dyn.append(text(cl.label), line);
-      } else {
-        // Color switch / Bar graph, laid out as aquasuite does: the bar's ends (in the source's
-        // units) with + / − for ranges, then a row per range: its color, the limit it runs up
-        // to (the last runs to the bar's end) and, for Bar graph, its Blink. Limits stay
-        // ascending and on the bar.
-        add.title = 'Add a range (a limit above the last one)';
-        drop.title = 'Remove the last range';
-        const unit = curSrc().unit || '';
-        const num = (v, title, change) => {
-          const n = document.createElement('input');
-          n.type = 'number'; n.min = '0'; n.max = '10000'; n.step = '1'; n.value = String(v); n.title = title;
-          n.addEventListener('change', () => {
-            const x = Math.round(Number(n.value));
-            if (Number.isFinite(x) && x >= 0 && x <= 10000) change(x);
-          });
-          inputs.push(n);
-          return n;
-        };
-        const [lo, hi] = rangeFor(d);
-        const ends = (a, b) => {
-          if (b <= a) { builtFor = null; fit(); return; } // the bar must run upwards
-          const n = cur().length - 1;
-          lrange = [a, b];
-          lims = limitsFor(d, n);
-          builtFor = null;
-          edited();
-        };
-        const bar = document.createElement('div');
-        bar.className = 'line';
-        bar.append(num(lo, 'Bar start', x => ends(x, rangeFor(d)[1])), text('→'),
-          num(hi, 'Bar end', x => ends(rangeFor(d)[0], x)), text(unit), add, drop);
-        dyn.append(text('Bar'), bar);
-        const lim = limitsFor(d, cur().length - 1);
-        const rsw = d.range_switches || [];
-        cur().forEach((c, i) => {
-          const line = document.createElement('div');
-          line.className = 'line';
-          line.append(colorPick(c, i), text(' up to '));
-          if (i < lim.length) {
-            line.appendChild(num(lim[i], `Limit: where range ${i + 1} ends and ${i + 2} begins`, x => {
-              const [a, b] = rangeFor(d);
-              lims = limitsFor(d, cur().length - 1);
-              lims[i] = Math.min(b, Math.max(a, x));
-              lims.sort((p, q) => p - q);
-              builtFor = null;
-              edited();
-            }), text(unit ? ` ${unit}` : ''));
-          } else {
-            line.appendChild(text("the bar's end"));
-          }
-          const sw = rsw[i] && (d.switches || []).find(w => w.key === rsw[i]);
-          if (sw) {
-            const t = document.createElement('input');
-            t.type = 'checkbox'; t.className = 'pill';
-            t.checked = sw.key in sws ? !!sws[sw.key] : !!sw.default;
-            t.addEventListener('change', () => { sws[sw.key] = t.checked; edited(); });
-            inputs.push(t);
-            const lab = document.createElement('label');
-            lab.append(t, document.createTextNode(' Blink'));
-            line.appendChild(lab);
-          }
-          dyn.append(text(`Range ${i + 1}`), line);
-        });
-      }
-    }
-    for (const c of d.colors || []) {
-      const pick = document.createElement('input');
-      pick.type = 'color';
-      pick.value = cols[c.key] || c.default;
-      pick.addEventListener('input', () => { cols[c.key] = pick.value; edited(); });
-      inputs.push(pick);
-      const label = text(c.label);
-      dyn.append(label, pick);
-      rows[c.key] = [label, pick]; // hidden while the switch it needs is off
-    }
-    for (const st of d.settings || []) {
-      const label = text(st.label);
-      // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
-      let warn = null;
-      const sl = slider(vals[st.key], st.default, st.min, st.max, v => {
-        vals[st.key] = v;
-        if (warn) warn.hidden = v <= FAST_ROTATION;
-      });
-      dyn.append(label, sl.line);
-      if (st.key === 'rotation') {
-        warn = Object.assign(document.createElement('div'), { className: 'warn',
-          textContent: `⚠ Above ${FAST_ROTATION} the colors move very fast and flash, which can be uncomfortable to look at and can trigger seizures in people with photosensitive epilepsy.` });
-        warn.hidden = Number(sl.r.value) <= FAST_ROTATION;
-        sl.line.after(warn);
-      }
-      rows[st.key] = [label, sl.line]; // hidden while a data-source switch takes it over
-    }
-    for (const sw of d.switches || []) {
-      if ((d.range_switches || []).includes(sw.key)) continue; // on its range's row
-      const t = document.createElement('input');
-      t.type = 'checkbox'; t.className = 'pill';
-      t.checked = sw.key in sws ? !!sws[sw.key] : !!sw.default;
-      t.addEventListener('change', () => { sws[sw.key] = t.checked; edited(); });
-      inputs.push(t);
-      const lab = document.createElement('label');
-      lab.className = 'line';
-      lab.append(t, document.createTextNode(sw.label));
-      dyn.append(document.createElement('span'), lab);
-    }
-    inputs.forEach(i => { i.disabled = !enabled; });
-  };
-  const fit = () => {
-    const d = def();
-    const ds = !!(d && d.datasource);
-    build();
-    att.hidden = !(ds || (mode && mode.attenuation && !(mode.params)));
-    dsEls.forEach(x => { x.hidden = !ds; });
-    // Some effects (Flame) have only the first data-source switch.
-    const ds2 = ds && !!(d.controls && d.controls[1]);
-    dsEls[6].hidden = brightBy.lab.hidden = !ds2; // the blank cell before it and its switch
-    dyn.hidden = !d;
-    revCell.hidden = revLab.hidden = !(d && d.reverse); // only where its bit is decoded
-    const unit = curSrc().unit;
-    for (const b of [speedBy, brightBy]) b.units.forEach((u, i) => { u.textContent = i === 0 ? `${unit},` : unit; });
-    if (ds) {
-      const ctl = d.controls || ['speed', 'brightness'];
-      speedBy.labText.textContent = `Control ${ctl[0]} by data source`;
-      brightBy.labText.textContent = `Control ${ctl[1]} by data source`;
-    }
-    speedBy.line.hidden = !ds || !speedBy.on.checked;
-    brightBy.line.hidden = !ds2 || !brightBy.on.checked;
-    // A slider a data-source switch takes over (same key, e.g. speed) is hidden while it's on.
-    const ctl = (d && d.controls) || [];
-    for (const [key, els] of Object.entries(rows)) {
-      const taken = ds && ((ctl[0] === key && speedBy.on.checked) || (ds2 && ctl[1] === key && brightBy.on.checked));
-      // ... and one that needs a switch (Bar graph's peak color and hold time) while it's off.
-      const need = d && d.needs && d.needs[key];
-      const sw = need && (d.switches || []).find(w => w.key === need);
-      const needOn = !sw || (need in sws ? !!sws[need] : !!sw.default);
-      els.forEach(x => { x.hidden = taken || !needOn; });
-    }
-  };
-  const pair = b => [Number(b.from.value), Number(b.to.value)];
-  return {
-    el,
-    touched: () => touched,
-    setMode: m => { mode = m || null; fit(); },
-    // badInputs: range inputs that won't save (100 % must be above 0 %, whole numbers 0-10000).
-    badInputs: () => {
-      const d = def();
-      if (!d || !d.datasource) return [];
-      return [speedBy, brightBy].filter(b => b.on.checked).flatMap(b => {
-        const [f, t] = pair(b);
-        const okNum = v => Number.isInteger(v) && v >= 0 && v <= 10000;
-        return okNum(f) && okNum(t) && t > f ? [] : [b.from, b.to];
-      });
-    },
-    setEnabled: on => { enabled = on; inputs.forEach(i => { i.disabled = !on; }); },
-    value: all => {
-      const v = { rising: Number(rising.r.value), falling: Number(falling.r.value) };
-      const d = def();
-      if (!all || !d) return v;
-      const values = {}, colors = {};
-      for (const st of d.settings || []) values[st.key] = Number.isInteger(vals[st.key]) ? vals[st.key] : st.default;
-      for (const c of d.colors || []) colors[c.key] = cols[c.key] || c.default;
-      if (Object.keys(values).length) v.values = values;
-      if (Object.keys(colors).length) v.colors = colors;
-      const switches = {};
-      for (const sw of d.switches || []) switches[sw.key] = sw.key in sws ? !!sws[sw.key] : !!sw.default;
-      if (Object.keys(switches).length) v.switches = switches;
-      if (d.color_list) v.color_list = (list || d.color_list.default).slice(0, d.color_list.max);
-      if (d.color_list && d.limits) {
-        v.limits = limitsFor(d, v.color_list.length - 1);
-        v.limit_range = rangeFor(d).slice();
-      }
-      if (rev.checked && d.reverse) v.reverse = true;
-      if (!d.datasource) return v;
-      if (speedBy.on.checked) v.control1_by = pair(speedBy);
-      if (brightBy.on.checked && d.controls && d.controls[1]) v.control2_by = pair(brightBy);
-      if (curSrc().name !== 'water') v.source = curSrc().name;
-      return v;
-    },
-  };
-}
-
 // ---- LED mode previews -------------------------------------------------------------------
-// Outputs whose modes get the "Select LED mode" list (the D5 Next and LEAKSHIELD effects).
-const PICKER_OUTPUTS = ['d5pump', 'd5rgbpx', 'leakshield'];
 
 // Colors are [r, g, b] in 0..1.
 const DARK = [0.18, 0.18, 0.18];
@@ -1131,8 +933,9 @@ function tick(ms) {
 }
 
 // openPicker shows aquasuite's "Select LED mode" list for output out; pick(name) gets the
-// chosen mode. Modes Akvarell can't offer are listed grayed out at the end.
-function openPicker(out, current, pick) {
+// chosen mode. Modes Akvarell can't offer are listed grayed out at the end. frame(m, n) is mode
+// m's preview on n LEDs, for outputs that don't run the D5 Next's effects.
+function openPicker(out, current, pick, frame) {
   const overlay = document.createElement('div');
   overlay.className = 'picker';
   const panel = document.createElement('div');
@@ -1152,7 +955,7 @@ function openPicker(out, current, pick) {
   let lastSection = '';
   const add = (m, available) => {
     const section = !available ? 'Need aquasuite on Windows' : m.kind === 'sensor' ? 'Follow a sensor on the device'
-      : m.kind === 'blend' ? 'Blend (computed by the plugin)' : 'Effects';
+      : m.kind === 'blend' ? 'Blend (computed by the plugin)' : m.kind === 'temp' ? 'Follow a temperature' : 'Effects';
     if (section !== lastSection) {
       const h = document.createElement('h4');
       h.textContent = section;
@@ -1164,7 +967,7 @@ function openPicker(out, current, pick) {
     const b = document.createElement('b');
     b.textContent = m.label;
     const strip = ledCanvas(24, 7);
-    animate(strip, () => ({ name: m.name, color: demoColor(m.name) }), !available);
+    animate(strip, () => frame ? { leds: frame(m, 24) } : { name: m.name, color: demoColor(m.name) }, !available);
     card.append(b, strip);
     const text = available ? m.desc : `${m.desc} – needs sound or screen data from aquasuite`;
     if (text) {
@@ -1187,18 +990,9 @@ function openPicker(out, current, pick) {
   document.body.appendChild(overlay);
 }
 
-// Software sensors (settings "soft_sensors"): each device's sensors and their default sources
-// (the plugin's SoftSensorDefaults), and the sources the plugin lists in
-// "soft_sources_available".
-const SOFT_DEVICES = [
-  ['d5next', 'D5 Next', ['', '', '', '', '', '', '', '']],
-  ['farbwerk', 'Farbwerk', ['', '', '', '']],
-];
-
-function softShown(dev, defaults) {
-  const ids = (config.soft_sensors || {})[dev];
-  return defaults.map((d, i) => (ids ? (ids[i] || '') : d));
-}
+// Software sensors (settings "soft_sensors"): how many each device has. Without a list for the
+// device, none has a source (the plugin's SoftSensorDefaults).
+const SOFT_SENSORS = { d5next: 8, farbwerk: 4 };
 
 // Load modes (settings "load"): empty inputs are the defaults (shown as placeholders).
 function renderLoad() {
@@ -1221,52 +1015,15 @@ function collectLoad(out) {
   else delete out.load;
 }
 
-function renderSoft() {
-  const body = document.getElementById('soft');
-  body.textContent = '';
-  const avail = config.soft_sources_available || [];
-  document.getElementById('soft-none').hidden = avail.length > 0;
-  for (const [dev, label, defaults] of SOFT_DEVICES) {
-    softShown(dev, defaults).forEach((id, i) => {
-      const tr = document.createElement('tr');
-      const d = document.createElement('td');
-      d.textContent = i === 0 ? label : '';
-      const n = document.createElement('td');
-      n.textContent = 'Software sensor ' + (i + 1);
-      const sel = document.createElement('select');
-      sel.dataset.soft = dev;
-      sel.dataset.index = i;
-      const add = (value, text) => {
-        const o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        sel.appendChild(o);
-      };
-      add('', 'None (unset)');
-      for (const a of avail) add(a.id, a.label);
-      if (id && !avail.some(a => a.id === id)) add(id, id + ' (not found)');
-      sel.value = id;
-      sel.onchange = () => status('Unsaved changes');
-      const c = document.createElement('td');
-      c.appendChild(sel);
-      tr.append(d, n, c);
-      body.appendChild(tr);
-    });
-  }
-}
-
 function render() {
   renderLighting();
-  renderSoft();
   renderLoad();
-  document.getElementById('farbwerk-more').textContent = '';
-  document.getElementById('farbwerk-curve').textContent = '';
   for (const section of Object.keys(ROWS)) {
     const body = document.getElementById(section);
     body.textContent = '';
     const have = config[section] || {};
     for (const [key, label, unit] of ROWS[section]) {
-      // An unset range (no range yet, e.g. a Farbwerk output in Rotating mode: 0-0) shows empty.
+      // An unset range shows empty.
       let r = have[key] || [];
       if (r.length === 2 && !(r[1] > r[0])) r = [];
       const tr = document.createElement('tr');
@@ -1294,122 +1051,10 @@ function render() {
         last.textContent = unit;
       }
       tr.appendChild(last);
-      if (section === 'farbwerk') {
-        // Strip type and fading (settings "farbwerk_options"); the rest goes in the second table.
-        const o = (config.farbwerk_options || {})[key] || {};
-        const strip = document.createElement('select');
-        strip.dataset.opt = 'strip';
-        strip.dataset.key = key;
-        for (const [v, t] of [['grb', '12V, Green, Red, Blue'], ['brg', '12V, Blue, Red, Green']]) {
-          const opt = document.createElement('option');
-          opt.value = v;
-          opt.textContent = t;
-          strip.appendChild(opt);
-        }
-        strip.value = o.strip === 'brg' ? 'brg' : 'grb';
-        strip.addEventListener('change', () => status('Unsaved changes'));
-        const fade = document.createElement('input');
-        fade.type = 'checkbox';
-        fade.className = 'pill';
-        fade.dataset.opt = 'fading';
-        fade.dataset.key = key;
-        fade.checked = !!o.fading;
-        fade.title = 'Fading effect';
-        const c1 = document.createElement('td');
-        c1.appendChild(strip);
-        const c2 = document.createElement('td');
-        c2.appendChild(fade);
-        tr.append(c1, c2);
-        document.getElementById('farbwerk-more').appendChild(farbwerkMoreRow(key, label, o));
-        document.getElementById('farbwerk-curve').appendChild(farbwerkCurveRow(key, label, o));
-      }
       body.appendChild(tr);
     }
   }
   document.querySelectorAll('input').forEach(el => el.addEventListener('input', () => status('Unsaved changes')));
-}
-
-// stepSelect is a 1-20 slider-step list (aquasuite's refresh and fading speeds), with Unknown
-// first when the plugin couldn't read the value.
-function stepSelect(opt, key, v) {
-  const sel = document.createElement('select');
-  sel.dataset.opt = opt;
-  sel.dataset.key = key;
-  const steps = Array.from({ length: 20 }, (_, i) => i + 1);
-  if (!steps.includes(v)) steps.unshift('');
-  for (const s of steps) {
-    const o = document.createElement('option');
-    o.value = String(s);
-    o.textContent = s === '' ? 'Unknown' : String(s);
-    sel.appendChild(o);
-  }
-  sel.value = steps.includes(v) ? String(v) : '';
-  sel.addEventListener('change', () => status('Unsaved changes'));
-  return sel;
-}
-
-// farbwerkCurveRow is a Farbwerk output's row of fading curve points, in % (the settings hold
-// 0-4095). Points are only sent when changed, so an unchanged curve keeps its exact values.
-function farbwerkCurveRow(key, label, o) {
-  const tr = document.createElement('tr');
-  const name = document.createElement('td');
-  name.textContent = label;
-  tr.appendChild(name);
-  const curve = Array.isArray(o.fade_curve) && o.fade_curve.length === 6 ? o.fade_curve : null;
-  for (let i = 0; i < 6; i++) {
-    const inp = document.createElement('input');
-    inp.type = 'number';
-    inp.min = '0';
-    inp.max = '100';
-    inp.step = '0.1';
-    inp.style.width = '4.5rem';
-    inp.dataset.opt = 'curve';
-    inp.dataset.key = key;
-    inp.dataset.i = String(i);
-    inp.value = curve ? (curve[i] * 100 / 4095).toFixed(1) : '';
-    inp.dataset.was = inp.value;
-    const td = document.createElement('td');
-    td.appendChild(inp);
-    tr.appendChild(td);
-  }
-  return tr;
-}
-
-// farbwerkMoreRow is a Farbwerk output's row of refresh speed, low-pass filter, optimized
-// colors and fading speed. A value the plugin couldn't read is shown as unknown and not sent
-// unless changed.
-function farbwerkMoreRow(key, label, o) {
-  const tr = document.createElement('tr');
-  const name = document.createElement('td');
-  name.textContent = label;
-  const refresh = stepSelect('refresh', key, o.refresh);
-  const filter = document.createElement('input');
-  filter.type = 'number';
-  filter.min = '0';
-  filter.max = '255';
-  filter.step = '1';
-  filter.placeholder = 'Unknown';
-  filter.dataset.opt = 'filter';
-  filter.dataset.key = key;
-  filter.value = Number.isInteger(o.filter) ? String(o.filter) : '';
-  const optim = document.createElement('input');
-  optim.type = 'checkbox';
-  optim.className = 'pill';
-  optim.dataset.opt = 'optimized';
-  optim.dataset.key = key;
-  optim.checked = o.optimized === true;
-  optim.dataset.known = typeof o.optimized === 'boolean' ? '1' : '';
-  optim.title = typeof o.optimized === 'boolean' ? 'Optimized colors' : 'Unknown: kept unless you switch it';
-  optim.addEventListener('change', () => { optim.dataset.known = '1'; optim.title = 'Optimized colors'; });
-  const fadeSpeed = stepSelect('fade_speed', key, o.fade_speed);
-  const cells = [name, refresh, filter, optim, fadeSpeed].map((el, i) => {
-    if (i === 0) return el;
-    const td = document.createElement('td');
-    td.appendChild(el);
-    return td;
-  });
-  tr.append(...cells);
-  return tr;
 }
 
 // The settings window opens on the desktop of the computer the plugin runs on, so the button
@@ -1428,82 +1073,15 @@ function collect() {
   delete out.backup_result; // the plugin's answer
   delete out.backup; // the backup options are saved by the Backups section only
   const lighting = {};
-  document.querySelectorAll('#lighting .lrow').forEach(row => {
+  document.querySelectorAll('.lrow').forEach(row => {
     const l = row.collect();
     if (l) lighting[row.dataset.key] = l;
   });
   if (Object.keys(lighting).length) out.lighting = lighting;
   else delete out.lighting;
   collectLoad(out);
-  // Software sensors: a device's list only once one of its sensors was changed here, so the
-  // defaults aren't written for a device nobody touched.
-  for (const [dev, , defaults] of SOFT_DEVICES) {
-    const shown = softShown(dev, defaults);
-    const now = shown.map((_, i) => {
-      const sel = document.querySelector(`select[data-soft="${dev}"][data-index="${i}"]`);
-      return sel ? sel.value : shown[i];
-    });
-    if (now.some((v, i) => v !== shown[i])) {
-      out.soft_sensors = out.soft_sensors || {};
-      out.soft_sensors[dev] = now;
-    }
-  }
-  // Farbwerk strip type and fading: only sent once the plugin has filled them in (so the
-  // page never sets them before it has shown the device's own values).
-  if (config.farbwerk_options) {
-    out.farbwerk_options = out.farbwerk_options || {};
-    document.querySelectorAll('select[data-opt="strip"]').forEach(sel => {
-      const key = sel.dataset.key;
-      const fade = document.querySelector(`input[data-opt="fading"][data-key="${key}"]`);
-      const o = { strip: sel.value, fading: !!(fade && fade.checked) };
-      const refresh = document.querySelector(`select[data-opt="refresh"][data-key="${key}"]`);
-      if (refresh && refresh.value !== '') o.refresh = Number(refresh.value);
-      const optim = document.querySelector(`input[data-opt="optimized"][data-key="${key}"]`);
-      if (optim && optim.dataset.known) o.optimized = optim.checked;
-      const fadeSpeed = document.querySelector(`select[data-opt="fade_speed"][data-key="${key}"]`);
-      if (fadeSpeed && fadeSpeed.value !== '') o.fade_speed = Number(fadeSpeed.value);
-      out.farbwerk_options[key] = o;
-    });
-  }
   let ok = true;
   document.querySelectorAll('input').forEach(el => el.classList.remove('bad'));
-  document.querySelectorAll('#lighting .lrow').forEach(row => {
-    for (const el of (row.badInputs ? row.badInputs() : [])) {
-      el.classList.add('bad');
-      ok = false;
-    }
-  });
-  document.querySelectorAll('input[data-opt="filter"]').forEach(el => {
-    const raw = el.value.trim();
-    if (raw === '' || !out.farbwerk_options || !out.farbwerk_options[el.dataset.key]) return;
-    const v = Number(raw);
-    if (!Number.isInteger(v) || v < 0 || v > 255) {
-      el.classList.add('bad');
-      ok = false;
-      return;
-    }
-    out.farbwerk_options[el.dataset.key].filter = v;
-  });
-  // Fading curve: start from the saved points; a point typed here replaces its saved value.
-  const curves = {};
-  document.querySelectorAll('input[data-opt="curve"]').forEach(el => {
-    const key = el.dataset.key;
-    if (!out.farbwerk_options || !out.farbwerk_options[key]) return;
-    const saved = ((config.farbwerk_options || {})[key] || {}).fade_curve;
-    if (!curves[key]) curves[key] = Array.isArray(saved) && saved.length === 6 ? saved.slice() : null;
-    const raw = el.value.trim();
-    if (raw === el.dataset.was) return;
-    const v = Number(raw);
-    if (raw === '' || !isFinite(v) || v < 0 || v > 100 || !curves[key]) {
-      el.classList.add('bad');
-      ok = false;
-      return;
-    }
-    curves[key][Number(el.dataset.i)] = Math.round(v / 100 * 4095);
-  });
-  for (const [key, c] of Object.entries(curves)) {
-    if (c) out.farbwerk_options[key].fade_curve = c;
-  }
   for (const section of Object.keys(ROWS)) {
     for (const [key] of ROWS[section]) {
       const els = [0, 1].map(end =>
@@ -1521,7 +1099,6 @@ function collect() {
       const v = raw.map(Number);
       let bad = raw.some(s => s === '') || v.some(n => !isFinite(n) || n < 0) || !(v[1] > v[0]);
       if (section === 'sensor' && v.some(n => !Number.isInteger(n))) bad = true;
-      if (section === 'farbwerk' && v[1] > 300) bad = true;
       if (bad) {
         els.forEach(el => el.classList.add('bad'));
         ok = false;
@@ -1537,13 +1114,1410 @@ function collect() {
 async function reload() {
   status('Loading…');
   try {
+    await connect();
+    showHost();
+    pollReadings();
+    clearTimeout(applyTimer); // changes not applied yet are dropped
     config = await loadConfig();
+    formDirty = false;
     render();
+    loadTabs(config);
+    showDevices();
+    if (!document.getElementById('sub-lsalarms').hidden) loadAlarms();
     status('');
   } catch (e) {
     render();
     status(String(e.message || e), 'err');
   }
+}
+
+// ==== Device tabs: an output's lighting panel, laid out and saved as in the settings window
+// (ui-qt/lighting.h LightingPanel, widgets.h). Edits apply on their own (see edited below).
+
+const h = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') el.className = v;
+    else if (k === 'data') Object.assign(el.dataset, v);
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids.filter(x => x !== null && x !== undefined));
+  return el;
+};
+// inLine lays controls and words out in one line.
+const inLine = (...kids) => h('div', { class: 'ak-line' }, ...kids.map(k => typeof k === 'string' ? h('span', {}, k) : k));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const toHex = c => '#' + c.map(x => Math.round(clamp(x, 0, 1) * 255).toString(16).padStart(2, '0')).join('');
+const toHsv = c => {
+  const mx = Math.max(...c), mn = Math.min(...c);
+  return { h: hueOf(c), s: mx ? (mx - mn) / mx : 0, v: mx };
+};
+const pill = (label, on, change, title = '') => {
+  const box = h('input', { type: 'checkbox', class: 'pill', checked: on });
+  box.addEventListener('change', () => change(box.checked));
+  return h('label', { class: 'ak-sw', title }, box, label);
+};
+const cssColor = name => `rgb(${getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '128 128 128'})`;
+
+// fitCanvas sizes a canvas for its place on the page and the screen's pixels; it returns the
+// drawing context in CSS pixels, or null while the canvas isn't shown.
+function fitCanvas(cv) {
+  const w = cv.clientWidth, ht = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!w || !ht) return null;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(ht * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(ht * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, ht);
+  return { ctx, w, ht };
+}
+// dragOn calls start / move / end with positions on the canvas, for mouse and touch alike.
+function dragOn(cv, { start, move, end }) {
+  const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  let on = false;
+  cv.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    on = true;
+    cv.setPointerCapture(e.pointerId);
+    start(...at(e));
+  });
+  cv.addEventListener('pointermove', e => { if (on) move(...at(e)); });
+  const stop = () => { if (on) { on = false; if (end) end(); } };
+  cv.addEventListener('pointerup', stop);
+  cv.addEventListener('pointercancel', stop);
+}
+
+// hueBlend is the color at t (0-1) between a and b by hue, the short way round, or with up
+// always up the hues (red -> yellow -> green -> cyan -> blue -> purple), as the Farbwerk blends.
+function hueBlend(a, b, t, up = false) {
+  const x = toHsv(a), y = toHsv(b);
+  let span = y.h - x.h;
+  if (up) span = (span + 1) % 1;
+  else if (span > 0.5) span -= 1;
+  else if (span <= -0.5) span += 1;
+  t = clamp(t, 0, 1);
+  return { color: hsv(x.h + span * t, x.s + (y.s - x.s) * t, x.v + (y.v - x.v) * t), from: x.h, span };
+}
+// colorWheel: hue around the circle, saturation from the center. With two or more colors the
+// ring around it shows the blend from each to the next, with a numbered handle per color to
+// select it or drag its hue.
+function colorWheel({ pick, hueTo, select, hueUp = false }) {
+  const RING = 10, GAP = 8, HANDLE = 9;
+  const cv = h('canvas', { class: 'ak-wheel' });
+  let cols = [[1, 1, 1]], sel = 0, dragging = -1, disc = null;
+  const geo = () => { const s = cv.clientWidth || 290; return { c: s / 2, r: s / 2 - RING - GAP - HANDLE }; };
+  const place = (rad, hu, sat) => { const { c } = geo(), a = hu * 2 * Math.PI; return [c + Math.cos(a) * sat * rad, c - Math.sin(a) * sat * rad]; };
+  const blend = (a, b, t) => hueBlend(a, b, t, hueUp);
+  const draw = () => {
+    const f = fitCanvas(cv);
+    if (!f) return;
+    const { ctx } = f, { c, r } = geo();
+    if (!disc) {
+      disc = document.createElement('canvas');
+      disc.width = cv.width; disc.height = cv.height;
+      const d = disc.getContext('2d'), k = cv.width / f.w;
+      d.scale(k, k);
+      const g = d.createConicGradient(0, c, c); // clockwise on screen, so the hues run backwards
+      for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, `hsl(${360 - i * 30} 100% 50%)`);
+      const w = d.createRadialGradient(c, c, 0, c, c, r);
+      w.addColorStop(0, 'rgba(255,255,255,1)');
+      w.addColorStop(1, 'rgba(255,255,255,0)');
+      d.beginPath(); d.arc(c, c, r, 0, 7);
+      d.fillStyle = g; d.fill();
+      d.fillStyle = w; d.fill();
+    }
+    ctx.drawImage(disc, 0, 0, f.w, f.ht);
+    const rr = r + GAP + RING / 2;
+    ctx.lineWidth = RING;
+    ctx.strokeStyle = cssColor('--border');
+    ctx.beginPath(); ctx.arc(c, c, rr, 0, 7); ctx.stroke();
+    const ring = cols.length >= 2;
+    for (let i = 0; ring && i + 1 < cols.length; i++) {
+      const steps = 40, { from, span } = blend(cols[i], cols[i + 1], 0);
+      for (let k = 0; k < steps; k++) {
+        ctx.strokeStyle = toHex(blend(cols[i], cols[i + 1], (k + 0.5) / steps).color);
+        const a = -(from + span * k / steps) * 2 * Math.PI, b = -(from + span * (k + 1.1) / steps) * 2 * Math.PI;
+        ctx.beginPath(); ctx.arc(c, c, rr, a, b, span > 0); ctx.stroke();
+      }
+    }
+    cols.forEach((col, i) => {
+      const { h: hu, s } = toHsv(col), [x, y] = place(r, hu, s), rad = i === sel || cols.length === 1 ? 8 : 5;
+      for (const [style, w] of [['#000', 3], ['#fff', 1.5]]) {
+        ctx.strokeStyle = style; ctx.lineWidth = w;
+        ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.stroke();
+      }
+    });
+    if (!ring) return;
+    const order = cols.map((_, i) => i).filter(i => i !== sel);
+    if (sel < cols.length) order.push(sel); // the selected one on top
+    for (const i of order) {
+      const [x, y] = place(rr, toHsv(cols[i]).h, 1), [lr, lg, lb] = cols[i];
+      ctx.beginPath(); ctx.arc(x, y, HANDLE, 0, 7);
+      ctx.fillStyle = toHex(cols[i]); ctx.fill();
+      ctx.lineWidth = i === sel ? 3 : 1.5;
+      ctx.strokeStyle = i === sel ? cssColor('--accent') : 'rgba(0,0,0,.7)';
+      ctx.stroke();
+      ctx.fillStyle = 0.3 * lr + 0.59 * lg + 0.11 * lb > 0.55 ? '#000' : '#fff';
+      ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), x, y + 0.5);
+    }
+  };
+  const hueAt = (x, y) => { const { c } = geo(), a = Math.atan2(c - y, x - c) / (2 * Math.PI); return a < 0 ? a + 1 : a; };
+  const inside = (x, y) => {
+    const { c, r } = geo(), d = Math.hypot(x - c, y - c);
+    if (dragging === -2 && d > r + GAP) return; // outside the wheel: the ring is for handles
+    pick(hueAt(x, y), clamp(d / r, 0, 1));
+  };
+  dragOn(cv, {
+    start: (x, y) => {
+      dragging = -2;
+      if (cols.length >= 2) {
+        const { r } = geo(), rr = r + GAP + RING / 2;
+        const hit = [sel, ...cols.keys()].find(i => {
+          const [px, py] = place(rr, toHsv(cols[i]).h, 1);
+          return Math.hypot(px - x, py - y) <= HANDLE + 5;
+        });
+        if (hit !== undefined) { dragging = hit; select(hit); return; }
+      }
+      inside(x, y);
+      dragging = -1;
+    },
+    move: (x, y) => { if (dragging >= 0) hueTo(dragging, hueAt(x, y)); else inside(x, y); },
+  });
+  return { el: cv, draw, set: (c, s) => { cols = c; sel = s; draw(); }, resized: () => { disc = null; draw(); } };
+}
+
+// brightnessBar: black to the color at full brightness.
+function brightnessBar(pick) {
+  const cv = h('canvas');
+  let col = [1, 1, 1];
+  const draw = () => {
+    const f = fitCanvas(cv);
+    if (!f) return;
+    const { ctx, w } = f, c = toHsv(col), g = ctx.createLinearGradient(6, 0, w - 6, 0);
+    g.addColorStop(0, '#000');
+    g.addColorStop(1, toHex(hsv(c.h, c.s, 1)));
+    ctx.fillStyle = g; ctx.strokeStyle = cssColor('--border'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(6, 3, w - 12, 12, 3); ctx.fill(); ctx.stroke();
+    const x = 6 + (w - 12) * c.v;
+    ctx.fillStyle = cssColor('--text');
+    ctx.beginPath(); ctx.moveTo(x, 13); ctx.lineTo(x - 5, 22); ctx.lineTo(x + 5, 22); ctx.fill();
+  };
+  const at = x => pick(clamp((x - 6) / (cv.clientWidth - 12), 0, 1));
+  dragOn(cv, { start: at, move: at });
+  return { el: cv, draw, set: c => { col = c; draw(); } };
+}
+
+// limitBar: Color switch's, Bar graph's and Color gradient's bar as aquasuite draws it: its
+// ranges' colors, a handle per limit to drag, the selected range underlined, the reading.
+function limitBar({ colorAt, limit, select }) {
+  const cv = h('canvas', { class: 'ak-limit' }), PAD = 9;
+  let b = { lo: 0, hi: 100, limits: [], sel: -1, reading: null }, drag = -1, val = 0;
+  const xOf = v => PAD + (cv.clientWidth - 2 * PAD) * clamp((v - b.lo) / (b.hi - b.lo), 0, 1);
+  const valueAt = x => b.lo + (b.hi - b.lo) * clamp((x - PAD) / (cv.clientWidth - 2 * PAD), 0, 1);
+  const draw = () => {
+    const f = fitCanvas(cv);
+    if (!f) return;
+    const { ctx, w } = f, g = ctx.createLinearGradient(PAD, 0, w - PAD, 0);
+    for (let i = 0; i <= 120; i++) g.addColorStop(i / 120, toHex(colorAt(b.lo + i / 120 * (b.hi - b.lo))));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.roundRect(PAD, 8, w - 2 * PAD, 14, 7); ctx.fill();
+    if (b.sel >= 0) {
+      ctx.strokeStyle = cssColor('--accent'); ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(xOf(b.sel === 0 ? b.lo : b.limits[b.sel - 1] ?? b.hi), 26);
+      ctx.lineTo(xOf(b.limits[b.sel] ?? b.hi), 26); ctx.stroke();
+    }
+    ctx.lineWidth = 2;
+    if (b.reading !== null) {
+      ctx.strokeStyle = cssColor('--text');
+      ctx.beginPath(); ctx.moveTo(xOf(b.reading), 3); ctx.lineTo(xOf(b.reading), 12); ctx.stroke();
+    }
+    b.limits.forEach((l, i) => {
+      ctx.beginPath(); ctx.arc(xOf(i === drag ? val : l), 15, 7, 0, 7);
+      ctx.fillStyle = 'rgba(40,40,40,.8)'; ctx.strokeStyle = '#fff'; ctx.fill(); ctx.stroke();
+    });
+    if (drag >= 0) {
+      ctx.fillStyle = cssColor('--text'); ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(String(val), clamp(xOf(val), 12, w - 12), 31);
+    }
+  };
+  dragOn(cv, {
+    start: (x, y) => {
+      drag = -1;
+      for (let i = b.limits.length - 1; i >= 0 && drag < 0; i--) if (Math.abs(x - xOf(b.limits[i])) <= 11 && y < 32) drag = i;
+      if (drag >= 0) { val = b.limits[drag]; draw(); return; }
+      const v = valueAt(x);
+      select(b.limits.filter(l => v >= l).length);
+    },
+    move: x => {
+      if (drag < 0) return;
+      val = Math.round(clamp(valueAt(x), b.limits[drag - 1] ?? b.lo, b.limits[drag + 1] ?? b.hi)); // stays between its neighbors
+      draw();
+    },
+    end: () => {
+      const i = drag;
+      drag = -1;
+      draw();
+      if (i >= 0 && val !== b.limits[i]) limit(i, val);
+    },
+  });
+  return { el: cv, draw, set: x => { b = { ...x, hi: Math.max(x.hi, x.lo + 1) }; draw(); } };
+}
+
+// The palette: black and white, then the hues in steps, a full and a lighter one each.
+const PALETTE = [[0, 0, 0], [1, 1, 1], ...Array.from({ length: 15 }, (_, i) => [hsv(i / 15, 1, 1), hsv(i / 15 + 1 / 30, 0.85, 1)]).flat()];
+const FAST_ROTATION = 20; // Rotation above this gets a photosensitivity warning
+const STRIP_LEDS = 30;
+
+let latest = {}; // the plugin's last "get" answer: readings, CoolerControl's lighting, devices, ...
+const readingOf = name => { const r = (latest.readings || {})[name]; return r && typeof r.value === 'number' ? r.value : null; };
+const sourceTitle = s => s.name === 'water' ? 'Water Temp.' : s.name.startsWith('fan') ? (s.name === 'fanduty' ? 'Fan header power' : 'Fan header speed')
+  : s.name.startsWith('pump') ? (s.name === 'pumpduty' ? 'Pump power' : 'Pump speed') : s.label;
+const sourceReading = s => { const v = readingOf(s.name); return v === null ? '- - -' : `${v.toFixed(s.unit === 'rpm' ? 0 : 1)} ${s.unit}`; };
+
+class LightPanel {
+  // out: the output (OUTPUTS). sub: what it is, under the mode's name. siblings: the outputs of
+  // the same device to copy from (keys). lit: whether the device's Strips switch is on.
+  constructor(out, { sub, siblings, lit, changed, loadTuning, setLoadTuning, panelOf, hueUp }) {
+    Object.assign(this, { out, key: out.key, lit, changed, loadTuning, setLoadTuning });
+    this.sources = out.sources && out.sources.length ? out.sources : [];
+    this.cols = ['#0000ff', '#ff0000', '#00ff00', '#ffffff'];
+    this.dirty = false;
+    this.own = false;
+    this.mode = 'static';
+    this.resetEffect({});
+    this.hsv = { h: 0, s: 0, v: 1 };
+    this.rows = {};
+    this.swatches = {};
+    this.byRows = [];
+
+    this.modeBtn = h('button', { class: 'ak-modebtn', title: 'Select LED mode', onclick: () => this.pickMode() });
+    this.ownSw = pill("Set here (CoolerControl's lighting setting is ignored)", false, on => {
+      this.own = on;
+      if (!on) this.showCC(); // the output goes back to CoolerControl's lighting
+      this.build();
+      this.edited();
+    });
+    const copy = siblings.length ? h('div', { class: 'ak-line' }) : null;
+    if (copy) {
+      const from = h('select', { 'aria-label': 'Copy settings from' }, ...siblings.map(k => h('option', { value: k }, OUTPUTS.find(o => o.key === k).label)));
+      copy.append(h('span', { class: 'ak-note' }, 'Copy settings from'), from,
+        h('button', { class: 'small', onclick: () => this.copyFrom(panelOf(from.value)) }, 'Copy'));
+    }
+    this.ccNote = h('p', { class: 'ak-note', hidden: true, title: 'CoolerControl\'s lighting setting for this output. It\'s ignored while "Set here" is on, and used again when it\'s off.' });
+    this.leds = h('canvas', { class: 'ak-leds' });
+    const head = h('div', { class: 'ak-box' },
+      h('div', { class: 'ak-top' }, h('div', { class: 'ak-title' }, this.modeBtn, h('p', { class: 'ak-note' }, sub)), copy, this.ownSw),
+      this.leds, this.ccNote);
+
+    // Color section: fields, wheel, palette, brightness.
+    const field = (label, max, step, set) => {
+      const el = h('input', { type: 'number', class: 'ak-num', min: 0, max, step, 'aria-label': label });
+      el.addEventListener('change', () => set(clamp(Number(el.value) || 0, 0, max)));
+      return el;
+    };
+    this.rgbIn = ['Red %', 'Green %', 'Blue %'].map(l => field(l, 100, 0.1, () => this.setColor(this.rgbIn.map(i => clamp(Number(i.value) / 100, 0, 1)))));
+    this.hexIn = h('input', { type: 'text', class: 'ak-num', maxLength: 7, 'aria-label': 'Hex color', spellcheck: false });
+    this.hexIn.addEventListener('change', () => {
+      const m = this.hexIn.value.trim().match(/^#?([0-9a-f]{6})$/i);
+      if (m) this.setColor(rgb('#' + m[1])); else this.syncColor();
+    });
+    this.editing = h('div', { class: 'ak-editing' });
+    this.preview = h('div', { class: 'ak-preview' });
+    this.wheel = colorWheel({
+      pick: (hu, s) => this.setHsv({ h: hu, s, v: this.hsv.v > 0 ? this.hsv.v : 1 }),
+      hueTo: (i, hu) => { this.target = `col:${i}`; this.setHsv({ h: hu, s: this.hsv.s > 0 ? this.hsv.s : 1, v: this.hsv.v > 0 ? this.hsv.v : 1 }); },
+      select: i => { this.target = `col:${i}`; this.sync(); },
+      hueUp,
+    });
+    this.brightIn = field('Color brightness %', 100, 0.1, v => this.setHsv({ ...this.hsv, v: v / 100 }));
+    this.brightBar = brightnessBar(v => this.setHsv({ ...this.hsv, v }));
+    this.colorBox = h('div', { class: 'ak-color' },
+      h('div', { class: 'ak-fields' }, this.editing, ...['R', 'G', 'B'].flatMap((l, i) => [h('span', {}, l), this.rgbIn[i]]),
+        h('span', {}, '#'), this.hexIn, h('span'), this.preview),
+      this.wheel.el,
+      h('div', { class: 'ak-palette' }, ...PALETTE.map(c => h('button', { class: 'ak-chip', style: `background:${toHex(c)}`, title: toHex(c), onclick: () => this.setColor(c) }))),
+      h('div', { class: 'ak-bright' }, h('span', {}, 'Brightness'), this.brightIn, this.brightBar.el));
+    this.opts = h('div', { class: 'ak-opts' });
+    this.el = h('div', {}, head, h('div', { class: 'ak-cols' }, this.colorBox, this.opts));
+    new ResizeObserver(() => { this.wheel.resized(); this.brightBar.draw(); if (this.bar) this.bar.draw(); }).observe(this.el);
+    animateRow(this.leds, t => this.ledsAt(t));
+  }
+
+  get m() { return this.out.modes.find(x => x.name === this.mode) || null; }
+  get fx() { return (this.m && this.m.params && this.m.effect) || null; }
+  get src() { return this.sources.find(s => s.name === this.source) || this.sources[0] || { name: 'water', label: 'Water Temp', unit: '°C', from: 20, to: 70 }; }
+
+  // --- Loading and saving
+
+  resetEffect(e) {
+    this.touched = Object.keys(e).length > 0; // else aquasuite's own settings are kept until changed here
+    this.vals = { ...e.values };
+    this.fxCols = { ...e.colors };
+    this.sws = { ...e.switches };
+    this.list = Array.isArray(e.color_list) && e.color_list.length ? e.color_list.slice() : null; // null: the default
+    this.lims = Array.isArray(e.limits) && e.limits.length ? e.limits.slice() : null;
+    this.range = Array.isArray(e.limit_range) && e.limit_range.length === 2 ? e.limit_range.slice() : null;
+    this.reverse = !!e.reverse;
+    this.rising = e.rising ?? 10;
+    this.falling = e.falling ?? 15;
+    this.source = e.source || 'water';
+    const s = this.src, by = r => Array.isArray(r) && r.length === 2 ? { on: true, from: r[0], to: r[1] } : { on: false, from: s.from, to: s.to };
+    this.by = [by(e.control1_by), by(e.control2_by)];
+  }
+  setLighting(l) {
+    if (l.mode && this.out.modes.some(m => m.name === l.mode)) this.mode = l.mode;
+    (l.colors || []).slice(0, 4).forEach((c, i) => { if (/^#[0-9a-f]{6}$/i.test(c)) this.cols[i] = c.toLowerCase(); });
+    this.n = (l.colors || []).length;
+    this.fitRoles(this.n);
+  }
+  load(settings) {
+    const l = (settings.lighting || {})[this.key];
+    this.dirty = false;
+    this.own = !!l;
+    this.resetEffect((l && l.effect) || {});
+    if (l) this.setLighting(l); else this.showCC();
+    this.target = null;
+    this.build();
+  }
+  // showCC shows CoolerControl's lighting for this output, as the plugin last got it.
+  showCC() {
+    const l = (latest.coolercontrol || {})[this.key];
+    if (l) this.setLighting(l);
+  }
+  collect() {
+    if (!this.own) return null;
+    const m = this.m, l = { mode: this.mode, colors: this.cols.slice(0, this.count()) };
+    if (this.touched && m && (m.params || m.attenuation)) l.effect = this.effect();
+    return l;
+  }
+  // problem: why this can't be saved, or ''.
+  problem() {
+    const d = this.fx;
+    if (!this.own || !this.touched || !d || !d.datasource) return '';
+    return this.by.some((b, i) => b.on && (d.controls || [])[i] && !(b.to > b.from)) ? `${this.out.label}: the data source range's 100 % must be above its 0 %.` : '';
+  }
+  effect() {
+    const v = { rising: this.rising, falling: this.falling }, d = this.fx;
+    if (!d) return v;
+    const all = (defs, get) => { const o = Object.fromEntries((defs || []).map(x => [x.key, get(x)])); return Object.keys(o).length ? o : undefined; };
+    v.values = all(d.settings, s => this.vals[s.key] ?? s.default);
+    v.colors = all(d.colors, c => this.fxCols[c.key] || c.default);
+    v.switches = all(d.switches, s => this.on(s.key));
+    if (d.color_list) v.color_list = this.listColors();
+    if (d.color_list && d.limits) { v.limits = this.limits(); v.limit_range = this.barRange().slice(); }
+    if (d.reverse && this.reverse) v.reverse = true;
+    if (d.datasource) {
+      if (this.by[0].on) v.control1_by = [this.by[0].from, this.by[0].to];
+      if (this.by[1].on && d.controls && d.controls[1]) v.control2_by = [this.by[1].from, this.by[1].to];
+      if (this.src.name !== 'water') v.source = this.src.name;
+    }
+    for (const k of Object.keys(v)) if (v[k] === undefined) delete v[k];
+    return v;
+  }
+  // put writes what was changed here into the settings cfg.
+  put(cfg) {
+    const lighting = { ...cfg.lighting }, l = this.collect();
+    if (l) lighting[this.key] = l; else delete lighting[this.key];
+    if (Object.keys(lighting).length) cfg.lighting = lighting; else delete cfg.lighting;
+  }
+  clean() { this.dirty = false; }
+  edited() { this.dirty = true; this.changed(); }
+  fxEdited(rebuild = false) { this.touched = true; if (rebuild) this.rebuildSoon(); else this.sync(); this.edited(); }
+  copyFrom(o) {
+    this.own = o.own;
+    if (this.out.modes.some(m => m.name === o.mode)) this.mode = o.mode;
+    this.cols = o.cols.slice();
+    this.n = o.n;
+    this.target = null;
+    this.build();
+    this.edited();
+  }
+
+  // --- The effect's settings as set here, or its defaults
+
+  on(key) { return key in this.sws ? !!this.sws[key] : !!((this.fx.switches || []).find(s => s.key === key) || {}).default; }
+  listColors() {
+    const c = this.fx.color_list, l = (this.list || c.default).slice(0, c.max);
+    while (l.length < (c.min || 1)) l.push('#ff0000'); // a list saved before 1.1 may be shorter
+    return l;
+  }
+  barRange() { return this.range || (this.fx.limits && this.fx.limits.default_range) || [0, 100]; }
+  limits(n = this.listColors().length - 1) {
+    const [lo, hi] = this.barRange(), l = (this.lims || this.fx.limits.default || []).slice(0, Math.max(n, 0));
+    while (l.length < n) l.push(Math.min(hi, (l.length ? l[l.length - 1] : lo + 15) + 10));
+    return l.map(v => clamp(v, lo, hi)).sort((a, b) => a - b);
+  }
+  fitRoles(given) { // a load mode's colors have fixed roles: idle, busy
+    const m = this.m;
+    if (m && m.color_labels && given !== m.color_labels.length) (m.defaults || []).forEach((c, i) => { this.cols[i] = c; });
+  }
+  count() {
+    const m = this.m;
+    if (!m) return 0;
+    if (m.color_labels) return Math.min(m.color_labels.length, 4);
+    return m.max === 0 ? 0 : clamp(this.n || 0, Math.max(m.min, 1), Math.min(m.max, 4));
+  }
+
+  // --- The color being edited: "list:<i>" / "key:<k>" (the effect's) or "col:<i>" (the mode's)
+
+  targets() {
+    const d = this.fx;
+    if (d && (d.color_list || (d.colors || []).length)) {
+      return [...(d.color_list ? this.listColors().map((_, i) => `list:${i}`) : []), ...(d.colors || []).map(c => `key:${c.key}`)];
+    }
+    return Array.from({ length: this.count() }, (_, i) => `col:${i}`);
+  }
+  colorOf(t) {
+    if (!t) return this.cols[0];
+    const k = t.slice(t.indexOf(':') + 1);
+    if (t.startsWith('list:')) return this.listColors()[k] || '#ffffff';
+    if (t.startsWith('key:')) return this.fxCols[k] || this.fx.colors.find(c => c.key === k).default;
+    return this.cols[k];
+  }
+  nameOf(t) {
+    const k = t.slice(t.indexOf(':') + 1), d = this.fx;
+    if (t.startsWith('list:')) return `${d.limits && this.mode !== 'colorgradient' ? 'Range' : 'Color'} ${Number(k) + 1}`;
+    if (t.startsWith('key:')) return d.colors.find(c => c.key === k).label;
+    const roles = this.m && this.m.color_labels;
+    return roles ? roles[k] : this.count() > 1 ? `Color ${Number(k) + 1}` : 'Color';
+  }
+  setHsv(c) { this.hsv = c; this.putColor(toHex(hsv(c.h, c.s, c.v))); }
+  setColor(c) { const n = toHsv(c); if (n.s === 0) n.h = this.hsv.h; this.hsv = n; this.putColor(toHex(c)); }
+  putColor(hex) {
+    const t = this.target;
+    if (!t || !this.own) return;
+    const k = t.slice(t.indexOf(':') + 1);
+    this.lastPut = hex;
+    if (t.startsWith('col:')) { this.cols[k] = hex; this.sync(); this.edited(); return; }
+    if (t.startsWith('list:')) { this.list = this.listColors(); this.list[k] = hex; } else this.fxCols[k] = hex;
+    this.fxEdited();
+  }
+
+  // --- Modes
+
+  pickMode() {
+    openPicker({ ...this.out, modes: this.pickModes() }, this.mode, name => {
+      if (name === this.mode && this.own) return;
+      this.own = true; // choosing a mode here sets it here
+      this.mode = name;
+      this.fitRoles(-1);
+      this.target = null;
+      this.build();
+      this.edited();
+    }, this.pickFrame);
+  }
+  // aquasuite's effects only; Off is the Strips switch.
+  pickModes() { return this.out.modes.filter(m => !m.kind && m.name !== 'off'); }
+  pickSource() {
+    overlay('Select data source', close => h('div', { class: 'ak-tiles' }, ...this.sources.map(s =>
+      h('button', { class: 'ak-tile' + (s.name === this.src.name ? ' ak-sel' : ''), onclick: () => {
+        close();
+        if (s.name === this.src.name) return;
+        this.source = s.name;
+        for (const b of this.by) { b.from = s.from; b.to = s.to; } // as aquasuite does
+        this.fxEdited(true);
+      } }, sourceTitle(s), h('small', {}, sourceReading(s))))));
+  }
+
+  // --- The settings column
+
+  rebuildSoon() { // after the event that asked for it, so Tab still reaches the next field
+    clearTimeout(this.soon);
+    this.soon = setTimeout(() => {
+      const f = this.opts.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+      this.build();
+      const again = f && this.opts.querySelector(`[data-f="${f}"]`);
+      if (again) again.focus();
+    }, 0);
+  }
+  build() {
+    const o = this.opts, d = this.fx, m = this.m;
+    o.textContent = '';
+    this.rows = {};
+    this.swatches = {};
+    this.bar = null;
+    this.byRows = [];
+    this.tile = null;
+    const ts = this.targets();
+    if (!ts.includes(this.target)) this.target = ts[0] || null;
+    this.lastPut = null;
+    const row = (label, el, key) => {
+      const lab = h('span', { class: 'ak-lab' }, label);
+      o.append(lab, el);
+      if (key) this.rows[key] = [lab, el];
+    };
+    const wide = (el, key) => { el.classList.add('ak-wide'); o.append(el); if (key) this.rows[key] = [el]; return el; };
+    if (!this.own) wide(h('p', { class: 'ak-note' }, 'Mode and colors follow CoolerControl. Turn on "Set here", or choose a mode, to set them here.'));
+    if (m && m.color_labels) this.buildLoad(row, wide);
+    const ds = !!(d && d.datasource), attenuated = ds || (m && m.attenuation && !m.params);
+    if (ds && this.sources.length) {
+      this.tile = h('button', { class: 'ak-tile', title: 'Select data source', onclick: () => this.pickSource() });
+      row('Data source', this.tile);
+    }
+    if (attenuated) this.buildAttenuation(wide);
+    if (ds) (d.controls || []).forEach((what, i) => { if (what) this.buildBy(i, what, wide); });
+    if (!d && !(m && m.color_labels) && ts.length > 1) row('Colors', h('div', { class: 'ak-line' }, ...ts.map(t => this.swatch(t))));
+    if (m && m.color_labels) ts.forEach(t => row(this.nameOf(t), this.swatch(t)));
+    if (d) this.buildEffect(d, row, wide);
+    this.sync();
+  }
+  swatch(t) {
+    const b = h('button', { class: 'ak-swatch', title: `${this.nameOf(t)}: click to edit it with the color picker`, 'aria-label': this.nameOf(t),
+      onclick: () => { this.target = t; this.lastPut = null; this.sync(); } });
+    this.swatches[t] = b;
+    return b;
+  }
+  slider(value, min, max, set, name) {
+    const out = h('output', {}, value === undefined ? 'Unknown' : String(value));
+    const r = h('input', { type: 'range', min, max, step: 1, 'aria-label': name });
+    r.value = value ?? min;
+    r.addEventListener('input', () => { out.textContent = r.value; set(Number(r.value)); });
+    return h('div', { class: 'ak-slider' }, r, out);
+  }
+  number(value, set, { f, title, min = this.src.min ?? 0, max = Math.min(this.src.max ?? 10000, 32767) }) {
+    const n = h('input', { type: 'number', class: 'ak-num', step: 1, min, max, title, data: { f } });
+    n.value = value;
+    n.addEventListener('change', () => {
+      const v = Math.round(Number(n.value));
+      if (n.value.trim() === '' || !Number.isFinite(v)) { n.value = value; return; }
+      n.value = value = clamp(v, min, max);
+      set(value);
+    });
+    return n;
+  }
+  buildLoad(row, wide) {
+    const sys = this.mode === 'sysload', t = this.loadTuning(this.mode);
+    const put = (k, v) => this.setLoadTuning(this.mode, { ...this.loadTuning(this.mode), [k]: v });
+    row(`Busy when the ${sys ? 'CPU' : 'GPU'} load is at least`, inLine(
+      this.number(t.threshold, v => put('threshold', v), { f: 'threshold', title: 'Load that counts as busy', min: 1, max: 100 }), '%'));
+    row('averaged over', inLine(
+      this.number(t.smoothing, v => put('smoothing', v), { f: 'smoothing', title: '0 follows each sample', min: 0, max: 300 }), 's'));
+    wide(h('p', { class: 'ak-note' }, 'Shared by every output in this mode. A longer average keeps a short spike from switching the colors.'));
+  }
+  buildAttenuation(wide) {
+    const det = h('details', { class: 'ak-att', open: !!this.attOpen }, h('summary', {}, 'Attenuation'), h('div', {},
+      h('span', { class: 'ak-note ak-wide' }, 'Filtering of fluctuating values'),
+      h('span', {}, 'Rising values'), this.slider(this.rising, 1, 100, v => { this.rising = v; this.fxEdited(); }, 'Rising values'),
+      h('span', {}, 'Falling values'), this.slider(this.falling, 1, 100, v => { this.falling = v; this.fxEdited(); }, 'Falling values')));
+    det.addEventListener('toggle', () => { this.attOpen = det.open; });
+    wide(det);
+  }
+  // "Control ... by data source": its switch, the source's range and the reading on a bar.
+  buildBy(i, what, wide) {
+    const b = this.by[i], u = this.src.unit;
+    wide(pill(`Control ${what} by data source`, b.on, on => { b.on = on; this.fxEdited(); }));
+    const fill = h('i'), tick = h('b');
+    const line = wide(inLine('0 % at', this.number(b.from, v => { b.from = v; this.fxEdited(); }, { f: `from${i}`, title: '0 % at' }), u,
+      '100 % at', this.number(b.to, v => { b.to = v; this.fxEdited(); }, { f: `to${i}`, title: '100 % at' }), u, h('div', { class: 'ak-rbar' }, fill, tick)));
+    this.byRows[i] = { line, fill, tick };
+  }
+  buildEffect(d, row, wide) {
+    const colors = d.colors || [], numbered = colors.filter(c => /^Color \d+$/.test(c.label));
+    const one = c => { if (!numbered.includes(c)) row(c.label, h('div', {}, this.swatch(`key:${c.key}`)), c.key); };
+    colors.filter(c => c.key === 'background').forEach(one); // first, as in aquasuite
+    if (d.color_list && d.limits) this.buildRanges(d, row, wide);
+    else if (d.color_list) {
+      const l = this.listColors();
+      row(d.color_list.label, h('div', { class: 'ak-line' }, ...l.map((_, i) => this.swatch(`list:${i}`)),
+        l.length < d.color_list.max ? h('button', { class: 'ak-round', title: 'Add a color (red, at the end)', onclick: () => {
+          this.list = [...l, '#ff0000'];
+          this.target = `list:${l.length}`;
+          this.fxEdited(true);
+        } }, '+') : null,
+        l.length > (d.color_list.min || 1) ? h('button', { class: 'ak-round', title: 'Remove the selected color', onclick: () => {
+          const i = this.target && this.target.startsWith('list:') ? Number(this.target.slice(5)) : l.length - 1;
+          this.list = l.filter((_, k) => k !== i);
+          this.target = `list:${Math.max(i - 1, 0)}`;
+          this.fxEdited(true);
+        } }, '−') : null));
+    }
+    if (numbered.length) row('Colors', h('div', { class: 'ak-line' }, ...numbered.map(c => this.swatch(`key:${c.key}`))));
+    colors.filter(c => c.key !== 'background').forEach(one);
+    for (const s of d.settings || []) {
+      row(s.label, this.slider(this.vals[s.key] ?? s.default, s.min, s.max, v => { this.vals[s.key] = v; this.fxEdited(); }, s.label), s.key);
+      if (s.key === 'rotation') {
+        // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
+        this.rotWarn = wide(h('p', { class: 'ak-warn' }, `⚠ Above ${FAST_ROTATION} the colors move very fast and flash, which can be ` +
+          'uncomfortable to look at and can trigger seizures in people with photosensitive epilepsy.'));
+      }
+    }
+    const rev = () => pill('Reverse direction', this.reverse, on => { this.reverse = on; this.fxEdited(); });
+    const sws = [];
+    for (const s of d.switches || []) {
+      if ((d.range_switches || []).includes(s.key)) continue; // on its range's row
+      if (d.reverse && s.key === d.reverse_before) sws.push(rev()); // aquasuite's place for it
+      sws.push(pill(s.label, this.on(s.key), on => { this.sws[s.key] = on; this.fxEdited(); }));
+    }
+    if (d.reverse && !d.reverse_before) sws.push(rev());
+    if (sws.length) wide(h('div', { class: 'ak-switches' }, ...sws));
+  }
+  buildRanges(d, row, wide) {
+    const l = this.listColors(), lim = this.limits(), [lo, hi] = this.barRange(), u = this.src.unit;
+    const points = this.mode === 'colorgradient'; // its colors are points: the first at the bar's start
+    const ends = (a, b) => { const n = this.limits(); this.range = [a, b]; this.lims = n; this.lims = this.limits(); this.fxEdited(true); };
+    const put = (i, v) => { const n = this.limits(); n[i] = clamp(v, lo, hi); this.lims = n.sort((a, b) => a - b); this.fxEdited(true); };
+    row('Bar', inLine(
+      this.number(lo, v => ends(v, hi), { f: 'lo', title: 'Bar start', max: hi - 1 }), '→',
+      this.number(hi, v => ends(lo, v), { f: 'hi', title: 'Bar end', min: lo + 1 }), u,
+      l.length < d.color_list.max ? h('button', { class: 'ak-round', title: 'Add a range (a limit above the last one)', onclick: () => {
+        this.lims = this.limits(l.length); this.list = [...l, l[l.length - 1]]; this.fxEdited(true);
+      } }, '+') : null,
+      l.length > (d.color_list.min || 1) ? h('button', { class: 'ak-round', title: 'Remove the last range', onclick: () => {
+        this.lims = this.limits(l.length - 2); this.list = l.slice(0, -1); this.fxEdited(true);
+      } }, '−') : null));
+    this.bar = limitBar({ colorAt: v => this.rangeColor(v, this.fades()), limit: put,
+      select: i => { this.target = `list:${i}`; this.lastPut = null; this.sync(); } });
+    wide(this.bar.el);
+    l.forEach((_, i) => {
+      const li = points ? i - 1 : i, sw = (d.range_switches || [])[i];
+      row(`${points ? 'Color' : 'Range'} ${i + 1}`, inLine(this.swatch(`list:${i}`), points ? 'at' : 'up to',
+        ...(li >= 0 && li < lim.length ? [this.number(lim[li], v => put(li, v), { f: `lim${li}`, min: lo, max: hi,
+          title: points ? `Limit: where color ${i + 1} is` : `Limit: where range ${i + 1} ends and ${i + 2} begins` }), u]
+          : [points ? "the bar's start" : "the bar's end"]),
+        sw ? pill('Blink', this.on(sw), on => { this.sws[sw] = on; this.fxEdited(); }) : null));
+    });
+  }
+
+  // --- Keeping what's shown in step, without rebuilding what's being edited
+
+  sync() {
+    const m = this.m, d = this.fx, off = !this.own;
+    this.modeBtn.replaceChildren(m ? m.label : '—', h('span', {}, '⚙'));
+    this.ownSw.firstChild.checked = this.own;
+    this.opts.querySelectorAll('input, button, select').forEach(i => { i.disabled = off; });
+    this.colorBox.classList.toggle('ak-dim', off || !this.target);
+    this.colorBox.querySelectorAll('input, button').forEach(i => { i.disabled = off || !this.target; });
+    const cc = (latest.coolercontrol || {})[this.key];
+    this.ccNote.hidden = off || !cc || !cc.mode;
+    if (!this.ccNote.hidden) {
+      const cm = [...this.out.modes, ...(this.out.unavailable || [])].find(x => x.name === cc.mode);
+      this.ccNote.replaceChildren(`CoolerControl's setting (ignored): ${cm ? cm.label : cc.mode} `,
+        ...(cc.colors || []).filter(c => /^#[0-9a-f]{6}$/i.test(c)).map(c => h('span', { style: `color:${c}` }, '■ ')));
+    }
+    for (const [t, b] of Object.entries(this.swatches)) { b.style.background = this.colorOf(t); b.classList.toggle('ak-sel', t === this.target); }
+    if (d) {
+      const ctl = d.controls || [];
+      for (const [key, els] of Object.entries(this.rows)) {
+        // A slider a data-source switch takes over is hidden, and one that needs a switch while it's off.
+        const taken = d.datasource && ctl.some((c, i) => c === key && this.by[i].on);
+        const need = (d.needs || {})[key];
+        els.forEach(x => { x.hidden = !!taken || !!(need && !this.on(need)); });
+      }
+      if (this.rotWarn) this.rotWarn.hidden = !((this.vals.rotation ?? 0) > FAST_ROTATION) || !(d.settings || []).some(s => s.key === 'rotation');
+    }
+    this.syncReadings();
+    this.syncColor();
+  }
+  syncColor() {
+    const hex = this.colorOf(this.target), c = rgb(hex);
+    if (hex !== this.lastPut) { const n = toHsv(c); if (n.s === 0) n.h = this.hsv.h; this.hsv = n; }
+    const show = (el, v) => { if (el !== document.activeElement || el.value === '') el.value = v; };
+    this.rgbIn.forEach((el, i) => { el.value = (c[i] * 100).toFixed(1); });
+    this.hexIn.value = hex.slice(1).toUpperCase();
+    show(this.brightIn, (this.hsv.v * 100).toFixed(1));
+    this.preview.style.background = this.target ? hex : 'transparent';
+    this.editing.textContent = this.target ? `Editing: ${this.nameOf(this.target)}` : 'No colors to set';
+    this.brightBar.set(c);
+    const many = this.target && this.target.startsWith('col:');
+    this.wheel.set(many ? this.cols.slice(0, Math.max(this.count(), 1)).map(rgb) : [c], many ? Number(this.target.slice(4)) : 0);
+  }
+  syncReadings() {
+    const s = this.src, v = readingOf(s.name);
+    if (this.tile) this.tile.replaceChildren(sourceTitle(s), h('small', {}, sourceReading(s)));
+    this.byRows.forEach((r, i) => {
+      const b = this.by[i];
+      r.line.hidden = !b.on;
+      const lo = Math.min(0, b.from, v ?? 0), hi = Math.max(b.to * 1.25, v ?? 0, lo + 1), pc = x => clamp((x - lo) / (hi - lo) * 100, 0, 100);
+      r.fill.style.left = `${pc(b.from)}%`;
+      r.fill.style.width = `${Math.max(pc(b.to) - pc(b.from), 0)}%`;
+      r.tick.hidden = v === null;
+      if (v !== null) r.tick.style.left = `${pc(v)}%`;
+    });
+    if (this.bar && this.fx) {
+      const [lo, hi] = this.barRange();
+      this.bar.set({ lo, hi, limits: this.limits(), sel: this.target && this.target.startsWith('list:') ? Number(this.target.slice(5)) : -1, reading: v });
+    }
+  }
+
+  // --- The LED row: Color switch, Bar graph and Color gradient as aquasuite shows them, the
+  // others animated much as the device runs them.
+
+  fades() { return this.mode === 'colorgradient' || this.on(this.mode === 'bargraph' ? 'fade_ranges' : 'fade'); }
+  rangeColor(v, fade) {
+    const l = this.listColors(), at = [this.barRange()[0], ...this.limits()];
+    let k = 0;
+    while (k + 1 < at.length && v >= at[k + 1]) k++;
+    const c = rgb(l[Math.min(k, l.length - 1)]);
+    if (!fade || k + 1 >= at.length || k + 1 >= l.length || at[k + 1] <= at[k]) return c;
+    return mix(c, rgb(l[k + 1]), (v - at[k]) / (at[k + 1] - at[k]));
+  }
+  rangeLeds(n) {
+    const name = this.mode;
+    if (!this.fx || !this.fx.limits) return null;
+    const [lo, hi0] = this.barRange(), hi = Math.max(hi0, lo + 1), place = i => lo + (i + 0.5) / n * (hi - lo);
+    let out;
+    if (name === 'colorgradient') out = Array.from({ length: n }, (_, i) => this.rangeColor(place(i), true));
+    else {
+      const v = readingOf(this.src.name);
+      if (v === null) return null;
+      if (name === 'colorswitch') out = Array(n).fill(this.rangeColor(v, this.on('fade')));
+      else {
+        const lit = this.on('show_bar') ? Math.round(clamp((v - lo) / (hi - lo), 0, 1) * n) : 0;
+        out = Array.from({ length: n }, (_, i) => i < lit ? this.rangeColor(this.on('show_ranges') ? place(i) : v, this.on('fade_ranges')) : rgb(this.colorOf('key:background')));
+        if (this.on('show_peak') && lit > 0) out[lit - 1] = rgb(this.colorOf('key:peak'));
+      }
+    }
+    return this.reverse ? out.reverse() : out;
+  }
+  ledsAt(t) {
+    const n = STRIP_LEDS, m = this.m;
+    if (!m || !this.lit()) return Array(n).fill(DARK);
+    const fixed = this.rangeLeds(n);
+    if (fixed) {
+      // Three LEDs a second per step of Rotation, as aquasuite's looked (15 = 45 LEDs a second).
+      const rot = (this.fx.settings || []).some(s => s.key === 'rotation') ? (this.vals.rotation ?? 0) * (this.on('reverse_rotation') ? -3 : 3) : 0;
+      const shift = ((Math.floor(t * rot) % n) + n) % n;
+      return fixed.map((_, i) => fixed[(i - shift + n) % n]);
+    }
+    if (m.color_labels) return Array(n).fill(mix(rgb(this.cols[0]), rgb(this.cols[1]), 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6))); // idle and busy in turn
+    if (this.count() > 1) return spread(this.cols.slice(0, this.count()), n);
+    // In the color the effect really uses: its first own color, else the mode's.
+    const d = this.fx, own = d && (d.colors || []).find(c => c.key === 'color' || c.key === 'color1' || c.key === 'strip');
+    const c = d && d.color_list ? this.listColors()[0] : own ? this.colorOf(`key:${own.key}`) : this.count() ? this.cols[0] : demoColor(this.mode);
+    const leds = (d && d.color_list && listFrame(this.mode, t, n, this.listColors().map(rgb), this.on('fade'))) || effectFrame(this.mode, t, n, rgb(c));
+    return d && d.reverse && this.reverse ? leds.reverse() : leds;
+  }
+}
+
+// fwColor is the one color a Farbwerk output's strip has at time t (s): in mode m with colors cs
+// (its LEDs are all driven alike). at: where the reading is in the output's range (0-1).
+function fwColor(m, cs, at, t) {
+  if (m.name === 'off') return DARK;
+  if (m.color_labels) return mix(cs[0], cs[1], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)); // idle and busy in turn
+  if (m.name === 'rotating') return hue(t / 12);
+  if (m.name === 'sector') return hueBlend(cs[0], cs[1], 1 - Math.abs(t / 6 % 2 - 1), true).color;
+  return m.kind === 'temp' ? hueBlend(cs[0], cs[1], at, true).color : cs[0];
+}
+const FW_STRIPS = [['grb', '12V, Green, Red, Blue'], ['brg', '12V, Blue, Red, Green']];
+const FW_MAX_TEMP = 300;
+
+// FarbwerkPanel is a Farbwerk output's: its modes and colors, the temperature range of the modes
+// that follow one, and the output's options (strip type, refresh speed, fading effect, ...). The
+// range and options are the Farbwerk's own, so they can be set while CoolerControl sets the mode.
+class FarbwerkPanel extends LightPanel {
+  constructor(out, words) {
+    super(out, { ...words, hueUp: true });
+    this.n1 = out.key.slice(2); // "1".."4", its key in the settings
+    this.temps = [0, 0];
+    this.o = null; // null: the plugin hasn't read them yet
+    this.clean();
+    this.pickFrame = (m, n) => {
+      const cs = (m.defaults || this.cols).map(rgb);
+      if (m.kind === 'temp') return Array.from({ length: n }, (_, i) => fwColor(m, cs, i / (n - 1), 0));
+      return Array(n).fill(fwColor(m, cs, 0, performance.now() / 1000));
+    };
+    this.more = h('div', { class: 'ak-opts ak-more' });
+    const side = h('div', {}, this.more);
+    this.opts.before(side);
+    side.prepend(this.opts);
+    this.curve = fadeCurve((i, v) => { this.o.fade_curve = this.o.fade_curve.map((x, k) => k === i ? v : x); this.optEdited('fade_curve'); });
+    this.curveBox = h('div', { class: 'ak-box' }, h('p', { class: 'ak-note' }, 'Fading effect: the brightness over one pulse. Drag the points, or type their values (%).'), this.curve.el);
+    this.el.append(this.curveBox);
+    new ResizeObserver(() => { this.curve.draw(); if (this.tempBar) this.tempBar.draw(); }).observe(this.el);
+  }
+  load(settings) {
+    const o = (settings.farbwerk_options || {})[this.n1], t = (settings.farbwerk || {})[this.n1];
+    this.o = o ? { ...o } : null;
+    this.temps = Array.isArray(t) && t.length === 2 ? t.slice() : [0, 0];
+    this.clean();
+    super.load(settings);
+  }
+  clean() { this.dirty = false; this.did = {}; } // did: what was changed ("lighting", "temps", options)
+  edited() { this.did.lighting = true; super.edited(); }
+  optEdited(what) { this.did[what] = true; this.sync(); super.edited(); }
+  put(cfg) {
+    if (this.did.lighting) super.put(cfg);
+    if (this.did.temps) cfg.farbwerk = { ...cfg.farbwerk, [this.n1]: this.temps.slice() };
+    const have = (cfg.farbwerk_options || {})[this.n1], set = Object.keys(this.did).filter(k => k !== 'lighting' && k !== 'temps');
+    if (have && this.o && set.length) {
+      cfg.farbwerk_options = { ...cfg.farbwerk_options, [this.n1]: { ...have, ...Object.fromEntries(set.map(k => [k, this.o[k]])) } };
+    }
+  }
+  problem() { return this.did.temps && !(this.temps[1] > this.temps[0]) ? `${this.out.label}: color 2's temperature must be above color 1's.` : super.problem(); }
+  copyFrom(p) {
+    if (p.temps[1] > p.temps[0]) { this.temps = p.temps.slice(); this.did.temps = true; }
+    if (this.o && p.o) {
+      for (const [k, v] of Object.entries(p.o)) {
+        this.o[k] = Array.isArray(v) ? v.slice() : v;
+        this.did[k] = true;
+      }
+    }
+    super.copyFrom(p);
+  }
+  pickModes() { // each sensor with what it's called and reads now
+    return this.out.modes.map(m => m.kind !== 'temp' ? m : { ...m, desc: this.sensorText(m) });
+  }
+  sensorText(m) {
+    const r = (latest.readings || {})[m.source], v = readingOf(m.source);
+    return r ? `${r.label}${v === null ? ': no reading' : `: ${v.toFixed(1)} °C`}` : '';
+  }
+  get temp() { return !!this.m && this.m.kind === 'temp'; }
+
+  build() {
+    this.buildMore();
+    super.build();
+  }
+  // The temperature range and the options, in a column of their own under the mode's settings.
+  buildMore() {
+    const box = this.more, o = this.o;
+    box.textContent = '';
+    this.parts = {};
+    this.tempBar = null;
+    const row = (part, label, el) => { const lab = h('span', { class: 'ak-lab' }, label); box.append(lab, el); this.parts[part] = [lab, el]; };
+    const wide = (part, el) => { el.classList.add('ak-wide'); box.append(el); this.parts[part] = [el]; return el; };
+    if (this.temp) {
+      this.sensor = wide('sensor', h('p', { class: 'ak-note' }));
+      this.tempIn = [0, 1].map(i => {
+        const el = h('input', { type: 'number', class: 'ak-num', min: 0, max: FW_MAX_TEMP, step: 0.1, 'aria-label': `Color ${i + 1} at` });
+        el.addEventListener('change', () => {
+          if (el.value.trim() !== '' && Number.isFinite(Number(el.value))) this.setTemp(i, Number(el.value)); else this.syncTemps();
+        });
+        return el;
+      });
+      [0, 1].forEach(i => row(`temp${i}`, `Color ${i + 1} at`, inLine(this.tempIn[i], '°C')));
+      this.tempBar = limitBar({
+        colorAt: v => this.tempColor(v), limit: (i, v) => this.setTemp(i, v),
+        select: i => { if (this.own) { this.target = `col:${i ? 1 : 0}`; this.lastPut = null; this.sync(); } },
+      });
+      wide('bar', this.tempBar.el);
+      this.tempHelp = wide('help', h('p', { class: 'ak-note' }));
+    }
+    if (!o) {
+      wide('none', h('p', { class: 'ak-note' }, "The plugin hasn't read this output's options yet (it does within a minute of starting, with the Farbwerk connected). Press Reload in a moment."));
+      return;
+    }
+    const strip = h('select', { 'aria-label': 'Strip type' }, ...FW_STRIPS.map(([v, t]) => h('option', { value: v }, t)));
+    strip.value = o.strip;
+    strip.addEventListener('change', () => { o.strip = strip.value; this.optEdited('strip'); });
+    row('strip', 'Strip type', strip);
+    const filter = h('input', { type: 'number', class: 'ak-num', min: 0, max: 255, step: 1, placeholder: 'Unknown', 'aria-label': 'Controller source low-pass filter' });
+    filter.value = o.filter ?? '';
+    filter.addEventListener('change', () => {
+      const v = Math.round(Number(filter.value));
+      if (filter.value.trim() === '' || !Number.isFinite(v)) { filter.value = o.filter ?? ''; return; }
+      filter.value = o.filter = clamp(v, 0, 255);
+      this.optEdited('filter');
+    });
+    row('filter', 'Controller source low-pass filter', inLine(filter));
+    const step = (k, label) => row(k, label, this.slider(o[k], 1, 20, v => { o[k] = v; this.optEdited(k); }, label));
+    step('refresh', 'Refresh speed');
+    wide('optimized', pill('Optimized colors for Aqua Computer LED strip', o.optimized === true, on => { o.optimized = on; this.optEdited('optimized'); },
+      typeof o.optimized === 'boolean' ? '' : "The Farbwerk's setting isn't known; it's kept unless you switch this"));
+    wide('fading', pill('Fading effect', o.fading, on => { o.fading = on; this.optEdited('fading'); }));
+    step('fade_speed', 'Effect speed');
+    this.unused = wide('unused', h('p', { class: 'ak-note' }));
+  }
+  setTemp(i, v) {
+    this.temps[i] = clamp(Math.round(v * 10) / 10, 0, FW_MAX_TEMP);
+    this.optEdited('temps');
+  }
+  // tempColor is the output's color at v °C, blended as the Farbwerk does.
+  tempColor(v) {
+    const [a, b] = this.temps;
+    return hueBlend(rgb(this.cols[0]), rgb(this.cols[1]), b > a ? (v - a) / (b - a) : v >= b ? 1 : 0, true).color;
+  }
+
+  sync() {
+    super.sync();
+    const o = this.o, name = this.mode, load = !!(this.m && this.m.color_labels);
+    // As aquasuite shows them for the mode set here: the low-pass filter only where a sensor
+    // sets the color, no fading effect in the rotating modes. All while CoolerControl sets it.
+    const fades = !!o && !(this.own && (name === 'rotating' || name === 'sector')), fading = fades && o.fading && !load;
+    const show = (part, on) => (this.parts[part] || []).forEach(x => { x.hidden = !on; });
+    show('filter', !this.own || this.temp);
+    show('fading', fades);
+    show('fade_speed', fading);
+    this.curveBox.hidden = !fading || !o.fade_curve;
+    if (o && o.fade_curve) this.curve.set(o.fade_curve);
+    show('unused', load);
+    if (o) {
+      this.unused.textContent = `${name === 'status' ? 'Gaming Load' : 'System Load'} doesn't use the refresh speed, optimized colors or fading effect; they're kept for the other modes.`;
+      for (const k of ['refresh', 'optimized', 'fading']) {
+        this.parts[k].forEach(x => { x.classList.toggle('ak-dim', load); (x.matches('input') ? [x] : x.querySelectorAll('input')).forEach(i => { i.disabled = load; }); });
+      }
+    }
+    this.syncTemps();
+  }
+  syncReadings() { super.syncReadings(); this.syncTemps(); }
+  syncTemps() {
+    if (!this.tempBar || !this.temp) return;
+    const [a, b] = this.temps, v = readingOf(this.m.source), t = x => `${x % 1 ? x.toFixed(1) : x} °C`;
+    this.sensor.textContent = this.sensorText(this.m);
+    this.tempIn.forEach((el, i) => { if (el !== document.activeElement) el.value = this.temps[i]; });
+    this.tempBar.set({ lo: 0, hi: Math.ceil(Math.max(a, b, v ?? 0, 1) * 1.2), limits: [a, b], sel: -1, reading: v });
+    this.tempHelp.textContent = b > a ? `Below ${t(a)} the output stays color 1, above ${t(b)} color 2. In between it blends up the hues, as the arc on the color wheel shows.`
+      : "Color 2's temperature must be above color 1's.";
+  }
+  ledsAt(t) {
+    const v = this.temp ? readingOf(this.m.source) : null, [a, b] = this.temps;
+    const at = v === null ? 0 : b > a ? (v - a) / (b - a) : v >= b ? 1 : 0;
+    return Array(STRIP_LEDS).fill(this.m ? fwColor(this.m, this.cols.map(rgb), at, t) : DARK);
+  }
+}
+
+// fadeCurve: the fading effect's brightness over one pulse as aquasuite draws it, six points
+// (0-4095) between ends that stay at 0 %, to drag up and down or type in %.
+function fadeCurve(change) {
+  const cv = h('canvas', { class: 'ak-curve' });
+  let pts = [0, 0, 0, 0, 0, 0], drag = -1;
+  const area = () => ({ l: 30, t: 20, w: cv.clientWidth - 44, ht: cv.clientHeight - 30 });
+  const at = i => { const a = area(); return [a.l + a.w * i / 7, a.t + a.ht * (1 - (i === 0 || i === 7 ? 0 : pts[i - 1] / 4095))]; };
+  const pct = v => String(Number((v * 100 / 4095).toFixed(1)));
+  const inputs = pts.map((_, i) => {
+    const el = h('input', { type: 'number', class: 'ak-num', min: 0, max: 100, step: 0.1, 'aria-label': `Point ${i + 1} (%)` });
+    el.addEventListener('change', () => {
+      const v = Number(el.value);
+      if (el.value.trim() === '' || !Number.isFinite(v)) { el.value = pct(pts[i]); return; }
+      el.value = clamp(v, 0, 100);
+      change(i, Math.round(clamp(v, 0, 100) / 100 * 4095));
+    });
+    return el;
+  });
+  const draw = () => {
+    const f = fitCanvas(cv);
+    if (!f) return;
+    const { ctx } = f, a = area(), accent = cssColor('--accent');
+    ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+    for (const p of [0, 25, 50, 75, 100]) {
+      const y = a.t + a.ht * (1 - p / 100);
+      ctx.strokeStyle = cssColor('--border'); ctx.lineWidth = p ? 0.6 : 1.5;
+      ctx.beginPath(); ctx.moveTo(a.l, y); ctx.lineTo(a.l + a.w, y); ctx.stroke();
+      ctx.fillStyle = cssColor('--muted'); ctx.fillText(String(p), a.l - 6, y);
+    }
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) ctx.lineTo(...at(i));
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
+    ctx.globalAlpha = 0.45; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1;
+    for (let i = 0; i < 8; i++) {
+      const fixed = i === 0 || i === 7;
+      ctx.beginPath(); ctx.arc(...at(i), fixed ? 3 : 6, 0, 7);
+      ctx.fillStyle = cssColor(fixed ? '--muted' : '--text'); ctx.fill();
+    }
+    if (drag >= 0) { const [x, y] = at(drag + 1); ctx.fillStyle = cssColor('--text'); ctx.textAlign = 'center'; ctx.fillText(`${pct(pts[drag])} %`, x, Math.max(y - 14, 7)); }
+  };
+  const move = (x, y) => {
+    if (drag < 0) return;
+    const a = area(), v = Math.round(clamp((a.t + a.ht - y) / a.ht, 0, 1) * 4095);
+    if (v !== pts[drag]) change(drag, v);
+  };
+  dragOn(cv, {
+    start: (x, y) => { drag = [0, 1, 2, 3, 4, 5].findIndex(i => Math.abs(x - at(i + 1)[0]) < area().w / 14); move(x, y); draw(); },
+    move,
+    end: () => { drag = -1; draw(); },
+  });
+  return { el: h('div', {}, cv, h('div', { class: 'ak-points' }, ...inputs)), draw,
+    set: p => { pts = p; inputs.forEach((el, i) => { if (el !== document.activeElement) el.value = pct(p[i]); }); draw(); } };
+}
+
+// listFrame is effects that go through a list of colors, in those colors (null: another effect).
+function listFrame(name, t, n, cs, fade) {
+  const at = i => cs[((i % cs.length) + cs.length) % cs.length];
+  if (name === 'colorsequence') {
+    const pos = t * 14, k = Math.floor(pos / n), front = pos % n;
+    return Array.from({ length: n }, (_, i) => i < front ? mix(at(k), at(k + 1), front - i) : at(k));
+  }
+  if (name === 'colorchange') { const k = Math.floor(t / 2), f = t / 2 - k; return Array(n).fill(fade ? mix(at(k), at(k + 1), f) : at(k)); }
+  if (name === 'blinking') { const k = Math.floor(t); return Array(n).fill(t % 1 < 0.5 ? at(k) : scale(at(k), 0.12)); }
+  return null;
+}
+
+// animateRow draws an LED row as wide as its place while it's shown.
+function animateRow(cv, at) {
+  const frame = ms => {
+    requestAnimationFrame(frame);
+    if (!cv.offsetParent) return;
+    const f = fitCanvas(cv);
+    if (!f) return;
+    const leds = at(ms / 1000), step = f.w / leds.length, cell = Math.min(step - 2, f.ht - 2);
+    leds.forEach((c, i) => {
+      f.ctx.fillStyle = toHex(c);
+      f.ctx.beginPath(); f.ctx.roundRect(i * step + 1, (f.ht - cell) / 2, step - 3, cell, 2); f.ctx.fill();
+    });
+  };
+  requestAnimationFrame(frame);
+}
+
+// overlay shows a panel over the page; make(close) builds what's in it.
+function overlay(title, make) {
+  const close = () => { back.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  const back = h('div', { class: 'picker', onclick: e => { if (e.target === back) close(); } });
+  back.append(h('div', { class: 'panel', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'head' }, h('strong', {}, title), h('button', { class: 'small', onclick: close }, 'Close')), h('div', { class: 'list' }, make(close))));
+  document.addEventListener('keydown', key);
+  document.body.append(back);
+}
+
+// ---- The device tabs
+
+// What's set on each tab: its panels, the device's Strips switch and brightness (null: not set
+// here, shown as the device has it) and what was changed (dirty).
+const d5 = { panels: {}, strips: true, bright: null, load: {}, soft: [], dirty: {} };
+const ls = { panels: {}, strips: null, bright: null, dirty: {} };
+const fw = { panels: {}, soft: [], dirty: {} };
+const DEVICES = [d5, ls, fw];
+const allPanels = () => DEVICES.flatMap(d => Object.values(d.panels));
+const LOAD_DEFAULTS = { sysload: { threshold: 50, smoothing: 8 }, status: { threshold: 20, smoothing: 8 } };
+
+function buildTabs() {
+  if (!OUTPUTS || d5.built) return;
+  d5.built = true;
+  const panel = (dev, key, sub, siblings, Panel = LightPanel) => {
+    dev.panels[key] = new Panel(OUTPUTS.find(o => o.key === key), {
+      sub, siblings, lit: () => dev.strips ?? latest.ls_strips_now ?? true, // (the Farbwerk has no such switch)
+      changed: edited, panelOf: k => dev.panels[k],
+      loadTuning: mode => ({ ...LOAD_DEFAULTS[mode], ...d5.load[mode] }), // one setting for every output
+      setLoadTuning: (mode, t) => { d5.load = { ...d5.load, [mode]: t }; d5.dirty.loadMode = { ...d5.dirty.loadMode, [mode]: true }; edited(); },
+    });
+    document.getElementById(`sub-${key}`).append(dev.panels[key].el);
+  };
+  panel(d5, 'd5pump', 'Pump ring · D5 Next', ['d5rgbpx']);
+  panel(d5, 'd5rgbpx', 'RGBpx LED · D5 Next', ['d5pump']);
+  panel(ls, 'leakshield', 'RGBpx · LEAKSHIELD', []);
+  const outs = ['fw1', 'fw2', 'fw3', 'fw4'];
+  for (const k of outs) panel(fw, k, `RGB Output ${k.slice(2)} · Farbwerk`, outs.filter(x => x !== k), FarbwerkPanel);
+  stripBar(d5, 'd5-strip', 'D5 Next', {
+    strips: "Off turns off the D5 Next's LEDs: the pump ring and the RGBpx header",
+    reset: 'Let CoolerControl set it', resetTitle: "Hand the brightness back to CoolerControl's D5 Next Brightness channel",
+    note: "The D5 Next's brightness: it dims the pump ring and the RGBpx LED. Setting it here overrides CoolerControl's D5 Next Brightness channel.",
+  });
+  stripBar(ls, 'ls-strip', 'LEAKSHIELD', {
+    strips: "Off turns off the LEAKSHIELD's LEDs, keeping the effect and colors",
+    reset: 'Leave it unset', resetTitle: "Stop setting the LEAKSHIELD's brightness from here (it keeps its current value)",
+    note: "The LEAKSHIELD's brightness, as in aquasuite under its effect.",
+  });
+}
+// stripBar builds a device's Strips switch and brightness, under its panels.
+function stripBar(dev, id, name, words) {
+  const mark = what => { dev.dirty[what] = true; syncStrips(); edited(); };
+  dev.stripsSw = pill('Strips', true, on => { dev.strips = on; mark('strips'); }, words.strips);
+  dev.brightOut = h('output');
+  dev.brightIn = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': `${name} brightness` });
+  dev.brightIn.addEventListener('input', () => { dev.bright = Number(dev.brightIn.value); mark('bright'); });
+  dev.brightReset = h('button', { class: 'small', title: words.resetTitle, onclick: () => { dev.bright = null; mark('bright'); } }, words.reset);
+  document.getElementById(id).append(h('div', { class: 'ak-top' }, dev.stripsSw,
+    h('div', { class: 'ak-slider', style: 'flex:1 1 16rem' }, h('span', {}, 'Brightness'), dev.brightIn, dev.brightOut), dev.brightReset),
+  h('p', { class: 'ak-note' }, words.note));
+}
+function syncStrips() {
+  for (const [dev, strips, bright] of [[d5, true, latest.d5_brightness_now], [ls, latest.ls_strips_now ?? true, latest.ls_brightness_now]]) {
+    const now = dev.bright ?? bright ?? 100;
+    dev.stripsSw.firstChild.checked = dev.strips ?? strips;
+    dev.brightIn.value = now;
+    dev.brightOut.textContent = `${now} %`;
+    dev.brightReset.hidden = dev.bright === null;
+  }
+}
+function loadTabs(cfg) {
+  if (!d5.built) return;
+  d5.strips = !cfg.d5_strips_off;
+  d5.bright = typeof cfg.d5_brightness === 'number' ? cfg.d5_brightness : null;
+  d5.load = cfg.load || {};
+  ls.strips = typeof cfg.ls_strips === 'boolean' ? cfg.ls_strips : null;
+  ls.bright = typeof cfg.ls_brightness === 'number' ? cfg.ls_brightness : null;
+  for (const d of DEVICES) d.dirty = {};
+  for (const p of allPanels()) p.load(cfg);
+  syncStrips();
+  softSensors(d5, 'd5next', 'd5-soft', 'Soft. Sensor', 'soft', cfg);
+  softSensors(fw, 'farbwerk', 'fw-soft', 'Software sensor', 'fwsoft', cfg);
+  showReadings();
+}
+// softSensors lists a device's software sensors: what the plugin feeds each, and its reading.
+function softSensors(dev, name, id, label, reading, cfg) {
+  const avail = latest.soft_sources || cfg.soft_sources_available || [], ids = (cfg.soft_sensors || {})[name] || [];
+  dev.soft = Array.from({ length: SOFT_SENSORS[name] }, (_, i) => ids[i] || '');
+  document.getElementById(id).replaceChildren(...dev.soft.flatMap((from, i) => {
+    const sel = h('select', { 'aria-label': `${label} ${i + 1}` }, h('option', { value: '' }, 'None (unset)'),
+      ...avail.map(a => h('option', { value: a.id }, a.label)), from && !avail.some(a => a.id === from) ? h('option', { value: from }, `${from} (not found)`) : null);
+    sel.value = from;
+    sel.addEventListener('change', () => { dev.soft[i] = sel.value; dev.dirty.soft = true; edited(); });
+    return [h('span', {}, `${label} ${i + 1}`), h('span', { class: 'ak-note', data: { soft: `${reading}${i + 1}` } }), sel];
+  }));
+}
+// takeEdits is what was changed on the device tabs; putEdits writes it into the settings cfg, and
+// nothing else.
+const takeEdits = () => ({ panels: allPanels().filter(p => p.dirty), d5: { ...d5.dirty }, ls: { ...ls.dirty }, fw: { ...fw.dirty } });
+function putEdits(cfg, what) {
+  for (const p of what.panels) p.put(cfg);
+  if (what.d5.strips) { if (d5.strips) delete cfg.d5_strips_off; else cfg.d5_strips_off = true; }
+  if (what.d5.bright) { if (d5.bright === null) delete cfg.d5_brightness; else cfg.d5_brightness = d5.bright; }
+  if (what.ls.strips) cfg.ls_strips = ls.strips;
+  if (what.ls.bright) { if (ls.bright === null) delete cfg.ls_brightness; else cfg.ls_brightness = ls.bright; }
+  for (const mode of Object.keys(what.d5.loadMode || {})) cfg.load = { ...cfg.load, [mode]: d5.load[mode] };
+  if (what.d5.soft) cfg.soft_sensors = { ...cfg.soft_sensors, d5next: d5.soft.slice() };
+  if (what.fw.soft) cfg.soft_sensors = { ...cfg.soft_sensors, farbwerk: fw.soft.slice() };
+  return cfg;
+}
+
+// ---- Applying edits: on their own, about 2 seconds after the last one, like aquasuite.
+
+const APPLY_DELAY = 2000;
+let applyTimer = null, applying = null, editCount = 0;
+const pending = () => DEVICES.some(d => Object.keys(d.dirty).length > 0) || allPanels().some(p => p.dirty);
+
+function edited() {
+  editCount++;
+  status('Applying in a moment…');
+  clearTimeout(applyTimer);
+  applyTimer = setTimeout(applyEditsNow, APPLY_DELAY);
+}
+function applyEditsNow() {
+  clearTimeout(applyTimer);
+  if (!pending()) return applying;
+  if (applying) return applying.then(applyEditsNow); // one save at a time, the rest after it
+  applying = (async () => {
+    const problems = allPanels().map(p => p.dirty ? p.problem() : '').filter(Boolean);
+    if (problems.length) { status(problems.join(' '), 'err'); return; }
+    const what = takeEdits();
+    const seen = editCount;
+    try {
+      // Into the settings as they are now, so changes made in the window meanwhile are kept.
+      const cfg = putEdits({ ...await loadConfig() }, what);
+      for (const k of REQUEST_KEYS) delete cfg[k];
+      cfg.saved_by = 'page';
+      cfg.saved_at = Date.now();
+      await saveConfig(cfg);
+      putEdits(config, what); // the other tabs keep their own edits
+      if (what.d5.loadMode) renderLoad();
+      if (editCount === seen) {
+        for (const d of DEVICES) d.dirty = {};
+        what.panels.forEach(p => p.clean());
+        status(`Applied at ${new Date().toLocaleTimeString()}.`, 'ok');
+      } else applyTimer = setTimeout(applyEditsNow, APPLY_DELAY); // edited while saving
+    } catch (e) {
+      status(`Not applied: ${e.message || e}`, 'err');
+    }
+  })().finally(() => { applying = null; });
+  return applying;
+}
+// Don't wait when the page may be about to go: the pointer leaves it for CoolerControl's menu,
+// or another app comes to the front.
+document.documentElement.addEventListener('mouseleave', () => { if (pending()) applyEditsNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && pending()) applyEditsNow(); });
+
+// ---- The LEAKSHIELD's alarms. They protect the computer, so unlike the lighting nothing here is
+// written before Apply, which says what it changes first.
+
+const alarms = { list: null, edits: {}, now: null, error: '', busy: false }; // list: as the device has them; edits: by name
+const ALARM_KEYS = [...'abcdefghijklmnopqrstuvwxyz', ...'1234567890', ...Array.from({ length: 12 }, (_, i) => `f${i + 1}`)];
+const ALARM_ACTIONS = [['none', 'None'], ['power-short', 'Press the power switch (short)'], ['power-long', 'Press the power switch (long)'], ['shortcut', 'Keyboard shortcut']];
+// As on aquasuite's Alarms page: a box per kind, with a row per setting (its name in the CLI).
+const ALARM_BOXES = [
+  ['Leak warning', 'Starts when the leak rate or the time the pump runs in a day goes above its limit.', [
+    ['leak', 'Leak warning'], ['leak-rate', 'Leak rate above'], ['leak-pump-time', 'Daily pump time above'], ['leak-action', 'Action'], ['leak-buzzer', 'Buzzer']]],
+  ['Leak alarms', 'These are always on and have no limits to set: the LEAKSHIELD decides when they start.', [
+    ['alarm1-action', 'Alarm 1 (minor leaks)'], ['alarm2-action', 'Alarm 2 (large leaks)']]],
+  ['Fill level warning', '', [
+    ['fill-warning', 'Fill level warning'], ['fill-warning-level', 'Below'], ['fill-warning-action', 'Action'], ['fill-warning-buzzer', 'Buzzer']]],
+  ['Fill level alarm', '', [
+    ['fill-alarm', 'Fill level alarm'], ['fill-alarm-level', 'Below'], ['fill-alarm-action', 'Action'], ['fill-alarm-buzzer', 'Buzzer']]],
+  ['System and buzzer', '', [
+    ['system-action', 'System alarms: action'], ['buzzer', 'Alarm buzzer (all alarms)'], ['buzzer-until-confirmed', 'Buzzer until confirmed'], ['standby-actions', 'Alarm actions in standby']]],
+];
+// Settings that count only while their alarm is on.
+const ALARM_PART_OF = { 'leak-rate': 'leak', 'leak-pump-time': 'leak', 'leak-action': 'leak', 'leak-buzzer': 'leak',
+  'fill-warning-level': 'fill-warning', 'fill-warning-action': 'fill-warning', 'fill-warning-buzzer': 'fill-warning',
+  'fill-alarm-level': 'fill-alarm', 'fill-alarm-action': 'fill-alarm', 'fill-alarm-buzzer': 'fill-alarm' };
+const alarmTitle = name => { const box = ALARM_BOXES.find(b => b[2].some(x => x[0] === name)), label = box[2].find(x => x[0] === name)[1];
+  const of = ALARM_PART_OF[name]; return of ? `${{ leak: 'Leak warning', 'fill-warning': 'Fill level warning', 'fill-alarm': 'Fill level alarm' }[of]}: ${label.toLowerCase()}`
+    : label; };
+const alarmWas = name => (alarms.list.find(a => a.name === name) || {}).value || '';
+const alarmValue = name => alarms.edits[name] ?? alarmWas(name);
+const alarmChanges = () => alarms.list ? Object.keys(alarms.edits).filter(n => alarms.edits[n] !== alarmWas(n)) : [];
+const alarmText = v => { const [a, keys] = v.split(':'), known = ALARM_ACTIONS.find(x => x[0] === a); return known ? known[1].toLowerCase() + (keys ? ` ${keys}` : '') : v; };
+const doesSomething = v => v !== 'none';
+
+async function loadAlarms() {
+  if (alarms.busy) return;
+  alarms.error = '';
+  if (!alarms.list) buildAlarms(); // says it's reading them
+  if (!live) {
+    alarms.list = null;
+    alarms.error = "The alarms need the page's direct line to the plugin (CoolerControl 4.2 or newer).";
+  } else {
+    try {
+      alarms.list = (await callPlugin({ op: 'alarms' })).alarms;
+    } catch (e) {
+      alarms.list = null;
+      alarms.error = String(e.message || e);
+    }
+  }
+  alarms.edits = {};
+  buildAlarms();
+}
+function buildAlarms() {
+  const root = document.getElementById('sub-lsalarms');
+  alarms.parts = {};
+  if (!alarms.list) {
+    root.replaceChildren(h('div', { class: 'ak-box' }, h('p', { class: 'ak-note' }, alarms.error || 'Reading the alarms…'),
+      h('button', { class: 'small', style: 'margin-top:.6rem', onclick: loadAlarms }, 'Try again')));
+    return;
+  }
+  const status = h('div', { class: 'ak-box' });
+  const boxes = ALARM_BOXES.map(([title, note, rows]) => h('div', { class: 'ak-box' }, h('h3', { class: 'ak-h' }, title),
+    note ? h('p', { class: 'ak-note' }, note) : null, h('div', { class: 'ak-opts ak-alarms' }, ...rows.flatMap(([name, label]) => alarmRow(name, label)))));
+  const noAction = h('p', { class: 'ak-warn' }, "⚠ Neither leak alarm has an action, so a leak doesn't switch the computer off.");
+  boxes[1].append(noAction);
+  boxes.push(h('div', { class: 'ak-box' }, h('h3', { class: 'ak-h' }, 'Alert in CoolerControl'),
+    h('p', { class: 'ak-note' }, "CoolerControl can notify you of an alarm while this page is closed. It needs an alert, made once, on the LEAKSHIELD's Alarm Status sensor. The sensor shows the alarms as a number:"),
+    h('div', { class: 'ak-levels' }, ...[['0', 'No data: the plugin or the LEAKSHIELD stopped reporting'], ['1', 'All is well'], ['5', 'A warning is active'], ['10', 'An alarm is active']]
+      .flatMap(([n, t]) => [h('strong', {}, n), h('span', {}, t)])),
+    h('p', { class: 'ak-note' }, "So the alert has to go off at 5 and 10, and at 0. In CoolerControl's Alerts, make a new alert, pick the LEAKSHIELD's Alarm Status as its source and set:"),
+    h('ul', { class: 'ak-steps' }, ...[
+      ['Greater Than: 4', 'goes off for a warning (5) or an alarm (10). For alarms only, use 9.'],
+      ['Less Than: 1', 'goes off when there is no data (0).'],
+      ['Condition Triggered Longer Than: 5 seconds', 'skips the short gap while the plugin starts.'],
+      ['Shutdown on Activation: off', 'it would also shut the computer down when there is no data.'],
+    ].map(([what, why]) => h('li', {}, h('strong', {}, what), h('span', { class: 'ak-note' }, ` – ${why}`)))),
+    h('p', { class: 'ak-note' }, 'Type the two limits in: the sliders move in steps of 100. The notification shows in the CoolerControl app, or in a browser signed in to it.')));
+  const changes = h('ul'), danger = h('p', { class: 'ak-warn' }), note = h('span', { class: 'ak-note' });
+  const apply = h('button', { class: 'primary', onclick: applyAlarms }, 'Apply'), discard = h('button', { class: 'small', onclick: () => { alarms.edits = {}; buildAlarms(); } }, 'Discard');
+  const bar = h('div', { class: 'ak-box ak-apply' }, h('strong', {}, 'Not applied yet'), changes, danger, h('div', { class: 'ak-line' }, apply, discard, note));
+  Object.assign(alarms, { status, noAction, changes, danger, apply, discard, note, bar });
+  root.replaceChildren(status, ...boxes, bar, h('p', { class: 'ak-note' },
+    "The LEAKSHIELD evaluates these and acts by itself, also with no program running. Check them after changing something, and don't rely on this alone to protect your computer: a real leak can't be tested."));
+  syncAlarms();
+  showAlarmsNow();
+}
+function alarmRow(name, label) {
+  const a = alarms.list.find(x => x.name === name);
+  if (!a) return [];
+  const put = v => { alarms.edits[name] = v; syncAlarms(); };
+  let els;
+  if (a.kind === 'switch') {
+    const sw = pill(label, a.value === 'on', on => put(on ? 'on' : 'off'));
+    sw.classList.add('ak-wide');
+    els = [sw];
+  } else if (a.kind === 'number') {
+    const n = h('input', { type: 'number', class: 'ak-num', min: a.min, max: a.max, step: 1, 'aria-label': alarmTitle(name) });
+    n.value = parseInt(a.value, 10);
+    n.addEventListener('change', () => {
+      const v = Math.round(Number(n.value));
+      if (n.value.trim() === '' || !Number.isFinite(v)) { n.value = parseInt(alarmValue(name), 10); return; }
+      n.value = clamp(v, a.min, a.max);
+      put(`${n.value} ${a.unit}`);
+    });
+    els = [h('span', { class: 'ak-lab' }, label), inLine(n, `${a.unit} (${a.min}–${a.max})`)];
+  } else els = [h('span', { class: 'ak-lab' }, label), alarmAction(a, put)];
+  alarms.parts[name] = els;
+  return els;
+}
+// alarmAction chooses an action: "none", "power-short", "power-long" or "shortcut:win+l".
+function alarmAction(a, put) {
+  const [action, keys = ''] = a.value.split(':'), ps = keys.split('+'), known = ALARM_ACTIONS.some(x => x[0] === action);
+  const what = h('select', { 'aria-label': alarmTitle(a.name) }, known ? null : h('option', { value: a.value }, a.value),
+    ...ALARM_ACTIONS.map(([v, t]) => h('option', { value: v }, t)));
+  what.value = known ? action : a.value;
+  const mods = ['ctrl', 'alt', 'shift', 'win'].map(m => { const b = h('input', { type: 'checkbox', checked: action === 'shortcut' ? ps.includes(m) : m === 'win' }); return { m, b, el: h('label', { class: 'ak-sw' }, b, m[0].toUpperCase() + m.slice(1)) }; });
+  const last = ps[ps.length - 1], other = action === 'shortcut' && !ALARM_KEYS.includes(last);
+  const key = h('select', { 'aria-label': 'Key' }, other ? h('option', { value: '' }, last) : null, ...ALARM_KEYS.map(k => h('option', { value: k }, k.toUpperCase())));
+  key.value = other ? '' : ALARM_KEYS.includes(last) ? last : 'l';
+  const line = h('div', { class: 'ak-line' }, ...mods.map(x => x.el), h('span', {}, '+'), key);
+  const changed = () => {
+    line.hidden = what.value !== 'shortcut';
+    if (what.value !== 'shortcut') put(what.value);
+    else put(key.value ? `shortcut:${[...['win', 'alt', 'shift', 'ctrl'].filter(m => mods.find(x => x.m === m).b.checked), key.value].join('+')}` : a.value); // the device's order
+  };
+  for (const el of [what, key, ...mods.map(x => x.b)]) el.addEventListener('change', changed);
+  line.hidden = what.value !== 'shortcut';
+  return h('div', { class: 'ak-act' }, what, line);
+}
+// startsNow is the fill level alarms that the changes would set off at the level it has now.
+function startsNow() {
+  if (!alarms.now) return [];
+  return ['fill-warning', 'fill-alarm'].filter(n => alarmChanges().some(c => c === n || ALARM_PART_OF[c] === n)
+    && alarmValue(n) === 'on' && parseInt(alarmValue(`${n}-level`), 10) > alarms.now.fill);
+}
+function syncAlarms() {
+  if (!alarms.list) return;
+  const changed = alarmChanges();
+  for (const [name, els] of Object.entries(alarms.parts)) {
+    const of = ALARM_PART_OF[name];
+    els.forEach(x => { x.classList.toggle('ak-soft', !!of && alarmValue(of) !== 'on'); x.classList.toggle('ak-changed', changed.includes(name)); });
+  }
+  alarms.noAction.hidden = doesSomething(alarmValue('alarm1-action')) || doesSomething(alarmValue('alarm2-action'));
+  alarms.bar.hidden = !changed.length;
+  alarms.changes.replaceChildren(...changed.map(n => h('li', {}, `${alarmTitle(n)}: ${alarmText(alarmWas(n))} → `, h('b', {}, alarmText(alarmValue(n))))));
+  const starts = startsNow();
+  alarms.danger.hidden = !starts.length;
+  alarms.danger.textContent = starts.map(n => { const act = alarmValue(`${n}-action`);
+    return `⚠ The fill level is ${alarms.now.fill.toFixed(1)} % now, so the ${alarmTitle(n).toLowerCase()} starts as soon as this is applied${doesSomething(act) ? `, with its action: ${alarmText(act)}` : ''}.`; }).join(' ');
+  alarms.apply.textContent = 'Apply';
+  alarms.sure = false;
+}
+async function applyAlarms() {
+  const changed = alarmChanges();
+  if (!changed.length || alarms.busy) return;
+  // An alarm that would press the power switch right away takes a second click.
+  if (!alarms.sure && startsNow().some(n => doesSomething(alarmValue(`${n}-action`)))) {
+    alarms.sure = true;
+    alarms.apply.textContent = 'Apply anyway';
+    return;
+  }
+  alarms.busy = true;
+  alarms.bar.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  alarms.note.textContent = 'Writing to the LEAKSHIELD…';
+  try {
+    const res = await callPlugin({ op: 'alarms_set', changes: changed.map(n => `${n}=${alarms.edits[n]}`) });
+    alarms.list = res.alarms;
+    const kept = changed.filter(n => alarmWas(n) !== alarms.edits[n]); // what the device didn't take
+    alarms.edits = {};
+    buildAlarms();
+    if (kept.length) status(`The LEAKSHIELD didn't take: ${kept.map(alarmTitle).join(', ')}.`, 'err');
+    else status(`Alarms changed at ${new Date().toLocaleTimeString()}.`, 'ok');
+  } catch (e) {
+    alarms.note.textContent = `Not applied: ${e.message || e}`;
+    alarms.bar.querySelectorAll('button').forEach(b => { b.disabled = false; });
+  }
+  alarms.busy = false;
+}
+// showAlarmsNow shows the active alarms, on every tab.
+function showAlarmsNow() {
+  const now = alarms.now, banner = document.getElementById('alarm-now'), text = now && now.active.length ? `⚠ LEAKSHIELD: ${now.active.join(', ')} (fill level ${now.fill.toFixed(1)} %)` : '';
+  banner.hidden = !text;
+  if (banner.textContent !== text) banner.textContent = text; // read out once, not at every poll
+  if (!alarms.list || !alarms.status) return;
+  alarms.status.replaceChildren(h('strong', { class: text ? 'ak-active' : '' }, !now ? "The LEAKSHIELD's status isn't known right now."
+    : now.active.length ? `Active now: ${now.active.join(', ')}` : 'No alarm is active.'));
+}
+
+// ---- Tabs
+
+function tabBar(bar, onShow) {
+  const tabs = [...bar.querySelectorAll('.ak-tab')];
+  const show = tab => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    if (onShow) onShow(tab.getAttribute('aria-controls'));
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => show(t));
+    t.addEventListener('keydown', e => {
+      const to = { ArrowRight: tabs[(i + 1) % tabs.length], ArrowLeft: tabs[(i + tabs.length - 1) % tabs.length] }[e.key];
+      if (to) { to.focus(); show(to); }
+    });
+  });
+  return id => show(tabs.find(t => t.getAttribute('aria-controls') === id));
 }
 
 // The page's own requests and the plugin's answers: never written by Save.
@@ -1584,7 +2558,7 @@ function mergeSave(base, edited, fresh) {
   // Lighting: only outputs edited on the page; unticked "Set here" hands the output back to
   // CoolerControl. Keys the page doesn't show are kept from the file.
   const lighting = { ...(freshLighting || {}) };
-  document.querySelectorAll('#lighting .lrow').forEach(row => {
+  document.querySelectorAll('.lrow').forEach(row => {
     if (!row.dirty) return;
     const key = row.dataset.key;
     const l = editedLighting[key];
@@ -1606,6 +2580,7 @@ function mergeSave(base, edited, fresh) {
 }
 
 document.getElementById('save').onclick = async () => {
+  if (pending()) await applyEditsNow(); // the device tabs', one save at a time
   const edited = collect();
   if (!edited) {
     status('Fix the marked ranges: From must be below To (whole numbers for sensor modes).', 'err');
@@ -1617,8 +2592,10 @@ document.getElementById('save').onclick = async () => {
     const cfg = mergeSave(config, edited, await loadConfig());
     await saveConfig(cfg);
     config = cfg;
+    formDirty = false;
     render(); // show what was saved, including the window's newer settings
-    status('Saved. The plugin applies it within a few seconds.', 'ok');
+    if (!pending()) loadTabs(config);
+    status(live ? 'Saved. The plugin is applying it now.' : 'Saved. The plugin applies it within a few seconds.', 'ok');
   } catch (e) {
     status(String(e.message || e), 'err');
   }
@@ -1627,11 +2604,72 @@ document.getElementById('reload').onclick = reload;
 
 const popout = document.getElementById('popout');
 const windowNote = document.getElementById('window-note');
-if (!LOCAL) {
-  // The window would open on the other computer's desktop: offer the list instead.
-  document.getElementById('window-bar').hidden = true;
-  document.getElementById('all').open = true;
+// showHost offers the settings window only where it can open: on the desktop of the machine
+// the plugin runs on. The plugin knows if there is one. Without its answer, go by the address,
+// which is wrong through an SSH tunnel (localhost, but another computer).
+function showHost() {
+  const known = host && typeof host.desktop === 'boolean';
+  const offer = known ? host.desktop : LOCAL;
+  document.getElementById('window-open').hidden = !offer;
+  if (!offer) document.getElementById('window-bar').hidden = true;
+  if (offer && !LOCAL && host && host.name) {
+    document.getElementById('window-where').textContent =
+      `Opens on the desktop of ${host.name}, the computer with the devices.`;
+    popout.title = `Opens Akvarell's settings window on ${host.name}`;
+  }
 }
+
+// Live readings, while the page can be seen.
+let readingsTimer = null;
+// Each reading on the tab of the device it comes from, under a name that says which part of it.
+const READINGS = {
+  d5next: { water: 'Water temperature', flow: 'Flow', pumpspeed: 'Pump speed', pumpduty: 'Pump power',
+    fanspeed: 'Fan header speed', fanduty: 'Fan header power' },
+  leakshield: { fill: 'Fill level', pressure: 'Pressure', pumpspeed: 'Pump speed (D5 Next)' },
+  farbwerk: { fwsensor1: 'Sensor 1', fwsensor2: 'Sensor 2', fwsensor3: 'Sensor 3', fwsensor4: 'Sensor 4',
+    fwsoft1: 'Software sensor 1', fwsoft2: 'Software sensor 2', fwsoft3: 'Software sensor 3', fwsoft4: 'Software sensor 4' },
+  other: { cputemp: 'CPU temperature', gputemp: 'GPU temperature' },
+};
+const READING_NOTES = {
+  pumpduty: 'How hard the D5 Next drives its pump, in percent of full power (not watts)',
+  fanspeed: 'The fan connected to the D5 Next itself; 0 rpm if there is none',
+  fanduty: 'How hard the D5 Next drives its own fan header, in percent of full power (not watts), ' +
+    'even with no fan connected',
+};
+function showReadings() {
+  const readings = latest.readings || {};
+  showAlarmsNow();
+  document.querySelectorAll('.ak-readings').forEach(box => {
+    box.replaceChildren(...Object.entries(READINGS[box.dataset.device]).filter(([key]) => readingOf(key) !== null).map(([key, name]) => {
+      const label = /^fwsoft/.test(key) ? readings[key].label : name; // with what feeds it
+      return h('div', { class: 'rd', title: READING_NOTES[key] || '', data: { key } }, h('span', {}, label), h('b', {}, `${readings[key].value} ${readings[key].unit}`));
+    }));
+  });
+  document.querySelectorAll('.ak-softs [data-soft]').forEach(el => {
+    const v = readingOf(el.dataset.soft);
+    el.textContent = v === null ? '- - -' : `${v.toFixed(1)} °C`;
+  });
+  for (const p of allPanels()) p.syncReadings();
+}
+async function pollReadings() {
+  clearTimeout(readingsTimer);
+  if (!live) return;
+  if (!document.hidden) {
+    try {
+      const now = await callPlugin({ op: 'readings' }, 10000);
+      latest.readings = now.readings;
+      alarms.now = now.ls_status || null;
+      if (alarms.now) latest.readings.fill = { value: Math.round(alarms.now.fill * 10) / 10, unit: '%' };
+    } catch (e) {
+      latest.readings = {}; // no old values left standing
+      alarms.now = null;
+    }
+    showReadings();
+  }
+  clearTimeout(readingsTimer); // another call may have started meanwhile
+  readingsTimer = setTimeout(pollReadings, 2000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollReadings(); });
 // showWindowNote sets the line under the button: kind is '', 'ok', 'warn' or 'err'; html is
 // built from escaped parts only.
 function showWindowNote(kind, html) {
@@ -1647,9 +2685,13 @@ popout.onclick = async () => {
   popout.disabled = true;
   showWindowNote('', 'Opening…');
   try {
-    await sendRequest('open_window', at);
-    showWindowNote('', 'Requested; the window opens in a few seconds…');
     let result = null;
+    if (live) {
+      result = (await callPlugin({ op: 'open_window' })).window;
+    } else {
+      await sendRequest('open_window', at);
+      showWindowNote('', 'Requested; the window opens in a few seconds…');
+    }
     for (let i = 0; i < 10 && !result; i++) { // the plugin checks the file every 2 seconds
       await new Promise(r => setTimeout(r, 1500));
       const c = await loadConfig();
@@ -1715,8 +2757,9 @@ for (const [key, label] of RESET_DEVICES) {
     resetNote.style.color = '';
     resetNote.textContent = `Resetting the ${label}…`;
     try {
-      await sendRequest('usb_reset', { device: key, at });
       let result = null;
+      if (live) result = await callPlugin({ op: 'usb_reset', device: key }, undefined, true); // .error if it failed
+      else await sendRequest('usb_reset', { device: key, at });
       // The plugin checks the file every 2 seconds, then waits until the device is back on
       // the bus (up to 15 s): the buttons stay disabled until then.
       for (let i = 0; i < 22 && !result; i++) {
@@ -1747,7 +2790,6 @@ for (const [key, label] of RESET_DEVICES) {
 // Plugin log: as for Reset USB, saving a request is how the page reaches the plugin; it answers
 // with its recent log lines in the config, which the page then shows. Fetched when the section
 // is opened and with Refresh.
-const logBox = document.getElementById('log-box');
 const logText = document.getElementById('log-text');
 const logNote = document.getElementById('log-note');
 const logRefresh = document.getElementById('log-refresh');
@@ -1787,8 +2829,9 @@ async function fetchLog() {
   logNote.style.color = '';
   logNote.textContent = 'Asking the plugin…';
   try {
-    await sendRequest('log_request', at, ['log_result']);
     let result = null;
+    if (live) result = { lines: (await callPlugin({ op: 'log' })).log };
+    else await sendRequest('log_request', at, ['log_result']);
     for (let i = 0; i < 10 && !result; i++) { // the plugin checks the file every 2 seconds
       await new Promise(r => setTimeout(r, 1000));
       const c = await loadConfig();
@@ -1799,6 +2842,7 @@ async function fetchLog() {
       logNote.style.color = 'rgb(var(--err))';
     } else {
       renderLog(result.lines || []);
+      fitLog();
       logText.scrollTop = logText.scrollHeight;
       logNote.textContent = `Last ${(result.lines || []).length} lines, at ${new Date().toLocaleTimeString()}.`;
     }
@@ -1808,13 +2852,22 @@ async function fetchLog() {
   }
   logRefresh.disabled = false;
 }
-logBox.addEventListener('toggle', () => { if (logBox.open) fetchLog(); });
 logRefresh.onclick = fetchLog;
+// fitLog gives the log the rest of the page's height (at least 24rem, the style's).
+function fitLog() {
+  if (document.getElementById('tab-log').hidden) return;
+  const atEnd = logText.scrollTop + logText.clientHeight >= logText.scrollHeight - 4;
+  logText.style.height = '';
+  const top = logText.getBoundingClientRect().top + scrollY, under = 42; // the box's own padding and the page's
+  const rest = Math.floor(innerHeight - top - under);
+  if (rest > logText.offsetHeight) logText.style.height = `${rest}px`;
+  if (atEnd) logText.scrollTop = logText.scrollHeight;
+}
+addEventListener('resize', fitLog);
 
 // --- Backups: everything goes through the plugin (it owns the backup folder), as a request
 // saved into config.json and the plugin's answer there (like the Plugin log).
 const BK_LEVELS = ['frequently', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'];
-const bkBox = document.getElementById('backup-box');
 const bkNote = document.getElementById('backup-note');
 let bkOptions = {}, bkSet = {};
 const bkWhen = v => {
@@ -1905,8 +2958,9 @@ async function bkRequest(op) {
   bkNote.textContent = op.action === 'restore' ? 'Restoring…' : op.action === 'now' ? 'Backing up…' : 'Asking the plugin…';
   document.querySelectorAll('#backup-box button').forEach(b => { b.disabled = true; });
   try {
-    await sendRequest('backup_request', {...op, at}, ['backup_result']);
     let result = null;
+    if (live) result = (await callPlugin({ op: 'backup', backup: {...op, at} })).backup;
+    else await sendRequest('backup_request', {...op, at}, ['backup_result']);
     for (let i = 0; i < 30 && !result; i++) { // the plugin checks the file every 2 seconds
       await new Promise(r => setTimeout(r, 1000));
       const c = await loadConfig();
@@ -1940,10 +2994,47 @@ function bkSave() {
   });
   bkRequest({action: 'set', options: out});
 }
-bkBox.addEventListener('toggle', () => { if (bkBox.open) bkRequest({action: 'status'}); });
 document.getElementById('backup-now').onclick = () => bkRequest({action: 'now'});
 document.getElementById('backup-refresh').onclick = () => bkRequest({action: 'status'});
 document.getElementById('bk-save').onclick = bkSave;
+
+// ---- Putting the page together
+
+let formDirty = false; // edits that wait for Save (on the More tab)
+for (const ev of ['input', 'change']) document.getElementById('tab-more').addEventListener(ev, () => { formDirty = true; });
+const showD5Tab = tabBar(document.getElementById('d5-tabs'), id => { document.getElementById('d5-strip').hidden = id === 'sub-d5soft'; });
+const showLsTab = tabBar(document.getElementById('ls-tabs'), id => { if (id === 'sub-lsalarms' && opened && !alarmChanges().length) loadAlarms(); });
+const showFwTab = tabBar(document.getElementById('fw-tabs'));
+const showTab = tabBar(document.getElementById('tabs'), id => {
+  document.getElementById('save-bar').hidden = id !== 'tab-more';
+  if (id === 'tab-backups') bkRequest({action: 'status'});
+  if (id === 'tab-log') { fitLog(); fetchLog(); }
+});
+for (const [button, box] of [['window-open', 'window-bar'], ['reset-open', 'reset-box']]) {
+  const b = document.getElementById(button), x = document.getElementById(box);
+  b.onclick = () => { x.hidden = !x.hidden; b.setAttribute('aria-expanded', String(!x.hidden)); };
+}
+// showDevices dims the tabs of devices that aren't connected, and opens on the first one that is.
+let opened = false;
+function showDevices() {
+  const devices = latest.devices || [];
+  let first = null;
+  document.querySelectorAll('#tabs [data-device]').forEach(t => {
+    const d = devices.find(x => x.key === t.dataset.device), off = !!d && !d.connected;
+    t.classList.toggle('ak-off', off);
+    t.title = off ? 'Not connected' : '';
+    if (!off && !first) first = t.getAttribute('aria-controls');
+  });
+  if (!opened) { opened = true; showTab(first || 'tab-d5next'); }
+}
+// Back on the page: show what was changed elsewhere meanwhile (the settings window, another device).
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && live && opened && !pending() && !formDirty && !applying && !alarmChanges().length) reload();
+});
+buildTabs();
+showD5Tab('sub-d5pump');
+showFwTab('sub-fw1');
+showLsTab('sub-lslight');
 
 // runPluginScript loads CoolerControl's styles before running the page (see cc-plugins).
 if (typeof runPluginScript === 'function') runPluginScript(reload);

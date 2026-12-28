@@ -18,7 +18,7 @@ type LogRing struct {
 func NewLogRing(max int) *LogRing { return &LogRing{max: max} }
 
 // PluginLog is the ring main tees the log into; the settings loop reads it for the page.
-var PluginLog = NewLogRing(300)
+var PluginLog = NewLogRing(1000)
 
 func (r *LogRing) Write(p []byte) (int, error) {
 	r.mu.Lock()
