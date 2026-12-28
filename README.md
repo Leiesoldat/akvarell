@@ -561,6 +561,22 @@ command points that out.
 
 The plugin log says when an alarm starts and ends.
 
+**An alert in CoolerControl** tells you about an alarm with the plugin page closed. A plugin can't
+raise one itself, so the LEAKSHIELD has a read-only sensor, **Alarm Status**, for an alert to watch:
+
+| Alarm Status | Meaning |
+|---|---|
+| 0 | no data: the plugin has stopped, or the LEAKSHIELD doesn't report |
+| 1 | no alarm |
+| 5 | a warning is active (leak or fill level) |
+| 10 | an alarm is active (fill level, or one Akvarell doesn't know) |
+
+Make the alert once: in CoolerControl, a new alert with the LEAKSHIELD's Alarm Status as its source,
+**Greater Than** 2, **Less Than** 1 and **Condition Triggered Longer Than** 5 seconds, so a short gap
+at startup doesn't set it off. It then also tells you when there's no data. CoolerControl shows it
+in its app or in a browser signed in to it; with neither open, nobody is told. Its option to shut
+the computer down counts for "no data" too, so leave it off unless you want that.
+
 **Check the settings after changing them, and don't rely on this alone to protect your
 computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be
 tested.
@@ -583,11 +599,14 @@ averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CH
 and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
 **2.1** (in progress): the plugin page as a full settings screen, for remote and headless systems
-too: live readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms; active
-alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the
+too: live readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms, with a
+sensor for CoolerControl's alerts; High Flow Next: choosing the effect (only the
 color can be set today) and a tab of its own, once there's one to test with.
 
 **2.2** (planned): the settings window rewritten from Qt6 to iced (Rust).
+
+**Waiting for CoolerControl**: the plugin making the alert on the LEAKSHIELD's alarms by itself. It
+depends on CoolerControl's planned way of granting plugins an access token.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only.

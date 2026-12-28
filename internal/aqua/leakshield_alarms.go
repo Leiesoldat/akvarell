@@ -356,6 +356,29 @@ func (s LSStatus) Active() []string {
 	return out
 }
 
+// Alarm levels, for CoolerControl's "Alarm Status" sensor. No data is a level of its own, and
+// 0, the value CoolerControl fills in when a plugin stops answering, so an alert on the sensor
+// notices that too. The gap above LevelOK is there because its alert editor wants the two limits
+// at least 1 apart: "less than 1, greater than 2".
+const (
+	LevelNoData  = 0
+	LevelOK      = 1
+	LevelWarning = 5
+	LevelAlarm   = 10
+)
+
+// Level is the most serious active alarm's level. One that isn't known counts as an alarm.
+func (s LSStatus) Level() int {
+	const warnings = lsAlarmFillWarn | lsAlarmLeak
+	switch {
+	case s.active&^warnings != 0:
+		return LevelAlarm
+	case s.active != 0:
+		return LevelWarning
+	}
+	return LevelOK
+}
+
 func parseLSStatus(b []byte) (LSStatus, bool) {
 	if len(b) != lsStatusLen || b[0] != lsStatusReport {
 		return LSStatus{}, false

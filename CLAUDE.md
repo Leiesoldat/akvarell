@@ -49,7 +49,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 ### Release 2.1
 - The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; on the page only, `internal/service/pagealarms.go`, not on the settings socket, which any program of the user's can use).
 - Ready for CoolerControl 5.3.0: its new plugin device UIDs, and installing plugins from its UI (needs a new manifest and packaging, once codifryed publishes the format).
-- Active LEAKSHIELD alarms in CoolerControl: find out what a plugin can show there.
+- Active LEAKSHIELD alarms in CoolerControl (done): the read-only "Alarm Status" sensor (0 no data, 1 no alarm, 5 warning, 10 alarm), which the user makes one CoolerControl alert on.
 - High Flow Next support (I don't own one yet).
 
 ### Release 2.2
@@ -57,6 +57,9 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ### Release 3.0 (idea)
 - Go backend to Rust, after the iced window has proved out.
+
+### Waiting for CoolerControl
+- The plugin creates the alert on the LEAKSHIELD's Alarm Status by itself ("option B", decided 2026-12-28). **Depends on CoolerControl's planned UI flow for granting tokens to plugins**; not before that's released.
 
 ### Backlog / later
 - Cooling Delta (not blocking): soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water. Needs the aquaero back in CoolerControl; watch for a kernel fix to the d5next driver.

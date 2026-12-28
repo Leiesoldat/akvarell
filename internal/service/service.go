@@ -541,10 +541,17 @@ func (s *Server) ListDevices(_ context.Context, _ *dsv1.ListDevicesRequest) (*ds
 			Name:    "Aquacomputer LEAKSHIELD (RGB)",
 			UidInfo: strp(aqua.UIDInfo(l.Serial, lsID)),
 			Info: &mv1.DeviceInfo{
-				Channels: map[string]*mv1.ChannelInfo{"lighting": {
-					Label:   strp("LEAKSHIELD RGB"),
-					Options: &mv1.ChannelInfo_LightingModes{LightingModes: llm},
-				}},
+				Channels: map[string]*mv1.ChannelInfo{
+					"lighting": {
+						Label:   strp("LEAKSHIELD RGB"),
+						Options: &mv1.ChannelInfo_LightingModes{LightingModes: llm},
+					},
+					// Read only. The unit in brackets makes it a sensor instead of a fan.
+					lsAlarmChannel: {
+						Label:   strp("Alarm Status [level]"),
+						Options: &mv1.ChannelInfo_SpeedOptions{SpeedOptions: &mv1.SpeedOptions{MaxDuty: 100}},
+					},
+				},
 				Model: strp("LEAKSHIELD"),
 				DriverInfo: &mv1.DriverInfo{
 					Name:    strp("akvarell"),
@@ -593,9 +600,23 @@ func (s *Server) InitializeDevice(_ context.Context, _ *dsv1.InitializeDeviceReq
 	return &dsv1.InitializeDeviceResponse{}, nil
 }
 
-// Status reports the brightness channel's current value as its duty. There are no sensors
-// here (the kernel driver already surfaces the pump's sensors).
+// lsAlarmChannel is the LEAKSHIELD's alarms as a number, for CoolerControl's alerts to watch: a
+// plugin can't raise an alert itself.
+const lsAlarmChannel = "alarm-status"
+
+// Status reports the D5 Next brightness channel's current value as its duty, and the
+// LEAKSHIELD's alarm level. The devices' other sensors come from the kernel driver.
 func (s *Server) Status(_ context.Context, req *dsv1.StatusRequest) (*dsv1.StatusResponse, error) {
+	if req.GetDeviceId() == lsID && s.getLS() != nil {
+		level := uint32(aqua.LevelNoData)
+		if st, ok := aqua.LastLSStatus(); ok {
+			level = uint32(st.Level())
+		}
+		return &dsv1.StatusResponse{Status: []*mv1.Status{{
+			Id:     lsAlarmChannel,
+			Metric: &mv1.Status_Speed{Speed: &mv1.Status_FanSpeed{Rpm: &level}},
+		}}}, nil
+	}
 	if req.GetDeviceId() != deviceID {
 		return &dsv1.StatusResponse{}, nil
 	}

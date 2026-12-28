@@ -17,6 +17,8 @@
 - **LEAKSHIELD alarms on the plugin page:** the leak, fill level and system alarms' limits, actions
   and buzzer, written when you press Apply. An active alarm shows at the top of every tab, and the
   LEAKSHIELD's readings include the fill level.
+- **Alarm Status**, a sensor on the LEAKSHIELD in CoolerControl, for an alert on its alarms: 0 no data,
+  1 no alarm, 5 warning, 10 alarm. The README says how to set the alert up.
 - The plugin log on the page fills the page's height and goes back up to 1000 lines (200 before).
 
 ### Fixed

@@ -2371,6 +2371,9 @@ function buildAlarms() {
     note ? h('p', { class: 'ak-note' }, note) : null, h('div', { class: 'ak-opts ak-alarms' }, ...rows.flatMap(([name, label]) => alarmRow(name, label)))));
   const noAction = h('p', { class: 'ak-warn' }, "⚠ Neither leak alarm has an action, so a leak doesn't switch the computer off.");
   boxes[1].append(noAction);
+  boxes.push(h('div', { class: 'ak-box' }, h('h3', { class: 'ak-h' }, 'Alert in CoolerControl'),
+    h('p', { class: 'ak-note' }, "To be told about an alarm while this page is closed, make an alert in CoolerControl on the LEAKSHIELD's Alarm Status sensor: " +
+      'Greater Than 2, Less Than 1, Condition Triggered Longer Than 5 seconds. The sensor reads 1 with no alarm, 5 with a warning, 10 with an alarm and 0 without data.')));
   const changes = h('ul'), danger = h('p', { class: 'ak-warn' }), note = h('span', { class: 'ak-note' });
   const apply = h('button', { class: 'primary', onclick: applyAlarms }, 'Apply'), discard = h('button', { class: 'small', onclick: () => { alarms.edits = {}; buildAlarms(); } }, 'Discard');
   const bar = h('div', { class: 'ak-box ak-apply' }, h('strong', {}, 'Not applied yet'), changes, danger, h('div', { class: 'ak-line' }, apply, discard, note));
