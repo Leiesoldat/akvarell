@@ -216,6 +216,16 @@
   .ak-rbar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #2f7dff, #35c46a, #ffd23a, #ff3b30); }
   .ak-rbar b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: rgb(var(--text)); }
   .ak-limit { width: 100%; height: 48px; cursor: pointer; }
+  .ak-more { margin-top: .75rem; }
+  .ak-more select { max-width: 100%; justify-self: start; }
+  .ak-more .ak-lab { max-width: 11rem; }
+  .ak-curve { width: 100%; height: 170px; cursor: ns-resize; touch-action: none; }
+  /* Each value under its point: the graph's area starts 30 px in and ends 14 px before the edge. */
+  .ak-points { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: .3rem; justify-items: center;
+               padding: .4rem calc(14px + (100% - 44px) / 14) 0 calc(30px + (100% - 44px) / 14); }
+  .ak-points .ak-num { width: 100%; min-width: 0; max-width: 5.4rem; text-align: center; padding-left: .1rem; padding-right: .1rem;
+                       appearance: textfield; -moz-appearance: textfield; }
+  .ak-points .ak-num::-webkit-inner-spin-button { display: none; }
   .ak-softs { display: grid; grid-template-columns: max-content 5rem minmax(0, 20rem); gap: .5rem .9rem; align-items: center; }
   .ak-softs select { max-width: 100%; width: 100%; }
   .ak-head #status { flex: 1 1 12rem; text-align: right; font-size: .9rem; }
@@ -245,6 +255,9 @@
     .ak-bright { width: 100%; }
     .ak-opts { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
     .ak-opts > * + .ak-lab { margin-top: .4rem; }
+    .ak-more .ak-lab { max-width: none; }
+    .ak-points { column-gap: .15rem; }
+    .ak-points .ak-num { font-size: .8rem; }
     .lrow { grid-template-columns: 1fr auto; }
     .lrow .swatches, .lrow > select { grid-column: 1 / -1; }
     .card { padding: .8rem; overflow-x: auto; }
@@ -320,53 +333,25 @@
 
 <div id="tab-farbwerk" role="tabpanel" hidden>
   <div class="ak-readings" data-device="farbwerk"></div>
-  <section class="card">
-    <h3 class="ak-h">Lighting</h3>
-    <p class="note">Set an output's mode and colors here instead of in CoolerControl's lighting
-    panel. While "Set here" is on, CoolerControl's lighting setting for that output is ignored.
-    Switch it off to hand the output back.</p>
-    <div id="lighting-farbwerk"></div>
-  </section>
-
-  <section class="card">
-    <h3 class="ak-h">Farbwerk outputs</h3>
-    <p class="note">Each output's temperature range, strip type and fading effect. In the Software
-    Sensor and Temperature Sensor modes the output stays color 1 below the first temperature and
-    color 2 above the second; in between it blends up the hues (red → yellow → green → cyan →
-    blue → purple).</p>
-    <table>
-      <thead><tr><th>Output</th><th>Color 1 at</th><th>Color 2 at</th><th>Unit</th><th>Strip type</th><th>Fading</th></tr></thead>
-      <tbody id="farbwerk"></tbody>
-    </table>
-    <p class="note" style="margin-top: .75rem">aquasuite's refresh speed, controller source low-pass
-    filter, optimized colors (for Aqua Computer LED strips) and fading effect speed. "Unknown" is
-    a value aquasuite set that Akvarell can't show; it's kept unless you change it.</p>
-    <table>
-      <thead><tr><th>Output</th><th>Refresh speed</th><th>Low-pass filter</th><th>Optimized colors</th><th>Fading speed</th></tr></thead>
-      <tbody id="farbwerk-more"></tbody>
-    </table>
-    <p class="note" style="margin-top: .75rem">Fading effect curve: the brightness (%) of the six
-    points between the curve's ends, which stay at 0 %.</p>
-    <table>
-      <thead><tr><th>Output</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead>
-      <tbody id="farbwerk-curve"></tbody>
-    </table>
-  </section>
-
-  <section class="card">
-    <h3 class="ak-h">Software sensors</h3>
-    <p class="note">What the plugin sends the Farbwerk's software sensors once a second, as aquasuite does
-    on Windows: the CPU or GPU temperature, or any temperature sensor the system lists. Its
-    Software Sensor 1–4 modes follow them. While a
-    Farbwerk output is in System Load, its software sensor 3 carries the CPU load instead, and
-    while one is in Gaming Load, software sensor 4 carries the GPU load.</p>
-    <p class="note" id="soft-none" hidden>The plugin hasn't listed the sources yet (it does
-    within a minute of starting); press Reload in a moment.</p>
-    <table>
-      <thead><tr><th>Device</th><th>Sensor</th><th>Source</th></tr></thead>
-      <tbody id="soft"></tbody>
-    </table>
-  </section>
+  <div class="ak-tabs ak-subtabs" id="fw-tabs" role="tablist">
+    <button class="ak-tab" role="tab" aria-controls="sub-fw1">RGB Output 1</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fw2">RGB Output 2</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fw3">RGB Output 3</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fw4">RGB Output 4</button>
+    <button class="ak-tab" role="tab" aria-controls="sub-fwsoft">Software sensors</button>
+  </div>
+  <div id="sub-fw1" role="tabpanel"></div>
+  <div id="sub-fw2" role="tabpanel" hidden></div>
+  <div id="sub-fw3" role="tabpanel" hidden></div>
+  <div id="sub-fw4" role="tabpanel" hidden></div>
+  <div id="sub-fwsoft" role="tabpanel" hidden>
+    <div class="ak-box">
+      <p class="note">The plugin sends these to the Farbwerk once a second; its Software Sensor 1–4 modes follow
+      them. While an output is in System Load, software sensor 3 carries the CPU load instead, and while one is
+      in Gaming Load, software sensor 4 carries the GPU load.</p>
+      <div class="ak-softs" id="fw-soft"></div>
+    </div>
+  </div>
 </div>
 
 <div id="tab-backups" role="tabpanel" hidden>
@@ -506,14 +491,8 @@ const ROWS = {
     ['d5rgbpx', 'D5 Next RGBpx LED', 'water °C'],
     ['leakshield', 'LEAKSHIELD', 'rpm (pump speed) or mbar (pressure)'],
   ],
-  farbwerk: [
-    ['1', 'RGB Output 1', '°C'],
-    ['2', 'RGB Output 2', '°C'],
-    ['3', 'RGB Output 3', '°C'],
-    ['4', 'RGB Output 4', '°C'],
-  ],
 };
-const STEP = { blend: 'any', sensor: '1', farbwerk: '0.1' };
+const STEP = { blend: 'any', sensor: '1' };
 
 let config = {};
 
@@ -666,16 +645,13 @@ function input(section, key, end, value) {
 
 // renderLighting builds one row per output: "Set here", the mode, and its colors.
 function renderLighting() {
-  const boxes = Object.fromEntries(['farbwerk', 'other'].map(d => [d, document.getElementById(`lighting-${d}`)]));
-  for (const b of Object.values(boxes)) {
-    b.textContent = '';
-    b.parentElement.hidden = !Array.isArray(OUTPUTS); // page not installed by install.sh (no output list)
-  }
+  const box = document.getElementById('lighting-other');
+  box.textContent = '';
+  box.parentElement.hidden = !Array.isArray(OUTPUTS); // page not installed by install.sh (no output list)
   if (!Array.isArray(OUTPUTS)) return;
   const have = config.lighting || {};
   for (const out of OUTPUTS) {
-    if (out.key.startsWith('d5') || out.key === 'leakshield') continue; // on their tabs (LightPanel)
-    const box = boxes[out.key.startsWith('fw') ? 'farbwerk' : 'other'];
+    if (out.key !== 'hfn') continue; // the others are on their devices' tabs (LightPanel)
     const cur = have[out.key];
     const row = document.createElement('div');
     row.className = 'lrow';
@@ -933,8 +909,9 @@ function tick(ms) {
 }
 
 // openPicker shows aquasuite's "Select LED mode" list for output out; pick(name) gets the
-// chosen mode. Modes Akvarell can't offer are listed grayed out at the end.
-function openPicker(out, current, pick) {
+// chosen mode. Modes Akvarell can't offer are listed grayed out at the end. frame(m, n) is mode
+// m's preview on n LEDs, for outputs that don't run the D5 Next's effects.
+function openPicker(out, current, pick, frame) {
   const overlay = document.createElement('div');
   overlay.className = 'picker';
   const panel = document.createElement('div');
@@ -954,7 +931,7 @@ function openPicker(out, current, pick) {
   let lastSection = '';
   const add = (m, available) => {
     const section = !available ? 'Need aquasuite on Windows' : m.kind === 'sensor' ? 'Follow a sensor on the device'
-      : m.kind === 'blend' ? 'Blend (computed by the plugin)' : 'Effects';
+      : m.kind === 'blend' ? 'Blend (computed by the plugin)' : m.kind === 'temp' ? 'Follow a temperature' : 'Effects';
     if (section !== lastSection) {
       const h = document.createElement('h4');
       h.textContent = section;
@@ -966,7 +943,7 @@ function openPicker(out, current, pick) {
     const b = document.createElement('b');
     b.textContent = m.label;
     const strip = ledCanvas(24, 7);
-    animate(strip, () => ({ name: m.name, color: demoColor(m.name) }), !available);
+    animate(strip, () => frame ? { leds: frame(m, 24) } : { name: m.name, color: demoColor(m.name) }, !available);
     card.append(b, strip);
     const text = available ? m.desc : `${m.desc} – needs sound or screen data from aquasuite`;
     if (text) {
@@ -989,18 +966,9 @@ function openPicker(out, current, pick) {
   document.body.appendChild(overlay);
 }
 
-// Software sensors (settings "soft_sensors"): each device's sensors and their default sources
-// (the plugin's SoftSensorDefaults), and the sources the plugin lists in
-// "soft_sources_available".
-const SOFT_DEVICES = [
-  ['d5next', 'D5 Next', ['', '', '', '', '', '', '', '']],
-  ['farbwerk', 'Farbwerk', ['', '', '', '']],
-];
-
-function softShown(dev, defaults) {
-  const ids = (config.soft_sensors || {})[dev];
-  return defaults.map((d, i) => (ids ? (ids[i] || '') : d));
-}
+// Software sensors (settings "soft_sensors"): how many each device has. Without a list for the
+// device, none has a source (the plugin's SoftSensorDefaults).
+const SOFT_SENSORS = { d5next: 8, farbwerk: 4 };
 
 // Load modes (settings "load"): empty inputs are the defaults (shown as placeholders).
 function renderLoad() {
@@ -1023,53 +991,15 @@ function collectLoad(out) {
   else delete out.load;
 }
 
-function renderSoft() {
-  const body = document.getElementById('soft');
-  body.textContent = '';
-  const avail = config.soft_sources_available || [];
-  document.getElementById('soft-none').hidden = avail.length > 0;
-  for (const [dev, label, defaults] of SOFT_DEVICES) {
-    if (dev === 'd5next') continue; // on the D5 Next tab
-    softShown(dev, defaults).forEach((id, i) => {
-      const tr = document.createElement('tr');
-      const d = document.createElement('td');
-      d.textContent = i === 0 ? label : '';
-      const n = document.createElement('td');
-      n.textContent = 'Software sensor ' + (i + 1);
-      const sel = document.createElement('select');
-      sel.dataset.soft = dev;
-      sel.dataset.index = i;
-      const add = (value, text) => {
-        const o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        sel.appendChild(o);
-      };
-      add('', 'None (unset)');
-      for (const a of avail) add(a.id, a.label);
-      if (id && !avail.some(a => a.id === id)) add(id, id + ' (not found)');
-      sel.value = id;
-      sel.onchange = () => status('Unsaved changes');
-      const c = document.createElement('td');
-      c.appendChild(sel);
-      tr.append(d, n, c);
-      body.appendChild(tr);
-    });
-  }
-}
-
 function render() {
   renderLighting();
-  renderSoft();
   renderLoad();
-  document.getElementById('farbwerk-more').textContent = '';
-  document.getElementById('farbwerk-curve').textContent = '';
   for (const section of Object.keys(ROWS)) {
     const body = document.getElementById(section);
     body.textContent = '';
     const have = config[section] || {};
     for (const [key, label, unit] of ROWS[section]) {
-      // An unset range (no range yet, e.g. a Farbwerk output in Rotating mode: 0-0) shows empty.
+      // An unset range shows empty.
       let r = have[key] || [];
       if (r.length === 2 && !(r[1] > r[0])) r = [];
       const tr = document.createElement('tr');
@@ -1097,122 +1027,10 @@ function render() {
         last.textContent = unit;
       }
       tr.appendChild(last);
-      if (section === 'farbwerk') {
-        // Strip type and fading (settings "farbwerk_options"); the rest goes in the second table.
-        const o = (config.farbwerk_options || {})[key] || {};
-        const strip = document.createElement('select');
-        strip.dataset.opt = 'strip';
-        strip.dataset.key = key;
-        for (const [v, t] of [['grb', '12V, Green, Red, Blue'], ['brg', '12V, Blue, Red, Green']]) {
-          const opt = document.createElement('option');
-          opt.value = v;
-          opt.textContent = t;
-          strip.appendChild(opt);
-        }
-        strip.value = o.strip === 'brg' ? 'brg' : 'grb';
-        strip.addEventListener('change', () => status('Unsaved changes'));
-        const fade = document.createElement('input');
-        fade.type = 'checkbox';
-        fade.className = 'pill';
-        fade.dataset.opt = 'fading';
-        fade.dataset.key = key;
-        fade.checked = !!o.fading;
-        fade.title = 'Fading effect';
-        const c1 = document.createElement('td');
-        c1.appendChild(strip);
-        const c2 = document.createElement('td');
-        c2.appendChild(fade);
-        tr.append(c1, c2);
-        document.getElementById('farbwerk-more').appendChild(farbwerkMoreRow(key, label, o));
-        document.getElementById('farbwerk-curve').appendChild(farbwerkCurveRow(key, label, o));
-      }
       body.appendChild(tr);
     }
   }
   document.querySelectorAll('input').forEach(el => el.addEventListener('input', () => status('Unsaved changes')));
-}
-
-// stepSelect is a 1-20 slider-step list (aquasuite's refresh and fading speeds), with Unknown
-// first when the plugin couldn't read the value.
-function stepSelect(opt, key, v) {
-  const sel = document.createElement('select');
-  sel.dataset.opt = opt;
-  sel.dataset.key = key;
-  const steps = Array.from({ length: 20 }, (_, i) => i + 1);
-  if (!steps.includes(v)) steps.unshift('');
-  for (const s of steps) {
-    const o = document.createElement('option');
-    o.value = String(s);
-    o.textContent = s === '' ? 'Unknown' : String(s);
-    sel.appendChild(o);
-  }
-  sel.value = steps.includes(v) ? String(v) : '';
-  sel.addEventListener('change', () => status('Unsaved changes'));
-  return sel;
-}
-
-// farbwerkCurveRow is a Farbwerk output's row of fading curve points, in % (the settings hold
-// 0-4095). Points are only sent when changed, so an unchanged curve keeps its exact values.
-function farbwerkCurveRow(key, label, o) {
-  const tr = document.createElement('tr');
-  const name = document.createElement('td');
-  name.textContent = label;
-  tr.appendChild(name);
-  const curve = Array.isArray(o.fade_curve) && o.fade_curve.length === 6 ? o.fade_curve : null;
-  for (let i = 0; i < 6; i++) {
-    const inp = document.createElement('input');
-    inp.type = 'number';
-    inp.min = '0';
-    inp.max = '100';
-    inp.step = '0.1';
-    inp.style.width = '4.5rem';
-    inp.dataset.opt = 'curve';
-    inp.dataset.key = key;
-    inp.dataset.i = String(i);
-    inp.value = curve ? (curve[i] * 100 / 4095).toFixed(1) : '';
-    inp.dataset.was = inp.value;
-    const td = document.createElement('td');
-    td.appendChild(inp);
-    tr.appendChild(td);
-  }
-  return tr;
-}
-
-// farbwerkMoreRow is a Farbwerk output's row of refresh speed, low-pass filter, optimized
-// colors and fading speed. A value the plugin couldn't read is shown as unknown and not sent
-// unless changed.
-function farbwerkMoreRow(key, label, o) {
-  const tr = document.createElement('tr');
-  const name = document.createElement('td');
-  name.textContent = label;
-  const refresh = stepSelect('refresh', key, o.refresh);
-  const filter = document.createElement('input');
-  filter.type = 'number';
-  filter.min = '0';
-  filter.max = '255';
-  filter.step = '1';
-  filter.placeholder = 'Unknown';
-  filter.dataset.opt = 'filter';
-  filter.dataset.key = key;
-  filter.value = Number.isInteger(o.filter) ? String(o.filter) : '';
-  const optim = document.createElement('input');
-  optim.type = 'checkbox';
-  optim.className = 'pill';
-  optim.dataset.opt = 'optimized';
-  optim.dataset.key = key;
-  optim.checked = o.optimized === true;
-  optim.dataset.known = typeof o.optimized === 'boolean' ? '1' : '';
-  optim.title = typeof o.optimized === 'boolean' ? 'Optimized colors' : 'Unknown: kept unless you switch it';
-  optim.addEventListener('change', () => { optim.dataset.known = '1'; optim.title = 'Optimized colors'; });
-  const fadeSpeed = stepSelect('fade_speed', key, o.fade_speed);
-  const cells = [name, refresh, filter, optim, fadeSpeed].map((el, i) => {
-    if (i === 0) return el;
-    const td = document.createElement('td');
-    td.appendChild(el);
-    return td;
-  });
-  tr.append(...cells);
-  return tr;
 }
 
 // The settings window opens on the desktop of the computer the plugin runs on, so the button
@@ -1238,69 +1056,8 @@ function collect() {
   if (Object.keys(lighting).length) out.lighting = lighting;
   else delete out.lighting;
   collectLoad(out);
-  // Software sensors: a device's list only once one of its sensors was changed here, so the
-  // defaults aren't written for a device nobody touched.
-  for (const [dev, , defaults] of SOFT_DEVICES) {
-    const shown = softShown(dev, defaults);
-    const now = shown.map((_, i) => {
-      const sel = document.querySelector(`select[data-soft="${dev}"][data-index="${i}"]`);
-      return sel ? sel.value : shown[i];
-    });
-    if (now.some((v, i) => v !== shown[i])) {
-      out.soft_sensors = out.soft_sensors || {};
-      out.soft_sensors[dev] = now;
-    }
-  }
-  // Farbwerk strip type and fading: only sent once the plugin has filled them in (so the
-  // page never sets them before it has shown the device's own values).
-  if (config.farbwerk_options) {
-    out.farbwerk_options = out.farbwerk_options || {};
-    document.querySelectorAll('select[data-opt="strip"]').forEach(sel => {
-      const key = sel.dataset.key;
-      const fade = document.querySelector(`input[data-opt="fading"][data-key="${key}"]`);
-      const o = { strip: sel.value, fading: !!(fade && fade.checked) };
-      const refresh = document.querySelector(`select[data-opt="refresh"][data-key="${key}"]`);
-      if (refresh && refresh.value !== '') o.refresh = Number(refresh.value);
-      const optim = document.querySelector(`input[data-opt="optimized"][data-key="${key}"]`);
-      if (optim && optim.dataset.known) o.optimized = optim.checked;
-      const fadeSpeed = document.querySelector(`select[data-opt="fade_speed"][data-key="${key}"]`);
-      if (fadeSpeed && fadeSpeed.value !== '') o.fade_speed = Number(fadeSpeed.value);
-      out.farbwerk_options[key] = o;
-    });
-  }
   let ok = true;
   document.querySelectorAll('input').forEach(el => el.classList.remove('bad'));
-  document.querySelectorAll('input[data-opt="filter"]').forEach(el => {
-    const raw = el.value.trim();
-    if (raw === '' || !out.farbwerk_options || !out.farbwerk_options[el.dataset.key]) return;
-    const v = Number(raw);
-    if (!Number.isInteger(v) || v < 0 || v > 255) {
-      el.classList.add('bad');
-      ok = false;
-      return;
-    }
-    out.farbwerk_options[el.dataset.key].filter = v;
-  });
-  // Fading curve: start from the saved points; a point typed here replaces its saved value.
-  const curves = {};
-  document.querySelectorAll('input[data-opt="curve"]').forEach(el => {
-    const key = el.dataset.key;
-    if (!out.farbwerk_options || !out.farbwerk_options[key]) return;
-    const saved = ((config.farbwerk_options || {})[key] || {}).fade_curve;
-    if (!curves[key]) curves[key] = Array.isArray(saved) && saved.length === 6 ? saved.slice() : null;
-    const raw = el.value.trim();
-    if (raw === el.dataset.was) return;
-    const v = Number(raw);
-    if (raw === '' || !isFinite(v) || v < 0 || v > 100 || !curves[key]) {
-      el.classList.add('bad');
-      ok = false;
-      return;
-    }
-    curves[key][Number(el.dataset.i)] = Math.round(v / 100 * 4095);
-  });
-  for (const [key, c] of Object.entries(curves)) {
-    if (c) out.farbwerk_options[key].fade_curve = c;
-  }
   for (const section of Object.keys(ROWS)) {
     for (const [key] of ROWS[section]) {
       const els = [0, 1].map(end =>
@@ -1318,7 +1075,6 @@ function collect() {
       const v = raw.map(Number);
       let bad = raw.some(s => s === '') || v.some(n => !isFinite(n) || n < 0) || !(v[1] > v[0]);
       if (section === 'sensor' && v.some(n => !Number.isInteger(n))) bad = true;
-      if (section === 'farbwerk' && v[1] > 300) bad = true;
       if (bad) {
         els.forEach(el => el.classList.add('bad'));
         ok = false;
@@ -1410,22 +1166,27 @@ function dragOn(cv, { start, move, end }) {
   cv.addEventListener('pointercancel', stop);
 }
 
+// hueBlend is the color at t (0-1) between a and b by hue, the short way round, or with up
+// always up the hues (red -> yellow -> green -> cyan -> blue -> purple), as the Farbwerk blends.
+function hueBlend(a, b, t, up = false) {
+  const x = toHsv(a), y = toHsv(b);
+  let span = y.h - x.h;
+  if (up) span = (span + 1) % 1;
+  else if (span > 0.5) span -= 1;
+  else if (span <= -0.5) span += 1;
+  t = clamp(t, 0, 1);
+  return { color: hsv(x.h + span * t, x.s + (y.s - x.s) * t, x.v + (y.v - x.v) * t), from: x.h, span };
+}
 // colorWheel: hue around the circle, saturation from the center. With two or more colors the
 // ring around it shows the blend from each to the next, with a numbered handle per color to
 // select it or drag its hue.
-function colorWheel({ pick, hueTo, select }) {
+function colorWheel({ pick, hueTo, select, hueUp = false }) {
   const RING = 10, GAP = 8, HANDLE = 9;
   const cv = h('canvas', { class: 'ak-wheel' });
   let cols = [[1, 1, 1]], sel = 0, dragging = -1, disc = null;
   const geo = () => { const s = cv.clientWidth || 290; return { c: s / 2, r: s / 2 - RING - GAP - HANDLE }; };
   const place = (rad, hu, sat) => { const { c } = geo(), a = hu * 2 * Math.PI; return [c + Math.cos(a) * sat * rad, c - Math.sin(a) * sat * rad]; };
-  const blend = (a, b, t) => { // by hue, the short way round, as the window shows it
-    const x = toHsv(a), y = toHsv(b);
-    let span = y.h - x.h;
-    if (span > 0.5) span -= 1;
-    if (span <= -0.5) span += 1;
-    return { color: hsv(x.h + span * t, x.s + (y.s - x.s) * t, x.v + (y.v - x.v) * t), from: x.h, span };
-  };
+  const blend = (a, b, t) => hueBlend(a, b, t, hueUp);
   const draw = () => {
     const f = fitCanvas(cv);
     if (!f) return;
@@ -1597,7 +1358,7 @@ const sourceReading = s => { const v = readingOf(s.name); return v === null ? '-
 class LightPanel {
   // out: the output (OUTPUTS). sub: what it is, under the mode's name. siblings: the outputs of
   // the same device to copy from (keys). lit: whether the device's Strips switch is on.
-  constructor(out, { sub, siblings, lit, changed, loadTuning, setLoadTuning, panelOf }) {
+  constructor(out, { sub, siblings, lit, changed, loadTuning, setLoadTuning, panelOf, hueUp }) {
     Object.assign(this, { out, key: out.key, lit, changed, loadTuning, setLoadTuning });
     this.sources = out.sources && out.sources.length ? out.sources : [];
     this.cols = ['#0000ff', '#ff0000', '#00ff00', '#ffffff'];
@@ -1647,6 +1408,7 @@ class LightPanel {
       pick: (hu, s) => this.setHsv({ h: hu, s, v: this.hsv.v > 0 ? this.hsv.v : 1 }),
       hueTo: (i, hu) => { this.target = `col:${i}`; this.setHsv({ h: hu, s: this.hsv.s > 0 ? this.hsv.s : 1, v: this.hsv.v > 0 ? this.hsv.v : 1 }); },
       select: i => { this.target = `col:${i}`; this.sync(); },
+      hueUp,
     });
     this.brightIn = field('Color brightness %', 100, 0.1, v => this.setHsv({ ...this.hsv, v: v / 100 }));
     this.brightBar = brightnessBar(v => this.setHsv({ ...this.hsv, v }));
@@ -1733,6 +1495,13 @@ class LightPanel {
     for (const k of Object.keys(v)) if (v[k] === undefined) delete v[k];
     return v;
   }
+  // put writes what was changed here into the settings cfg.
+  put(cfg) {
+    const lighting = { ...cfg.lighting }, l = this.collect();
+    if (l) lighting[this.key] = l; else delete lighting[this.key];
+    if (Object.keys(lighting).length) cfg.lighting = lighting; else delete cfg.lighting;
+  }
+  clean() { this.dirty = false; }
   edited() { this.dirty = true; this.changed(); }
   fxEdited(rebuild = false) { this.touched = true; if (rebuild) this.rebuildSoon(); else this.sync(); this.edited(); }
   copyFrom(o) {
@@ -1808,8 +1577,7 @@ class LightPanel {
   // --- Modes
 
   pickMode() {
-    // aquasuite's effects only; Off is the Strips switch.
-    openPicker({ ...this.out, modes: this.out.modes.filter(m => !m.kind && m.name !== 'off') }, this.mode, name => {
+    openPicker({ ...this.out, modes: this.pickModes() }, this.mode, name => {
       if (name === this.mode && this.own) return;
       this.own = true; // choosing a mode here sets it here
       this.mode = name;
@@ -1817,8 +1585,10 @@ class LightPanel {
       this.target = null;
       this.build();
       this.edited();
-    });
+    }, this.pickFrame);
   }
+  // aquasuite's effects only; Off is the Strips switch.
+  pickModes() { return this.out.modes.filter(m => !m.kind && m.name !== 'off'); }
   pickSource() {
     overlay('Select data source', close => h('div', { class: 'ak-tiles' }, ...this.sources.map(s =>
       h('button', { class: 'ak-tile' + (s.name === this.src.name ? ' ak-sel' : ''), onclick: () => {
@@ -1879,9 +1649,9 @@ class LightPanel {
     return b;
   }
   slider(value, min, max, set, name) {
-    const out = h('output', {}, String(value));
+    const out = h('output', {}, value === undefined ? 'Unknown' : String(value));
     const r = h('input', { type: 'range', min, max, step: 1, 'aria-label': name });
-    r.value = value;
+    r.value = value ?? min;
     r.addEventListener('input', () => { out.textContent = r.value; set(Number(r.value)); });
     return h('div', { class: 'ak-slider' }, r, out);
   }
@@ -2100,6 +1870,236 @@ class LightPanel {
   }
 }
 
+// fwColor is the one color a Farbwerk output's strip has at time t (s): in mode m with colors cs
+// (its LEDs are all driven alike). at: where the reading is in the output's range (0-1).
+function fwColor(m, cs, at, t) {
+  if (m.name === 'off') return DARK;
+  if (m.color_labels) return mix(cs[0], cs[1], 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 6)); // idle and busy in turn
+  if (m.name === 'rotating') return hue(t / 12);
+  if (m.name === 'sector') return hueBlend(cs[0], cs[1], 1 - Math.abs(t / 6 % 2 - 1), true).color;
+  return m.kind === 'temp' ? hueBlend(cs[0], cs[1], at, true).color : cs[0];
+}
+const FW_STRIPS = [['grb', '12V, Green, Red, Blue'], ['brg', '12V, Blue, Red, Green']];
+const FW_MAX_TEMP = 300;
+
+// FarbwerkPanel is a Farbwerk output's: its modes and colors, the temperature range of the modes
+// that follow one, and the output's options (strip type, refresh speed, fading effect, ...). The
+// range and options are the Farbwerk's own, so they can be set while CoolerControl sets the mode.
+class FarbwerkPanel extends LightPanel {
+  constructor(out, words) {
+    super(out, { ...words, hueUp: true });
+    this.n1 = out.key.slice(2); // "1".."4", its key in the settings
+    this.temps = [0, 0];
+    this.o = null; // null: the plugin hasn't read them yet
+    this.clean();
+    this.pickFrame = (m, n) => {
+      const cs = (m.defaults || this.cols).map(rgb);
+      if (m.kind === 'temp') return Array.from({ length: n }, (_, i) => fwColor(m, cs, i / (n - 1), 0));
+      return Array(n).fill(fwColor(m, cs, 0, performance.now() / 1000));
+    };
+    this.more = h('div', { class: 'ak-opts ak-more' });
+    const side = h('div', {}, this.more);
+    this.opts.before(side);
+    side.prepend(this.opts);
+    this.curve = fadeCurve((i, v) => { this.o.fade_curve = this.o.fade_curve.map((x, k) => k === i ? v : x); this.optEdited('fade_curve'); });
+    this.curveBox = h('div', { class: 'ak-box' }, h('p', { class: 'ak-note' }, 'Fading effect: the brightness over one pulse. Drag the points, or type their values (%).'), this.curve.el);
+    this.el.append(this.curveBox);
+    new ResizeObserver(() => { this.curve.draw(); if (this.tempBar) this.tempBar.draw(); }).observe(this.el);
+  }
+  load(settings) {
+    const o = (settings.farbwerk_options || {})[this.n1], t = (settings.farbwerk || {})[this.n1];
+    this.o = o ? { ...o } : null;
+    this.temps = Array.isArray(t) && t.length === 2 ? t.slice() : [0, 0];
+    this.clean();
+    super.load(settings);
+  }
+  clean() { this.dirty = false; this.did = {}; } // did: what was changed ("lighting", "temps", options)
+  edited() { this.did.lighting = true; super.edited(); }
+  optEdited(what) { this.did[what] = true; this.sync(); super.edited(); }
+  put(cfg) {
+    if (this.did.lighting) super.put(cfg);
+    if (this.did.temps) cfg.farbwerk = { ...cfg.farbwerk, [this.n1]: this.temps.slice() };
+    const have = (cfg.farbwerk_options || {})[this.n1], set = Object.keys(this.did).filter(k => k !== 'lighting' && k !== 'temps');
+    if (have && this.o && set.length) {
+      cfg.farbwerk_options = { ...cfg.farbwerk_options, [this.n1]: { ...have, ...Object.fromEntries(set.map(k => [k, this.o[k]])) } };
+    }
+  }
+  problem() { return this.did.temps && !(this.temps[1] > this.temps[0]) ? `${this.out.label}: color 2's temperature must be above color 1's.` : super.problem(); }
+  copyFrom(p) {
+    if (p.temps[1] > p.temps[0]) { this.temps = p.temps.slice(); this.did.temps = true; }
+    if (this.o && p.o) {
+      for (const [k, v] of Object.entries(p.o)) {
+        this.o[k] = Array.isArray(v) ? v.slice() : v;
+        this.did[k] = true;
+      }
+    }
+    super.copyFrom(p);
+  }
+  pickModes() { // each sensor with what it's called and reads now
+    return this.out.modes.map(m => m.kind !== 'temp' ? m : { ...m, desc: this.sensorText(m) });
+  }
+  sensorText(m) {
+    const r = (latest.readings || {})[m.source], v = readingOf(m.source);
+    return r ? `${r.label}${v === null ? ': no reading' : `: ${v.toFixed(1)} °C`}` : '';
+  }
+  get temp() { return !!this.m && this.m.kind === 'temp'; }
+
+  build() {
+    this.buildMore();
+    super.build();
+  }
+  // The temperature range and the options, in a column of their own under the mode's settings.
+  buildMore() {
+    const box = this.more, o = this.o;
+    box.textContent = '';
+    this.parts = {};
+    this.tempBar = null;
+    const row = (part, label, el) => { const lab = h('span', { class: 'ak-lab' }, label); box.append(lab, el); this.parts[part] = [lab, el]; };
+    const wide = (part, el) => { el.classList.add('ak-wide'); box.append(el); this.parts[part] = [el]; return el; };
+    if (this.temp) {
+      this.sensor = wide('sensor', h('p', { class: 'ak-note' }));
+      this.tempIn = [0, 1].map(i => {
+        const el = h('input', { type: 'number', class: 'ak-num', min: 0, max: FW_MAX_TEMP, step: 0.1, 'aria-label': `Color ${i + 1} at` });
+        el.addEventListener('change', () => {
+          if (el.value.trim() !== '' && Number.isFinite(Number(el.value))) this.setTemp(i, Number(el.value)); else this.syncTemps();
+        });
+        return el;
+      });
+      [0, 1].forEach(i => row(`temp${i}`, `Color ${i + 1} at`, inLine(this.tempIn[i], '°C')));
+      this.tempBar = limitBar({
+        colorAt: v => this.tempColor(v), limit: (i, v) => this.setTemp(i, v),
+        select: i => { if (this.own) { this.target = `col:${i ? 1 : 0}`; this.lastPut = null; this.sync(); } },
+      });
+      wide('bar', this.tempBar.el);
+      this.tempHelp = wide('help', h('p', { class: 'ak-note' }));
+    }
+    if (!o) {
+      wide('none', h('p', { class: 'ak-note' }, "The plugin hasn't read this output's options yet (it does within a minute of starting, with the Farbwerk connected). Press Reload in a moment."));
+      return;
+    }
+    const strip = h('select', { 'aria-label': 'Strip type' }, ...FW_STRIPS.map(([v, t]) => h('option', { value: v }, t)));
+    strip.value = o.strip;
+    strip.addEventListener('change', () => { o.strip = strip.value; this.optEdited('strip'); });
+    row('strip', 'Strip type', strip);
+    const filter = h('input', { type: 'number', class: 'ak-num', min: 0, max: 255, step: 1, placeholder: 'Unknown', 'aria-label': 'Controller source low-pass filter' });
+    filter.value = o.filter ?? '';
+    filter.addEventListener('change', () => {
+      const v = Math.round(Number(filter.value));
+      if (filter.value.trim() === '' || !Number.isFinite(v)) { filter.value = o.filter ?? ''; return; }
+      filter.value = o.filter = clamp(v, 0, 255);
+      this.optEdited('filter');
+    });
+    row('filter', 'Controller source low-pass filter', inLine(filter));
+    const step = (k, label) => row(k, label, this.slider(o[k], 1, 20, v => { o[k] = v; this.optEdited(k); }, label));
+    step('refresh', 'Refresh speed');
+    wide('optimized', pill('Optimized colors for Aqua Computer LED strip', o.optimized === true, on => { o.optimized = on; this.optEdited('optimized'); },
+      typeof o.optimized === 'boolean' ? '' : "The Farbwerk's setting isn't known; it's kept unless you switch this"));
+    wide('fading', pill('Fading effect', o.fading, on => { o.fading = on; this.optEdited('fading'); }));
+    step('fade_speed', 'Effect speed');
+    this.unused = wide('unused', h('p', { class: 'ak-note' }));
+  }
+  setTemp(i, v) {
+    this.temps[i] = clamp(Math.round(v * 10) / 10, 0, FW_MAX_TEMP);
+    this.optEdited('temps');
+  }
+  // tempColor is the output's color at v °C, blended as the Farbwerk does.
+  tempColor(v) {
+    const [a, b] = this.temps;
+    return hueBlend(rgb(this.cols[0]), rgb(this.cols[1]), b > a ? (v - a) / (b - a) : v >= b ? 1 : 0, true).color;
+  }
+
+  sync() {
+    super.sync();
+    const o = this.o, name = this.mode, load = !!(this.m && this.m.color_labels);
+    // As aquasuite shows them for the mode set here: the low-pass filter only where a sensor
+    // sets the color, no fading effect in the rotating modes. All while CoolerControl sets it.
+    const fades = !!o && !(this.own && (name === 'rotating' || name === 'sector')), fading = fades && o.fading && !load;
+    const show = (part, on) => (this.parts[part] || []).forEach(x => { x.hidden = !on; });
+    show('filter', !this.own || this.temp);
+    show('fading', fades);
+    show('fade_speed', fading);
+    this.curveBox.hidden = !fading || !o.fade_curve;
+    if (o && o.fade_curve) this.curve.set(o.fade_curve);
+    show('unused', load);
+    if (o) {
+      this.unused.textContent = `${name === 'status' ? 'Gaming Load' : 'System Load'} doesn't use the refresh speed, optimized colors or fading effect; they're kept for the other modes.`;
+      for (const k of ['refresh', 'optimized', 'fading']) {
+        this.parts[k].forEach(x => { x.classList.toggle('ak-dim', load); (x.matches('input') ? [x] : x.querySelectorAll('input')).forEach(i => { i.disabled = load; }); });
+      }
+    }
+    this.syncTemps();
+  }
+  syncReadings() { super.syncReadings(); this.syncTemps(); }
+  syncTemps() {
+    if (!this.tempBar || !this.temp) return;
+    const [a, b] = this.temps, v = readingOf(this.m.source), t = x => `${x % 1 ? x.toFixed(1) : x} °C`;
+    this.sensor.textContent = this.sensorText(this.m);
+    this.tempIn.forEach((el, i) => { if (el !== document.activeElement) el.value = this.temps[i]; });
+    this.tempBar.set({ lo: 0, hi: Math.ceil(Math.max(a, b, v ?? 0, 1) * 1.2), limits: [a, b], sel: -1, reading: v });
+    this.tempHelp.textContent = b > a ? `Below ${t(a)} the output stays color 1, above ${t(b)} color 2. In between it blends up the hues, as the arc on the color wheel shows.`
+      : "Color 2's temperature must be above color 1's.";
+  }
+  ledsAt(t) {
+    const v = this.temp ? readingOf(this.m.source) : null, [a, b] = this.temps;
+    const at = v === null ? 0 : b > a ? (v - a) / (b - a) : v >= b ? 1 : 0;
+    return Array(STRIP_LEDS).fill(this.m ? fwColor(this.m, this.cols.map(rgb), at, t) : DARK);
+  }
+}
+
+// fadeCurve: the fading effect's brightness over one pulse as aquasuite draws it, six points
+// (0-4095) between ends that stay at 0 %, to drag up and down or type in %.
+function fadeCurve(change) {
+  const cv = h('canvas', { class: 'ak-curve' });
+  let pts = [0, 0, 0, 0, 0, 0], drag = -1;
+  const area = () => ({ l: 30, t: 20, w: cv.clientWidth - 44, ht: cv.clientHeight - 30 });
+  const at = i => { const a = area(); return [a.l + a.w * i / 7, a.t + a.ht * (1 - (i === 0 || i === 7 ? 0 : pts[i - 1] / 4095))]; };
+  const pct = v => String(Number((v * 100 / 4095).toFixed(1)));
+  const inputs = pts.map((_, i) => {
+    const el = h('input', { type: 'number', class: 'ak-num', min: 0, max: 100, step: 0.1, 'aria-label': `Point ${i + 1} (%)` });
+    el.addEventListener('change', () => {
+      const v = Number(el.value);
+      if (el.value.trim() === '' || !Number.isFinite(v)) { el.value = pct(pts[i]); return; }
+      el.value = clamp(v, 0, 100);
+      change(i, Math.round(clamp(v, 0, 100) / 100 * 4095));
+    });
+    return el;
+  });
+  const draw = () => {
+    const f = fitCanvas(cv);
+    if (!f) return;
+    const { ctx } = f, a = area(), accent = cssColor('--accent');
+    ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+    for (const p of [0, 25, 50, 75, 100]) {
+      const y = a.t + a.ht * (1 - p / 100);
+      ctx.strokeStyle = cssColor('--border'); ctx.lineWidth = p ? 0.6 : 1.5;
+      ctx.beginPath(); ctx.moveTo(a.l, y); ctx.lineTo(a.l + a.w, y); ctx.stroke();
+      ctx.fillStyle = cssColor('--muted'); ctx.fillText(String(p), a.l - 6, y);
+    }
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) ctx.lineTo(...at(i));
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
+    ctx.globalAlpha = 0.45; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1;
+    for (let i = 0; i < 8; i++) {
+      const fixed = i === 0 || i === 7;
+      ctx.beginPath(); ctx.arc(...at(i), fixed ? 3 : 6, 0, 7);
+      ctx.fillStyle = cssColor(fixed ? '--muted' : '--text'); ctx.fill();
+    }
+    if (drag >= 0) { const [x, y] = at(drag + 1); ctx.fillStyle = cssColor('--text'); ctx.textAlign = 'center'; ctx.fillText(`${pct(pts[drag])} %`, x, Math.max(y - 14, 7)); }
+  };
+  const move = (x, y) => {
+    if (drag < 0) return;
+    const a = area(), v = Math.round(clamp((a.t + a.ht - y) / a.ht, 0, 1) * 4095);
+    if (v !== pts[drag]) change(drag, v);
+  };
+  dragOn(cv, {
+    start: (x, y) => { drag = [0, 1, 2, 3, 4, 5].findIndex(i => Math.abs(x - at(i + 1)[0]) < area().w / 14); move(x, y); draw(); },
+    move,
+    end: () => { drag = -1; draw(); },
+  });
+  return { el: h('div', {}, cv, h('div', { class: 'ak-points' }, ...inputs)), draw,
+    set: p => { pts = p; inputs.forEach((el, i) => { if (el !== document.activeElement) el.value = pct(p[i]); }); draw(); } };
+}
+
 // listFrame is effects that go through a list of colors, in those colors (null: another effect).
 function listFrame(name, t, n, cs, fade) {
   const at = i => cs[((i % cs.length) + cs.length) % cs.length];
@@ -2139,21 +2139,24 @@ function overlay(title, make) {
   document.body.append(back);
 }
 
-// ---- The D5 Next and LEAKSHIELD tabs
+// ---- The device tabs
 
 // What's set on each tab: its panels, the device's Strips switch and brightness (null: not set
 // here, shown as the device has it) and what was changed (dirty).
 const d5 = { panels: {}, strips: true, bright: null, load: {}, soft: [], dirty: {} };
 const ls = { panels: {}, strips: null, bright: null, dirty: {} };
-const allPanels = () => [...Object.values(d5.panels), ...Object.values(ls.panels)];
+const fw = { panels: {}, soft: [], dirty: {} };
+const DEVICES = [d5, ls, fw];
+const allPanels = () => DEVICES.flatMap(d => Object.values(d.panels));
 const LOAD_DEFAULTS = { sysload: { threshold: 50, smoothing: 8 }, status: { threshold: 20, smoothing: 8 } };
 
 function buildTabs() {
   if (!OUTPUTS || d5.built) return;
   d5.built = true;
-  const panel = (dev, key, sub, siblings) => {
-    dev.panels[key] = new LightPanel(OUTPUTS.find(o => o.key === key), {
-      sub, siblings, lit: () => dev.strips ?? latest.ls_strips_now ?? true, changed: edited, panelOf: k => dev.panels[k],
+  const panel = (dev, key, sub, siblings, Panel = LightPanel) => {
+    dev.panels[key] = new Panel(OUTPUTS.find(o => o.key === key), {
+      sub, siblings, lit: () => dev.strips ?? latest.ls_strips_now ?? true, // (the Farbwerk has no such switch)
+      changed: edited, panelOf: k => dev.panels[k],
       loadTuning: mode => ({ ...LOAD_DEFAULTS[mode], ...d5.load[mode] }), // one setting for every output
       setLoadTuning: (mode, t) => { d5.load = { ...d5.load, [mode]: t }; d5.dirty.loadMode = { ...d5.dirty.loadMode, [mode]: true }; edited(); },
     });
@@ -2162,6 +2165,8 @@ function buildTabs() {
   panel(d5, 'd5pump', 'Pump ring · D5 Next', ['d5rgbpx']);
   panel(d5, 'd5rgbpx', 'RGBpx LED · D5 Next', ['d5pump']);
   panel(ls, 'leakshield', 'RGBpx · LEAKSHIELD', []);
+  const outs = ['fw1', 'fw2', 'fw3', 'fw4'];
+  for (const k of outs) panel(fw, k, `RGB Output ${k.slice(2)} · Farbwerk`, outs.filter(x => x !== k), FarbwerkPanel);
   stripBar(d5, 'd5-strip', 'D5 Next', {
     strips: "Off turns off the D5 Next's LEDs: the pump ring and the RGBpx header",
     reset: 'Let CoolerControl set it', resetTitle: "Hand the brightness back to CoolerControl's D5 Next Brightness channel",
@@ -2201,38 +2206,37 @@ function loadTabs(cfg) {
   d5.load = cfg.load || {};
   ls.strips = typeof cfg.ls_strips === 'boolean' ? cfg.ls_strips : null;
   ls.bright = typeof cfg.ls_brightness === 'number' ? cfg.ls_brightness : null;
-  d5.dirty = {};
-  ls.dirty = {};
+  for (const d of DEVICES) d.dirty = {};
   for (const p of allPanels()) p.load(cfg);
   syncStrips();
-  // Software sensors: what the plugin feeds each.
-  const box = document.getElementById('d5-soft'), avail = latest.soft_sources || cfg.soft_sources_available || [];
-  d5.soft = softShown('d5next', SOFT_DEVICES[0][2]);
-  box.replaceChildren(...d5.soft.flatMap((id, i) => {
-    const sel = h('select', { 'aria-label': `Soft. Sensor ${i + 1}` }, h('option', { value: '' }, 'None (unset)'),
-      ...avail.map(a => h('option', { value: a.id }, a.label)), id && !avail.some(a => a.id === id) ? h('option', { value: id }, `${id} (not found)`) : null);
-    sel.value = id;
-    sel.addEventListener('change', () => { d5.soft[i] = sel.value; d5.dirty.soft = true; edited(); });
-    return [h('span', {}, `Soft. Sensor ${i + 1}`), h('span', { class: 'ak-note', data: { soft: `soft${i + 1}` } }), sel];
-  }));
+  softSensors(d5, 'd5next', 'd5-soft', 'Soft. Sensor', 'soft', cfg);
+  softSensors(fw, 'farbwerk', 'fw-soft', 'Software sensor', 'fwsoft', cfg);
   showReadings();
 }
-// takeEdits is what was changed on the two tabs; putEdits writes it into the settings cfg, and
+// softSensors lists a device's software sensors: what the plugin feeds each, and its reading.
+function softSensors(dev, name, id, label, reading, cfg) {
+  const avail = latest.soft_sources || cfg.soft_sources_available || [], ids = (cfg.soft_sensors || {})[name] || [];
+  dev.soft = Array.from({ length: SOFT_SENSORS[name] }, (_, i) => ids[i] || '');
+  document.getElementById(id).replaceChildren(...dev.soft.flatMap((from, i) => {
+    const sel = h('select', { 'aria-label': `${label} ${i + 1}` }, h('option', { value: '' }, 'None (unset)'),
+      ...avail.map(a => h('option', { value: a.id }, a.label)), from && !avail.some(a => a.id === from) ? h('option', { value: from }, `${from} (not found)`) : null);
+    sel.value = from;
+    sel.addEventListener('change', () => { dev.soft[i] = sel.value; dev.dirty.soft = true; edited(); });
+    return [h('span', {}, `${label} ${i + 1}`), h('span', { class: 'ak-note', data: { soft: `${reading}${i + 1}` } }), sel];
+  }));
+}
+// takeEdits is what was changed on the device tabs; putEdits writes it into the settings cfg, and
 // nothing else.
-const takeEdits = () => ({ panels: allPanels().filter(p => p.dirty), d5: { ...d5.dirty }, ls: { ...ls.dirty } });
+const takeEdits = () => ({ panels: allPanels().filter(p => p.dirty), d5: { ...d5.dirty }, ls: { ...ls.dirty }, fw: { ...fw.dirty } });
 function putEdits(cfg, what) {
-  const lighting = { ...cfg.lighting };
-  for (const p of what.panels) {
-    const l = p.collect();
-    if (l) lighting[p.key] = l; else delete lighting[p.key];
-  }
-  if (Object.keys(lighting).length) cfg.lighting = lighting; else delete cfg.lighting;
+  for (const p of what.panels) p.put(cfg);
   if (what.d5.strips) { if (d5.strips) delete cfg.d5_strips_off; else cfg.d5_strips_off = true; }
   if (what.d5.bright) { if (d5.bright === null) delete cfg.d5_brightness; else cfg.d5_brightness = d5.bright; }
   if (what.ls.strips) cfg.ls_strips = ls.strips;
   if (what.ls.bright) { if (ls.bright === null) delete cfg.ls_brightness; else cfg.ls_brightness = ls.bright; }
   for (const mode of Object.keys(what.d5.loadMode || {})) cfg.load = { ...cfg.load, [mode]: d5.load[mode] };
   if (what.d5.soft) cfg.soft_sensors = { ...cfg.soft_sensors, d5next: d5.soft.slice() };
+  if (what.fw.soft) cfg.soft_sensors = { ...cfg.soft_sensors, farbwerk: fw.soft.slice() };
   return cfg;
 }
 
@@ -2240,7 +2244,7 @@ function putEdits(cfg, what) {
 
 const APPLY_DELAY = 2000;
 let applyTimer = null, applying = null, editCount = 0;
-const pending = () => [d5, ls].some(d => Object.keys(d.dirty).length > 0) || allPanels().some(p => p.dirty);
+const pending = () => DEVICES.some(d => Object.keys(d.dirty).length > 0) || allPanels().some(p => p.dirty);
 
 function edited() {
   editCount++;
@@ -2267,9 +2271,8 @@ function applyEditsNow() {
       putEdits(config, what); // the other tabs keep their own edits
       if (what.d5.loadMode) renderLoad();
       if (editCount === seen) {
-        d5.dirty = {};
-        ls.dirty = {};
-        what.panels.forEach(p => { p.dirty = false; });
+        for (const d of DEVICES) d.dirty = {};
+        what.panels.forEach(p => p.clean());
         status(`Applied at ${new Date().toLocaleTimeString()}.`, 'ok');
       } else applyTimer = setTimeout(applyEditsNow, APPLY_DELAY); // edited while saving
     } catch (e) {
@@ -2430,7 +2433,7 @@ function showReadings() {
       return h('div', { class: 'rd', title: READING_NOTES[key] || '', data: { key } }, h('span', {}, label), h('b', {}, `${readings[key].value} ${readings[key].unit}`));
     }));
   });
-  document.querySelectorAll('#d5-soft [data-soft]').forEach(el => {
+  document.querySelectorAll('.ak-softs [data-soft]').forEach(el => {
     const v = readingOf(el.dataset.soft);
     el.textContent = v === null ? '- - -' : `${v.toFixed(1)} °C`;
   });
@@ -2769,13 +2772,12 @@ document.getElementById('bk-save').onclick = bkSave;
 
 // ---- Putting the page together
 
-let formDirty = false; // edits that wait for Save (the tabs without panels of their own yet)
-for (const id of ['tab-farbwerk', 'tab-more']) {
-  for (const ev of ['input', 'change']) document.getElementById(id).addEventListener(ev, () => { formDirty = true; });
-}
+let formDirty = false; // edits that wait for Save (on the More tab)
+for (const ev of ['input', 'change']) document.getElementById('tab-more').addEventListener(ev, () => { formDirty = true; });
 const showD5Tab = tabBar(document.getElementById('d5-tabs'), id => { document.getElementById('d5-strip').hidden = id === 'sub-d5soft'; });
+const showFwTab = tabBar(document.getElementById('fw-tabs'));
 const showTab = tabBar(document.getElementById('tabs'), id => {
-  document.getElementById('save-bar').hidden = !['tab-farbwerk', 'tab-more'].includes(id);
+  document.getElementById('save-bar').hidden = id !== 'tab-more';
   if (id === 'tab-backups') bkRequest({action: 'status'});
   if (id === 'tab-log') fetchLog();
 });
@@ -2802,6 +2804,7 @@ document.addEventListener('visibilitychange', () => {
 });
 buildTabs();
 showD5Tab('sub-d5pump');
+showFwTab('sub-fw1');
 
 // runPluginScript loads CoolerControl's styles before running the page (see cc-plugins).
 if (typeof runPluginScript === 'function') runPluginScript(reload);

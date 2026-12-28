@@ -10,10 +10,10 @@
   CoolerControl runs) on the port this uses, 127.0.0.1:11995. If the direct line isn't
   available, the page works as before.
 
-- **The plugin page has a tab per device.** The D5 Next's and the LEAKSHIELD's look and work like
-  the settings window: mode list with previews, color wheel, LED row, data source, every effect
-  setting, Strips and brightness, and changes that apply on their own. They fit a phone's screen
-  too. The Farbwerk tab keeps its earlier controls for now.
+- **The plugin page has a tab per device** that looks and works like the settings window: mode list
+  with previews, color wheel, LED row, data source, every effect setting, Strips and brightness,
+  and for the Farbwerk each output's temperature range, strip type, refresh speed and fading
+  effect with its curve. Changes apply on their own, and it all fits a phone's screen.
 
 ### Fixed
 - The page offers the settings window only when the machine with the devices has a desktop it
