@@ -30,8 +30,8 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Status (as of 2026-12-27)
 
-- **v2.0.0 released** on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
-- **Current work branch: `test/release-2.1`** (from `main` at v2.0.0). Findings and plan are in `claude/release-2.1.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
+- **v2.0.1 released** on 2026-12-27 (PR #18): security fix, the backup location is only set with sudo and must be a folder only root can change (`internal/aqua/backupdir.go`). v2.0.0 on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
+- **Current work branch: `test/release-2.1`** (from `main` at v2.0.0, with 2.0.1's fixes). Findings and plan are in `claude/release-2.1.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
 - **2.1 starts with the plugin page** as a full settings screen, so remote and headless systems get the settings window's UI; the iced window is decided after that. The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
@@ -47,7 +47,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - The settings window stays Qt6.
 
 ### Release 2.1
-- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next done; LEAKSHIELD and Farbwerk next), then the LEAKSHIELD alarms.
+- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next and LEAKSHIELD done; Farbwerk next), then the LEAKSHIELD alarms.
 - Ready for CoolerControl 5.3.0: its new plugin device UIDs, and installing plugins from its UI (needs a new manifest and packaging, once codifryed publishes the format).
 - Then decide: settings window rewrite from Qt6 to iced (Rust; prototype on `test/iced-window`), or keep the Qt window.
 - Active LEAKSHIELD alarms in CoolerControl: find out what a plugin can show there.

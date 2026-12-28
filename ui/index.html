@@ -84,7 +84,6 @@
   #window-note:empty { display: none; }
   #window-note.ok { color: rgb(var(--ok)); }
   #window-note.warn { color: rgb(var(--warn)); }
-  .fxrow .warn { grid-column: 2; color: rgb(var(--warn)); font-size: .85em; }
   #window-note.err { color: rgb(var(--err)); }
   #window-note code { font-size: .8rem; }
   /* USB reset: a red box, for when a device stops responding. */
@@ -125,9 +124,6 @@
                       border-radius: .3rem; background: none; cursor: pointer; }
   .swatches .hint { color: rgb(var(--muted)); font-size: .85rem; }
   /* Mode picker ("Select LED mode", like aquasuite's) and animated LED rows. */
-  .modecell { display: flex; flex-direction: column; gap: .3rem; }
-  .modecell .line { display: flex; gap: .35rem; }
-  .modecell select { flex: 1; min-width: 0; }
   canvas.leds { display: block; }
   .picker { position: fixed; inset: 0; background: rgb(0 0 0 / .55); display: flex;
             align-items: center; justify-content: center; z-index: 10; }
@@ -143,13 +139,6 @@
   .mcard.na { cursor: not-allowed; opacity: .5; }
   .mcard b { font-weight: 600; }
   .mcard .desc { color: rgb(var(--muted)); font-size: .85rem; grid-column: 1 / -1; }
-  /* Effect settings (speed, color range, ...) under a lighting row. */
-  .fxrow { grid-column: 1 / -1; display: grid; grid-template-columns: max-content 1fr; gap: .35rem .75rem;
-           align-items: center; padding: .25rem 0 .25rem 11.5rem; font-size: .9rem; }
-  .fxrow .line { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
-  .fxrow input[type=range] { width: 14rem; }
-  .fxrow input[type=number] { width: 4.5rem; }
-  .fxrow .muted { color: rgb(var(--muted)); }
   .ak-readings { display: flex; flex-wrap: wrap; gap: .4rem; max-width: 76rem; margin: 0 0 .75rem; }
   .ak-readings:empty { display: none; }
   .ak-readings .rd { background: rgb(var(--bg-one)); border: 1px solid rgb(var(--border)); border-radius: .4rem;
@@ -257,8 +246,7 @@
     .ak-opts { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
     .ak-opts > * + .ak-lab { margin-top: .4rem; }
     .lrow { grid-template-columns: 1fr auto; }
-    .lrow .modecell, .lrow .swatches, .lrow > select { grid-column: 1 / -1; }
-    .fxrow { padding-left: 0; grid-template-columns: 1fr; }
+    .lrow .swatches, .lrow > select { grid-column: 1 / -1; }
     .card { padding: .8rem; overflow-x: auto; }
   }
 </style>
@@ -326,13 +314,8 @@
 
 <div id="tab-leakshield" role="tabpanel" hidden>
   <div class="ak-readings" data-device="leakshield"></div>
-  <section class="card">
-    <h3 class="ak-h">Lighting</h3>
-    <p class="note">Set an output's mode and colors here instead of in CoolerControl's lighting
-    panel. While "Set here" is on, CoolerControl's lighting setting for that output is ignored.
-    Switch it off to hand the output back.</p>
-    <div id="lighting-leakshield"></div>
-  </section>
+  <div id="sub-leakshield"></div>
+  <div class="ak-box" id="ls-strip"></div>
 </div>
 
 <div id="tab-farbwerk" role="tabpanel" hidden>
@@ -683,7 +666,7 @@ function input(section, key, end, value) {
 
 // renderLighting builds one row per output: "Set here", the mode, and its colors.
 function renderLighting() {
-  const boxes = Object.fromEntries(['leakshield', 'farbwerk', 'other'].map(d => [d, document.getElementById(`lighting-${d}`)]));
+  const boxes = Object.fromEntries(['farbwerk', 'other'].map(d => [d, document.getElementById(`lighting-${d}`)]));
   for (const b of Object.values(boxes)) {
     b.textContent = '';
     b.parentElement.hidden = !Array.isArray(OUTPUTS); // page not installed by install.sh (no output list)
@@ -691,8 +674,8 @@ function renderLighting() {
   if (!Array.isArray(OUTPUTS)) return;
   const have = config.lighting || {};
   for (const out of OUTPUTS) {
-    if (out.key.startsWith('d5')) continue; // on the D5 Next tab (LightPanel)
-    const box = boxes[out.key === 'leakshield' ? 'leakshield' : out.key.startsWith('fw') ? 'farbwerk' : 'other'];
+    if (out.key.startsWith('d5') || out.key === 'leakshield') continue; // on their tabs (LightPanel)
+    const box = boxes[out.key.startsWith('fw') ? 'farbwerk' : 'other'];
     const cur = have[out.key];
     const row = document.createElement('div');
     row.className = 'lrow';
@@ -786,414 +769,15 @@ function renderLighting() {
     const enable = () => { mode.disabled = !check.checked; draw(); };
     check.addEventListener('change', () => { enable(); status('Unsaved changes'); });
     mode.addEventListener('change', () => { draw(); status('Unsaved changes'); });
-    // Effect settings for modes that have them (Rotating rainbow on the D5 Next).
-    const fx = effectSettings(cur && cur.effect, () => { row.dirty = true; status('Unsaved changes'); }, out.sources);
-    const fitFx = () => {
-      const m = out.modes.find(x => x.name === mode.value);
-      fx.el.hidden = !(m && (m.params || m.attenuation));
-      fx.setMode(m);
-      fx.setEnabled(check.checked);
-    };
-    mode.addEventListener('change', fitFx);
-    check.addEventListener('change', fitFx);
-    row.collect = () => {
-      if (!check.checked) return null;
-      const l = { mode: mode.value, colors: colors.slice() };
-      const m = out.modes.find(x => x.name === mode.value);
-      if (m && (m.params || m.attenuation) && fx.touched()) l.effect = fx.value(!!m.params);
-      return l;
-    };
-    row.badInputs = () => {
-      const m = out.modes.find(x => x.name === mode.value);
-      return check.checked && m && m.params && fx.touched() ? fx.badInputs() : [];
-    };
+    row.collect = () => check.checked ? { mode: mode.value, colors: colors.slice() } : null;
     enable();
 
-    let modeCell = mode;
-    if (PICKER_OUTPUTS.includes(out.key)) {
-      // aquasuite-style "Select LED mode" list and a LED row animating the chosen mode.
-      modeCell = document.createElement('div');
-      modeCell.className = 'modecell';
-      const line = document.createElement('div');
-      line.className = 'line';
-      const btn = document.createElement('button');
-      btn.className = 'small';
-      btn.textContent = 'Modes…';
-      btn.title = 'Select LED mode';
-      btn.addEventListener('click', () => openPicker(out, mode.value, name => {
-        if (!check.checked) { check.checked = true; enable(); }
-        row.dirty = true;
-        mode.value = name;
-        mode.dispatchEvent(new Event('change'));
-      }));
-      line.append(mode, btn);
-      const strip = ledCanvas(30, 6);
-      animate(strip, () => {
-        const m = out.modes.find(x => x.name === mode.value);
-        if (m && m.color_labels && colors.length > 1) {
-          // System Load / Gaming Load: idle and busy in turn.
-          const f = 0.5 - 0.5 * Math.cos(performance.now() / 1000 * 2 * Math.PI / 6);
-          return { name: '', leds: Array(30).fill(mix(rgb(colors[0]), rgb(colors[1]), f)) };
-        }
-        if (m && m.max > 1 && colors.length > 1) return { name: '', leds: spread(colors, 30) };
-        return { name: mode.value, color: colors.length ? colors[0] : demoColor(mode.value) };
-      });
-      modeCell.append(line, strip);
-    }
-    row.append(name, own, modeCell, swatches, fx.el);
-    fitFx();
+    row.append(name, own, mode, swatches);
     box.appendChild(row);
   }
 }
 
-// effectSettings builds an effect's settings like aquasuite's from saved settings e: the data
-// source and its controls (speed / brightness by data source, Attenuation) for effects that
-// have one, then the effect's colors and sliders (rebuilt for each effect from its "effect"
-// definition) and direction. value() is the "effect" to save; touched() is whether there's
-// anything to save (loaded or edited), so aquasuite's own settings are kept until changed here.
-function effectSettings(e, onEdit, sources) {
-  e = e || {};
-  sources = sources && sources.length ? sources : [{ name: 'water', label: 'Water Temp', unit: '°C', from: 20, to: 70 }];
-  let touched = Object.keys(e).length > 0;
-  const vals = Object.assign({}, e.values), cols = Object.assign({}, e.colors), sws = Object.assign({}, e.switches);
-  let list = Array.isArray(e.color_list) && e.color_list.length ? e.color_list.slice() : null; // null: default
-  // Color switch's limits between the list's colors (null: default).
-  let lims = Array.isArray(e.limits) && e.limits.length ? e.limits.slice() : null;
-  // and the bar they lie on, [low, high] (aquasuite's editable ends; null: default).
-  let lrange = Array.isArray(e.limit_range) && e.limit_range.length === 2 ? e.limit_range.slice() : null;
-  const rangeFor = d => lrange || (d.limits && d.limits.default_range) || [0, 100];
-  // limitsFor: the n limits as set (or the default), cut or extended (10 above the last, up to
-  // the bar's end), on the bar, ascending.
-  const limitsFor = (d, n) => {
-    const [lo, hi] = rangeFor(d);
-    const l = (lims || (d.limits && d.limits.default) || []).slice(0, Math.max(n, 0));
-    while (l.length < n) l.push(Math.min(hi, (l.length ? l[l.length - 1] : lo + 15) + 10));
-    return l.map(v => Math.min(hi, Math.max(lo, v))).sort((a, b) => a - b);
-  };
-  const el = document.createElement('div');
-  el.className = 'fxrow';
-  const inputs = [];
-  let enabled = true, mode = null;
-  const edited = () => { touched = true; fit(); onEdit(); };
-  const FAST_ROTATION = 20; // Rotation above this gets a photosensitivity warning
-  const slider = (v, def, min = 0, max = 100, onInput = null) => {
-    const r = document.createElement('input');
-    r.type = 'range'; r.min = String(min); r.max = String(max); r.step = '1';
-    r.value = String(Number.isInteger(v) ? v : def);
-    const out = document.createElement('span');
-    out.className = 'muted';
-    out.textContent = r.value;
-    r.addEventListener('input', () => { out.textContent = r.value; if (onInput) onInput(Number(r.value)); edited(); });
-    inputs.push(r);
-    const line = document.createElement('div');
-    line.className = 'line';
-    line.append(r, out);
-    return { r, line };
-  };
-  const bySource = (label, range) => {
-    const on = document.createElement('input');
-    on.type = 'checkbox'; on.className = 'pill';
-    on.checked = Array.isArray(range) && range.length === 2;
-    const lab = document.createElement('label');
-    lab.className = 'line';
-    const labText = document.createTextNode(label);
-    lab.append(on, labText);
-    const num = v => {
-      const n = document.createElement('input');
-      n.type = 'number'; n.min = '0'; n.max = '10000'; n.step = '1'; n.value = String(v);
-      n.addEventListener('input', edited);
-      inputs.push(n);
-      return n;
-    };
-    const from = num(on.checked ? range[0] : 20), to = num(on.checked ? range[1] : 70);
-    const line = document.createElement('div');
-    line.className = 'line';
-    const u1 = document.createElement('span'), u2 = document.createElement('span');
-    line.append(document.createTextNode('0 % at'), from, u1, document.createTextNode('100 % at'), to, u2);
-    on.addEventListener('change', edited);
-    inputs.push(on);
-    return { on, from, to, lab, line, units: [u1, u2], labText };
-  };
-  const text = t => Object.assign(document.createElement('span'), { textContent: t });
-  const blank = () => document.createElement('span');
-  // The data source both "by data source" controls follow.
-  const srcSel = document.createElement('select');
-  for (const so of sources) {
-    const o = document.createElement('option');
-    o.value = so.name;
-    o.textContent = so.label;
-    srcSel.appendChild(o);
-  }
-  srcSel.value = sources.some(so => so.name === e.source) ? e.source : sources[0].name;
-  inputs.push(srcSel);
-  const curSrc = () => sources.find(so => so.name === srcSel.value) || sources[0];
-  // Attenuation (aquasuite's "Filtering of fluctuating values"), folded like aquasuite's.
-  const att = document.createElement('details');
-  att.style.gridColumn = '1 / -1';
-  const attSum = document.createElement('summary');
-  attSum.textContent = 'Attenuation';
-  const rising = slider(e.rising, 10, 1), falling = slider(e.falling, 15, 1);
-  const attGrid = document.createElement('div');
-  attGrid.className = 'fxrow';
-  attGrid.style.paddingLeft = '1rem';
-  attGrid.append(Object.assign(text('Filtering of fluctuating values'), { className: 'muted' }), blank(),
-    text('Rising values'), rising.line, text('Falling values'), falling.line);
-  att.append(attSum, attGrid);
-  // The effect's two "control ... by data source" switches (worded per effect in fit).
-  const speedBy = bySource('Control speed by data source', e.control1_by);
-  const brightBy = bySource('Control brightness by data source', e.control2_by);
-  srcSel.addEventListener('change', () => {
-    // aquasuite sets the new source's default range when one is chosen.
-    const so = curSrc();
-    for (const b of [speedBy, brightBy]) { b.from.value = String(so.from); b.to.value = String(so.to); }
-    builtFor = null; // the limits show the new source's unit
-    edited();
-  });
-  // The effect's own colors and sliders, rebuilt for each effect.
-  const dyn = document.createElement('div');
-  dyn.className = 'fxrow';
-  dyn.style.gridColumn = '1 / -1';
-  dyn.style.padding = '0';
-  let rows = {}; // each slider's label and line, by setting key
-  const rev = document.createElement('input');
-  rev.type = 'checkbox'; rev.className = 'pill'; rev.checked = !!e.reverse;
-  rev.addEventListener('change', edited);
-  inputs.push(rev);
-  const revLab = document.createElement('label');
-  revLab.className = 'line';
-  revLab.append(rev, document.createTextNode('Reverse direction'));
-  const srcLabel = text('Data source');
-  const dsEls = [srcLabel, srcSel, blank(), speedBy.lab, blank(), speedBy.line, blank(), brightBy.lab, blank(), brightBy.line];
-  const revCell = blank();
-  el.append(att, ...dsEls, dyn, revCell, revLab);
-  const def = () => (mode && mode.params && mode.effect) || null;
-  let builtFor = null;
-  const build = () => {
-    const d = def();
-    const name = d ? mode.name : '';
-    if (name === builtFor) return;
-    builtFor = name;
-    dyn.textContent = '';
-    rows = {};
-    if (!d) return;
-    if (d.color_list) {
-      const cl = d.color_list;
-      const cur = () => {
-        // At least the list's minimum (a list saved before 1.1 may be shorter), padded with red.
-        const l = (list || cl.default).slice(0, cl.max);
-        while (l.length < (cl.min || 1)) l.push('#ff0000');
-        return l;
-      };
-      const add = Object.assign(document.createElement('button'), { className: 'small', textContent: '+' });
-      const drop = Object.assign(document.createElement('button'), { className: 'small', textContent: '−' });
-      add.disabled = cur().length >= cl.max;
-      drop.disabled = cur().length <= (cl.min || 1);
-      // A plain list adds red at the end, as aquasuite does; a range list copies its last color.
-      add.onclick = () => { list = cur(); list.push(d.limits ? list[list.length - 1] : '#ff0000'); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
-      drop.onclick = () => { list = cur(); list.pop(); lims = limitsFor(d, list.length - 1); builtFor = null; edited(); };
-      inputs.push(add, drop);
-      const colorPick = (c, i) => {
-        const pick = document.createElement('input');
-        pick.type = 'color';
-        pick.value = c;
-        pick.addEventListener('input', () => { list = cur(); list[i] = pick.value; edited(); });
-        inputs.push(pick);
-        return pick;
-      };
-      if (!d.limits) {
-        // The color list: a color per entry, + to add one, − to drop the last.
-        add.title = 'Add a color';
-        drop.title = 'Remove the last color';
-        const line = document.createElement('div');
-        line.className = 'line';
-        cur().forEach((c, i) => line.appendChild(colorPick(c, i)));
-        line.append(add, drop);
-        dyn.append(text(cl.label), line);
-      } else {
-        // Color switch / Bar graph, laid out as aquasuite does: the bar's ends (in the source's
-        // units) with + / − for ranges, then a row per range: its color, the limit it runs up
-        // to (the last runs to the bar's end) and, for Bar graph, its Blink. Limits stay
-        // ascending and on the bar.
-        add.title = 'Add a range (a limit above the last one)';
-        drop.title = 'Remove the last range';
-        const unit = curSrc().unit || '';
-        const num = (v, title, change) => {
-          const n = document.createElement('input');
-          n.type = 'number'; n.min = '0'; n.max = '10000'; n.step = '1'; n.value = String(v); n.title = title;
-          n.addEventListener('change', () => {
-            const x = Math.round(Number(n.value));
-            if (Number.isFinite(x) && x >= 0 && x <= 10000) change(x);
-          });
-          inputs.push(n);
-          return n;
-        };
-        const [lo, hi] = rangeFor(d);
-        const ends = (a, b) => {
-          if (b <= a) { builtFor = null; fit(); return; } // the bar must run upwards
-          const n = cur().length - 1;
-          lrange = [a, b];
-          lims = limitsFor(d, n);
-          builtFor = null;
-          edited();
-        };
-        const bar = document.createElement('div');
-        bar.className = 'line';
-        bar.append(num(lo, 'Bar start', x => ends(x, rangeFor(d)[1])), text('→'),
-          num(hi, 'Bar end', x => ends(rangeFor(d)[0], x)), text(unit), add, drop);
-        dyn.append(text('Bar'), bar);
-        const lim = limitsFor(d, cur().length - 1);
-        const rsw = d.range_switches || [];
-        cur().forEach((c, i) => {
-          const line = document.createElement('div');
-          line.className = 'line';
-          line.append(colorPick(c, i), text(' up to '));
-          if (i < lim.length) {
-            line.appendChild(num(lim[i], `Limit: where range ${i + 1} ends and ${i + 2} begins`, x => {
-              const [a, b] = rangeFor(d);
-              lims = limitsFor(d, cur().length - 1);
-              lims[i] = Math.min(b, Math.max(a, x));
-              lims.sort((p, q) => p - q);
-              builtFor = null;
-              edited();
-            }), text(unit ? ` ${unit}` : ''));
-          } else {
-            line.appendChild(text("the bar's end"));
-          }
-          const sw = rsw[i] && (d.switches || []).find(w => w.key === rsw[i]);
-          if (sw) {
-            const t = document.createElement('input');
-            t.type = 'checkbox'; t.className = 'pill';
-            t.checked = sw.key in sws ? !!sws[sw.key] : !!sw.default;
-            t.addEventListener('change', () => { sws[sw.key] = t.checked; edited(); });
-            inputs.push(t);
-            const lab = document.createElement('label');
-            lab.append(t, document.createTextNode(' Blink'));
-            line.appendChild(lab);
-          }
-          dyn.append(text(`Range ${i + 1}`), line);
-        });
-      }
-    }
-    for (const c of d.colors || []) {
-      const pick = document.createElement('input');
-      pick.type = 'color';
-      pick.value = cols[c.key] || c.default;
-      pick.addEventListener('input', () => { cols[c.key] = pick.value; edited(); });
-      inputs.push(pick);
-      const label = text(c.label);
-      dyn.append(label, pick);
-      rows[c.key] = [label, pick]; // hidden while the switch it needs is off
-    }
-    for (const st of d.settings || []) {
-      const label = text(st.label);
-      // Fast rotation flashes the LEDs (aquasuite's Rotation is already quick at 15).
-      let warn = null;
-      const sl = slider(vals[st.key], st.default, st.min, st.max, v => {
-        vals[st.key] = v;
-        if (warn) warn.hidden = v <= FAST_ROTATION;
-      });
-      dyn.append(label, sl.line);
-      if (st.key === 'rotation') {
-        warn = Object.assign(document.createElement('div'), { className: 'warn',
-          textContent: `⚠ Above ${FAST_ROTATION} the colors move very fast and flash, which can be uncomfortable to look at and can trigger seizures in people with photosensitive epilepsy.` });
-        warn.hidden = Number(sl.r.value) <= FAST_ROTATION;
-        sl.line.after(warn);
-      }
-      rows[st.key] = [label, sl.line]; // hidden while a data-source switch takes it over
-    }
-    for (const sw of d.switches || []) {
-      if ((d.range_switches || []).includes(sw.key)) continue; // on its range's row
-      const t = document.createElement('input');
-      t.type = 'checkbox'; t.className = 'pill';
-      t.checked = sw.key in sws ? !!sws[sw.key] : !!sw.default;
-      t.addEventListener('change', () => { sws[sw.key] = t.checked; edited(); });
-      inputs.push(t);
-      const lab = document.createElement('label');
-      lab.className = 'line';
-      lab.append(t, document.createTextNode(sw.label));
-      dyn.append(document.createElement('span'), lab);
-    }
-    inputs.forEach(i => { i.disabled = !enabled; });
-  };
-  const fit = () => {
-    const d = def();
-    const ds = !!(d && d.datasource);
-    build();
-    att.hidden = !(ds || (mode && mode.attenuation && !(mode.params)));
-    dsEls.forEach(x => { x.hidden = !ds; });
-    // Some effects (Flame) have only the first data-source switch.
-    const ds2 = ds && !!(d.controls && d.controls[1]);
-    dsEls[6].hidden = brightBy.lab.hidden = !ds2; // the blank cell before it and its switch
-    dyn.hidden = !d;
-    revCell.hidden = revLab.hidden = !(d && d.reverse); // only where its bit is decoded
-    const unit = curSrc().unit;
-    for (const b of [speedBy, brightBy]) b.units.forEach((u, i) => { u.textContent = i === 0 ? `${unit},` : unit; });
-    if (ds) {
-      const ctl = d.controls || ['speed', 'brightness'];
-      speedBy.labText.textContent = `Control ${ctl[0]} by data source`;
-      brightBy.labText.textContent = `Control ${ctl[1]} by data source`;
-    }
-    speedBy.line.hidden = !ds || !speedBy.on.checked;
-    brightBy.line.hidden = !ds2 || !brightBy.on.checked;
-    dsEls[4].hidden = speedBy.line.hidden; // and the blank cells before them
-    dsEls[8].hidden = brightBy.line.hidden;
-    // A slider a data-source switch takes over (same key, e.g. speed) is hidden while it's on.
-    const ctl = (d && d.controls) || [];
-    for (const [key, els] of Object.entries(rows)) {
-      const taken = ds && ((ctl[0] === key && speedBy.on.checked) || (ds2 && ctl[1] === key && brightBy.on.checked));
-      // ... and one that needs a switch (Bar graph's peak color and hold time) while it's off.
-      const need = d && d.needs && d.needs[key];
-      const sw = need && (d.switches || []).find(w => w.key === need);
-      const needOn = !sw || (need in sws ? !!sws[need] : !!sw.default);
-      els.forEach(x => { x.hidden = taken || !needOn; });
-    }
-  };
-  const pair = b => [Number(b.from.value), Number(b.to.value)];
-  return {
-    el,
-    touched: () => touched,
-    setMode: m => { mode = m || null; fit(); },
-    // badInputs: range inputs that won't save (100 % must be above 0 %, whole numbers 0-10000).
-    badInputs: () => {
-      const d = def();
-      if (!d || !d.datasource) return [];
-      return [speedBy, brightBy].filter(b => b.on.checked).flatMap(b => {
-        const [f, t] = pair(b);
-        const okNum = v => Number.isInteger(v) && v >= 0 && v <= 10000;
-        return okNum(f) && okNum(t) && t > f ? [] : [b.from, b.to];
-      });
-    },
-    setEnabled: on => { enabled = on; inputs.forEach(i => { i.disabled = !on; }); },
-    value: all => {
-      const v = { rising: Number(rising.r.value), falling: Number(falling.r.value) };
-      const d = def();
-      if (!all || !d) return v;
-      const values = {}, colors = {};
-      for (const st of d.settings || []) values[st.key] = Number.isInteger(vals[st.key]) ? vals[st.key] : st.default;
-      for (const c of d.colors || []) colors[c.key] = cols[c.key] || c.default;
-      if (Object.keys(values).length) v.values = values;
-      if (Object.keys(colors).length) v.colors = colors;
-      const switches = {};
-      for (const sw of d.switches || []) switches[sw.key] = sw.key in sws ? !!sws[sw.key] : !!sw.default;
-      if (Object.keys(switches).length) v.switches = switches;
-      if (d.color_list) v.color_list = (list || d.color_list.default).slice(0, d.color_list.max);
-      if (d.color_list && d.limits) {
-        v.limits = limitsFor(d, v.color_list.length - 1);
-        v.limit_range = rangeFor(d).slice();
-      }
-      if (rev.checked && d.reverse) v.reverse = true;
-      if (!d.datasource) return v;
-      if (speedBy.on.checked) v.control1_by = pair(speedBy);
-      if (brightBy.on.checked && d.controls && d.controls[1]) v.control2_by = pair(brightBy);
-      if (curSrc().name !== 'water') v.source = curSrc().name;
-      return v;
-    },
-  };
-}
-
 // ---- LED mode previews -------------------------------------------------------------------
-// Outputs whose modes get the "Select LED mode" list (the D5 Next and LEAKSHIELD effects).
-const PICKER_OUTPUTS = ['d5pump', 'd5rgbpx', 'leakshield'];
 
 // Colors are [r, g, b] in 0..1.
 const DARK = [0.18, 0.18, 0.18];
@@ -1686,12 +1270,6 @@ function collect() {
   }
   let ok = true;
   document.querySelectorAll('input').forEach(el => el.classList.remove('bad'));
-  document.querySelectorAll('.lrow').forEach(row => {
-    for (const el of (row.badInputs ? row.badInputs() : [])) {
-      el.classList.add('bad');
-      ok = false;
-    }
-  });
   document.querySelectorAll('input[data-opt="filter"]').forEach(el => {
     const raw = el.value.trim();
     if (raw === '' || !out.farbwerk_options || !out.farbwerk_options[el.dataset.key]) return;
@@ -1763,7 +1341,7 @@ async function reload() {
     config = await loadConfig();
     formDirty = false;
     render();
-    loadD5(config);
+    loadTabs(config);
     showDevices();
     status('');
   } catch (e) {
@@ -2561,49 +2139,72 @@ function overlay(title, make) {
   document.body.append(back);
 }
 
-// ---- The D5 Next tab
+// ---- The D5 Next and LEAKSHIELD tabs
 
+// What's set on each tab: its panels, the device's Strips switch and brightness (null: not set
+// here, shown as the device has it) and what was changed (dirty).
 const d5 = { panels: {}, strips: true, bright: null, load: {}, soft: [], dirty: {} };
+const ls = { panels: {}, strips: null, bright: null, dirty: {} };
+const allPanels = () => [...Object.values(d5.panels), ...Object.values(ls.panels)];
 const LOAD_DEFAULTS = { sysload: { threshold: 50, smoothing: 8 }, status: { threshold: 20, smoothing: 8 } };
 
-function buildD5() {
+function buildTabs() {
   if (!OUTPUTS || d5.built) return;
   d5.built = true;
-  const mark = what => { d5.dirty[what] = true; edited(); };
-  for (const [key, sub, sibling] of [['d5pump', 'Pump ring · D5 Next', 'd5rgbpx'], ['d5rgbpx', 'RGBpx LED · D5 Next', 'd5pump']]) {
-    const out = OUTPUTS.find(o => o.key === key);
-    d5.panels[key] = new LightPanel(out, {
-      sub, siblings: [sibling], lit: () => d5.strips, changed: edited, panelOf: k => d5.panels[k],
-      loadTuning: mode => ({ ...LOAD_DEFAULTS[mode], ...d5.load[mode] }),
+  const panel = (dev, key, sub, siblings) => {
+    dev.panels[key] = new LightPanel(OUTPUTS.find(o => o.key === key), {
+      sub, siblings, lit: () => dev.strips ?? latest.ls_strips_now ?? true, changed: edited, panelOf: k => dev.panels[k],
+      loadTuning: mode => ({ ...LOAD_DEFAULTS[mode], ...d5.load[mode] }), // one setting for every output
       setLoadTuning: (mode, t) => { d5.load = { ...d5.load, [mode]: t }; d5.dirty.loadMode = { ...d5.dirty.loadMode, [mode]: true }; edited(); },
     });
-    document.getElementById(`sub-${key}`).append(d5.panels[key].el);
+    document.getElementById(`sub-${key}`).append(dev.panels[key].el);
+  };
+  panel(d5, 'd5pump', 'Pump ring · D5 Next', ['d5rgbpx']);
+  panel(d5, 'd5rgbpx', 'RGBpx LED · D5 Next', ['d5pump']);
+  panel(ls, 'leakshield', 'RGBpx · LEAKSHIELD', []);
+  stripBar(d5, 'd5-strip', 'D5 Next', {
+    strips: "Off turns off the D5 Next's LEDs: the pump ring and the RGBpx header",
+    reset: 'Let CoolerControl set it', resetTitle: "Hand the brightness back to CoolerControl's D5 Next Brightness channel",
+    note: "The D5 Next's brightness: it dims the pump ring and the RGBpx LED. Setting it here overrides CoolerControl's D5 Next Brightness channel.",
+  });
+  stripBar(ls, 'ls-strip', 'LEAKSHIELD', {
+    strips: "Off turns off the LEAKSHIELD's LEDs, keeping the effect and colors",
+    reset: 'Leave it unset', resetTitle: "Stop setting the LEAKSHIELD's brightness from here (it keeps its current value)",
+    note: "The LEAKSHIELD's brightness, as in aquasuite under its effect.",
+  });
+}
+// stripBar builds a device's Strips switch and brightness, under its panels.
+function stripBar(dev, id, name, words) {
+  const mark = what => { dev.dirty[what] = true; syncStrips(); edited(); };
+  dev.stripsSw = pill('Strips', true, on => { dev.strips = on; mark('strips'); }, words.strips);
+  dev.brightOut = h('output');
+  dev.brightIn = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': `${name} brightness` });
+  dev.brightIn.addEventListener('input', () => { dev.bright = Number(dev.brightIn.value); mark('bright'); });
+  dev.brightReset = h('button', { class: 'small', title: words.resetTitle, onclick: () => { dev.bright = null; mark('bright'); } }, words.reset);
+  document.getElementById(id).append(h('div', { class: 'ak-top' }, dev.stripsSw,
+    h('div', { class: 'ak-slider', style: 'flex:1 1 16rem' }, h('span', {}, 'Brightness'), dev.brightIn, dev.brightOut), dev.brightReset),
+  h('p', { class: 'ak-note' }, words.note));
+}
+function syncStrips() {
+  for (const [dev, strips, bright] of [[d5, true, latest.d5_brightness_now], [ls, latest.ls_strips_now ?? true, latest.ls_brightness_now]]) {
+    const now = dev.bright ?? bright ?? 100;
+    dev.stripsSw.firstChild.checked = dev.strips ?? strips;
+    dev.brightIn.value = now;
+    dev.brightOut.textContent = `${now} %`;
+    dev.brightReset.hidden = dev.bright === null;
   }
-  // The device's Strips switch and brightness, under both panels.
-  d5.stripsSw = pill('Strips', true, on => { d5.strips = on; mark('strips'); }, "Off turns off the D5 Next's LEDs: the pump ring and the RGBpx header");
-  const out = h('output'), sl = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': 'D5 Next brightness' });
-  const reset = h('button', { class: 'small', title: "Hand the brightness back to CoolerControl's D5 Next Brightness channel", onclick: () => { d5.bright = null; syncD5(); mark('bright'); } }, 'Let CoolerControl set it');
-  sl.addEventListener('input', () => { d5.bright = Number(sl.value); syncD5(); mark('bright'); });
-  Object.assign(d5, { brightOut: out, brightIn: sl, brightReset: reset });
-  document.getElementById('d5-strip').append(h('div', { class: 'ak-top' }, d5.stripsSw,
-    h('div', { class: 'ak-slider', style: 'flex:1 1 16rem' }, h('span', {}, 'Brightness'), sl, out), reset),
-  h('p', { class: 'ak-note' }, "The D5 Next's brightness: it dims the pump ring and the RGBpx LED. Setting it here overrides CoolerControl's D5 Next Brightness channel."));
 }
-function syncD5() {
-  const now = d5.bright ?? latest.d5_brightness_now ?? 100;
-  d5.stripsSw.firstChild.checked = d5.strips;
-  d5.brightIn.value = now;
-  d5.brightOut.textContent = `${now} %`;
-  d5.brightReset.hidden = d5.bright === null;
-}
-function loadD5(cfg) {
+function loadTabs(cfg) {
   if (!d5.built) return;
   d5.strips = !cfg.d5_strips_off;
   d5.bright = typeof cfg.d5_brightness === 'number' ? cfg.d5_brightness : null;
   d5.load = cfg.load || {};
+  ls.strips = typeof cfg.ls_strips === 'boolean' ? cfg.ls_strips : null;
+  ls.bright = typeof cfg.ls_brightness === 'number' ? cfg.ls_brightness : null;
   d5.dirty = {};
-  for (const p of Object.values(d5.panels)) p.load(cfg);
-  syncD5();
+  ls.dirty = {};
+  for (const p of allPanels()) p.load(cfg);
+  syncStrips();
   // Software sensors: what the plugin feeds each.
   const box = document.getElementById('d5-soft'), avail = latest.soft_sources || cfg.soft_sources_available || [];
   d5.soft = softShown('d5next', SOFT_DEVICES[0][2]);
@@ -2616,18 +2217,22 @@ function loadD5(cfg) {
   }));
   showReadings();
 }
-// putD5 writes what was changed on the D5 Next tab into the settings cfg, and nothing else.
-function putD5(cfg, what) {
+// takeEdits is what was changed on the two tabs; putEdits writes it into the settings cfg, and
+// nothing else.
+const takeEdits = () => ({ panels: allPanels().filter(p => p.dirty), d5: { ...d5.dirty }, ls: { ...ls.dirty } });
+function putEdits(cfg, what) {
   const lighting = { ...cfg.lighting };
-  for (const k of what.panels) {
-    const l = d5.panels[k].collect();
-    if (l) lighting[k] = l; else delete lighting[k];
+  for (const p of what.panels) {
+    const l = p.collect();
+    if (l) lighting[p.key] = l; else delete lighting[p.key];
   }
   if (Object.keys(lighting).length) cfg.lighting = lighting; else delete cfg.lighting;
-  if (what.strips) { if (d5.strips) delete cfg.d5_strips_off; else cfg.d5_strips_off = true; }
-  if (what.bright) { if (d5.bright === null) delete cfg.d5_brightness; else cfg.d5_brightness = d5.bright; }
-  for (const mode of Object.keys(what.loadMode || {})) cfg.load = { ...cfg.load, [mode]: d5.load[mode] };
-  if (what.soft) cfg.soft_sensors = { ...cfg.soft_sensors, d5next: d5.soft.slice() };
+  if (what.d5.strips) { if (d5.strips) delete cfg.d5_strips_off; else cfg.d5_strips_off = true; }
+  if (what.d5.bright) { if (d5.bright === null) delete cfg.d5_brightness; else cfg.d5_brightness = d5.bright; }
+  if (what.ls.strips) cfg.ls_strips = ls.strips;
+  if (what.ls.bright) { if (ls.bright === null) delete cfg.ls_brightness; else cfg.ls_brightness = ls.bright; }
+  for (const mode of Object.keys(what.d5.loadMode || {})) cfg.load = { ...cfg.load, [mode]: d5.load[mode] };
+  if (what.d5.soft) cfg.soft_sensors = { ...cfg.soft_sensors, d5next: d5.soft.slice() };
   return cfg;
 }
 
@@ -2635,7 +2240,7 @@ function putD5(cfg, what) {
 
 const APPLY_DELAY = 2000;
 let applyTimer = null, applying = null, editCount = 0;
-const pending = () => Object.keys(d5.dirty).length > 0 || Object.values(d5.panels).some(p => p.dirty);
+const pending = () => [d5, ls].some(d => Object.keys(d.dirty).length > 0) || allPanels().some(p => p.dirty);
 
 function edited() {
   editCount++;
@@ -2648,22 +2253,23 @@ function applyEditsNow() {
   if (!pending()) return applying;
   if (applying) return applying.then(applyEditsNow); // one save at a time, the rest after it
   applying = (async () => {
-    const problems = Object.values(d5.panels).map(p => p.dirty ? p.problem() : '').filter(Boolean);
+    const problems = allPanels().map(p => p.dirty ? p.problem() : '').filter(Boolean);
     if (problems.length) { status(problems.join(' '), 'err'); return; }
-    const what = { ...d5.dirty, panels: Object.keys(d5.panels).filter(k => d5.panels[k].dirty) };
+    const what = takeEdits();
     const seen = editCount;
     try {
       // Into the settings as they are now, so changes made in the window meanwhile are kept.
-      const cfg = putD5({ ...await loadConfig() }, what);
+      const cfg = putEdits({ ...await loadConfig() }, what);
       for (const k of REQUEST_KEYS) delete cfg[k];
       cfg.saved_by = 'page';
       cfg.saved_at = Date.now();
       await saveConfig(cfg);
-      putD5(config, what); // the other tabs keep their own edits
-      if (what.loadMode) renderLoad();
+      putEdits(config, what); // the other tabs keep their own edits
+      if (what.d5.loadMode) renderLoad();
       if (editCount === seen) {
         d5.dirty = {};
-        what.panels.forEach(k => { d5.panels[k].dirty = false; });
+        ls.dirty = {};
+        what.panels.forEach(p => { p.dirty = false; });
         status(`Applied at ${new Date().toLocaleTimeString()}.`, 'ok');
       } else applyTimer = setTimeout(applyEditsNow, APPLY_DELAY); // edited while saving
     } catch (e) {
@@ -2760,7 +2366,7 @@ function mergeSave(base, edited, fresh) {
 }
 
 document.getElementById('save').onclick = async () => {
-  if (pending()) await applyEditsNow(); // the D5 Next tab's, one save at a time
+  if (pending()) await applyEditsNow(); // the device tabs', one save at a time
   const edited = collect();
   if (!edited) {
     status('Fix the marked ranges: From must be below To (whole numbers for sensor modes).', 'err');
@@ -2774,7 +2380,7 @@ document.getElementById('save').onclick = async () => {
     config = cfg;
     formDirty = false;
     render(); // show what was saved, including the window's newer settings
-    if (!pending()) loadD5(config);
+    if (!pending()) loadTabs(config);
     status(live ? 'Saved. The plugin is applying it now.' : 'Saved. The plugin applies it within a few seconds.', 'ok');
   } catch (e) {
     status(String(e.message || e), 'err');
@@ -2828,7 +2434,7 @@ function showReadings() {
     const v = readingOf(el.dataset.soft);
     el.textContent = v === null ? '- - -' : `${v.toFixed(1)} °C`;
   });
-  for (const p of Object.values(d5.panels)) p.syncReadings();
+  for (const p of allPanels()) p.syncReadings();
 }
 async function pollReadings() {
   clearTimeout(readingsTimer);
@@ -3163,13 +2769,13 @@ document.getElementById('bk-save').onclick = bkSave;
 
 // ---- Putting the page together
 
-let formDirty = false; // edits that wait for Save (the tabs that aren't built like the D5 Next's yet)
-for (const id of ['tab-leakshield', 'tab-farbwerk', 'tab-more']) {
+let formDirty = false; // edits that wait for Save (the tabs without panels of their own yet)
+for (const id of ['tab-farbwerk', 'tab-more']) {
   for (const ev of ['input', 'change']) document.getElementById(id).addEventListener(ev, () => { formDirty = true; });
 }
 const showD5Tab = tabBar(document.getElementById('d5-tabs'), id => { document.getElementById('d5-strip').hidden = id === 'sub-d5soft'; });
 const showTab = tabBar(document.getElementById('tabs'), id => {
-  document.getElementById('save-bar').hidden = !['tab-leakshield', 'tab-farbwerk', 'tab-more'].includes(id);
+  document.getElementById('save-bar').hidden = !['tab-farbwerk', 'tab-more'].includes(id);
   if (id === 'tab-backups') bkRequest({action: 'status'});
   if (id === 'tab-log') fetchLog();
 });
@@ -3194,7 +2800,7 @@ function showDevices() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && live && opened && !pending() && !formDirty && !applying) reload();
 });
-buildD5();
+buildTabs();
 showD5Tab('sub-d5pump');
 
 // runPluginScript loads CoolerControl's styles before running the page (see cc-plugins).
