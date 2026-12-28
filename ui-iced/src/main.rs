@@ -11,7 +11,7 @@ use iced::widget::{
 };
 use iced::{Center, Color, Element, Fill, Size, Subscription, Task, Theme, window};
 use softsensors::Device;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const APP_ID: &str = "akvarell-settings-iced";
 const WIDTH: f32 = 900.0;
@@ -24,6 +24,10 @@ const MAX_HEIGHT: f32 = 0.75;
 const FALLBACK_HEIGHT: f32 = 720.0;
 /// The title bar, which counts against the display too but isn't known here.
 const TITLE_BAR: f32 = 40.0;
+/// How long the window manager may still answer with a height the window asked for earlier: KDE
+/// on Wayland does, after the window already has a newer one.
+const ECHO: Duration = Duration::from_secs(1);
+const SETTLE: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tab {
@@ -85,9 +89,9 @@ struct App {
     page: f32,
     viewport: f32,
     content: f32,
-    /// The heights the window asked for, newest last, until the newest has come: any other height
-    /// is one the user dragged it to, and fitting stays above that.
-    asked: Vec<f32>,
+    /// The heights the window asked for lately, newest last. Any other height is one the user
+    /// dragged it to (the floor), and fitting stays above that.
+    asked: Asked,
     floor: f32,
     display: Option<f32>,
 }
@@ -100,6 +104,7 @@ enum Msg {
     PageSize(Size),
     ViewportSize(Size),
     ContentSize(Size),
+    Settle,
     Show(Tab),
     ShowD5(usize),
     ShowFw(usize),
@@ -140,7 +145,7 @@ impl App {
             page: 0.0,
             viewport: 0.0,
             content: 0.0,
-            asked: vec![560.0],
+            asked: Asked::new(560.0),
             floor: 0.0,
             display: None,
         };
@@ -207,14 +212,17 @@ impl App {
         if self.content <= 0.0 || self.viewport <= 0.0 {
             return Task::none();
         }
+        if self.state.is_none() && !self.status.error {
+            return Task::none(); // the first answer is about to fill the tab
+        }
         let most = self
             .display
             .map_or(FALLBACK_HEIGHT, |h| h * MAX_HEIGHT - TITLE_BAR);
         let height = fitted(self.content + self.page - self.viewport, most, self.floor);
-        if self.asked.last().is_some_and(|a| (a - height).abs() < 1.0) {
+        if (self.asked.newest() - height).abs() < 1.0 {
             return Task::none();
         }
-        self.asked.push(height);
+        self.asked.push(height, Instant::now());
         window::resize(id, Size::new(self.size.width, height))
     }
 
@@ -226,20 +234,39 @@ impl App {
             }
             Msg::Display(size) => {
                 self.display = size.map(|s| s.height).filter(|h| *h > 0.0);
-                return self.fit();
+                if self.display.is_some() {
+                    return self.fit();
+                }
             }
             Msg::Resized(size) => {
                 let moved = (size.height - self.size.height).abs() >= 1.0;
                 self.size = size;
-                let came = self
-                    .asked
-                    .iter()
-                    .position(|a| (a - size.height).abs() < 2.0);
-                if let Some(i) = came {
-                    self.asked.drain(..i);
-                } else if moved {
-                    self.floor = size.height;
-                    self.asked = vec![size.height];
+                let mut then = vec![];
+                match self.asked.came(size.height, Instant::now()) {
+                    Came::Newest => {}
+                    Came::Older => {
+                        then.push(Task::perform(tokio::time::sleep(SETTLE), |_| Msg::Settle));
+                    }
+                    Came::Other if moved => {
+                        self.floor = size.height;
+                        self.asked = Asked::new(size.height);
+                    }
+                    Came::Other => {}
+                }
+                // On Wayland the display isn't known yet when the window opens.
+                if let (None, Some(id)) = (self.display, self.id) {
+                    then.push(window::monitor_size(id).map(Msg::Display));
+                }
+                return Task::batch(then);
+            }
+            Msg::Settle => {
+                // The window was left at a height it had asked for earlier: ask again.
+                let height = self.asked.newest();
+                if let Some(id) = self.id
+                    && (self.size.height - height).abs() >= 2.0
+                {
+                    self.asked.push(height, Instant::now());
+                    return window::resize(id, Size::new(self.size.width, height));
                 }
             }
             // The page comes first, then the viewport, so fit() waits for that one.
@@ -276,7 +303,10 @@ impl App {
                         self.state = Some(st);
                         self.say("Loaded.");
                     }
-                    Err(e) => self.fail(e),
+                    Err(e) => {
+                        self.fail(e);
+                        return self.fit();
+                    }
                 }
             }
             Msg::Refresh => {
@@ -521,10 +551,56 @@ impl App {
     }
 }
 
+/// The heights the window asked for, with when.
+struct Asked(Vec<(f32, Instant)>);
+
+#[derive(Debug, PartialEq)]
+enum Came {
+    /// The height asked for last.
+    Newest,
+    /// One asked for before that, within ECHO: a late answer.
+    Older,
+    /// One the window never asked for: dragged, maximized or tiled by the user.
+    Other,
+}
+
+impl Asked {
+    fn new(height: f32) -> Self {
+        Asked(vec![(height, Instant::now())])
+    }
+    fn newest(&self) -> f32 {
+        self.0.last().map_or(0.0, |a| a.0)
+    }
+    fn push(&mut self, height: f32, now: Instant) {
+        // The one before counts from now on: that's when it stopped being the newest.
+        if let Some(last) = self.0.last_mut() {
+            last.1 = now;
+        }
+        self.0.push((height, now));
+    }
+    fn came(&mut self, height: f32, now: Instant) -> Came {
+        let newest = self.0.len().saturating_sub(1);
+        let mut i = 0;
+        self.0.retain(|(_, at)| {
+            i += 1;
+            i > newest || now.duration_since(*at) < ECHO
+        });
+        let same = |h: f32| (h - height).abs() < 2.0;
+        if same(self.newest()) {
+            Came::Newest
+        } else if self.0.iter().any(|a| same(a.0)) {
+            Came::Older
+        } else {
+            Came::Other
+        }
+    }
+}
+
 /// fitted is the window's height for the one its contents need: at most `most`, but never below
-/// floor (the user's own choice, which may be past `most`).
+/// floor (the user's own choice, which may be past `most`). It leaves a pixel to spare, because a
+/// scaled display (125 %) rounds the height and a scroll bar would show.
 fn fitted(needed: f32, most: f32, floor: f32) -> f32 {
-    needed.min(most).max(floor).max(MIN.height).ceil() // rounded down, a scroll bar would show
+    (needed.ceil() + 1.0).min(most).max(floor).max(MIN.height)
 }
 
 /// The theme's red, made light enough to read as text on a dark window.
@@ -604,8 +680,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn late_answers_are_not_drags() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut a = Asked(vec![(560.0, t)]);
+        a.push(541.0, ms(5000));
+        // KDE on Wayland: the new height, the one before once more, then the new one again.
+        assert_eq!(a.came(541.0, ms(5010)), Came::Newest);
+        assert_eq!(a.came(560.0, ms(5020)), Came::Older);
+        assert_eq!(a.came(541.0, ms(5030)), Came::Newest);
+        // The user drags it, also to a height it had some time ago.
+        assert_eq!(a.came(600.0, ms(5040)), Came::Other);
+        assert_eq!(a.came(560.0, ms(9000)), Came::Other);
+        assert_eq!(a.came(541.0, ms(9000)), Came::Newest);
+    }
+
+    #[test]
     fn fitting() {
-        assert_eq!(fitted(500.4, 800.0, 0.0), 501.0);
+        assert_eq!(fitted(500.4, 800.0, 0.0), 502.0);
         // At most the cap, but a height the user chose wins, and never under the minimum.
         assert_eq!(fitted(2000.0, 800.0, 0.0), 800.0);
         assert_eq!(fitted(500.0, 800.0, 900.0), 900.0);
