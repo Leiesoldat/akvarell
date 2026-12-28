@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 (in progress)
+## 2.1.0
 
 ### New
 - **The plugin page talks to the plugin directly** through CoolerControl's plugin data proxy
@@ -9,7 +9,6 @@
   answers at once for the log, backups and USB resets. The plugin accepts only root (as
   CoolerControl runs) on the port this uses, 127.0.0.1:11995. If the direct line isn't
   available, the page works as before.
-
 - **The plugin page has a tab per device** that looks and works like the settings window: mode list
   with previews, color wheel, LED row, data source, every effect setting, Strips and brightness,
   and for the Farbwerk each output's temperature range, strip type, refresh speed and fading

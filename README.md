@@ -598,15 +598,18 @@ averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CH
 **2.0**: aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
 and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
-**2.1** (in progress): the plugin page as a full settings screen, for remote and headless systems
-too: live readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms, with a
-sensor for CoolerControl's alerts; High Flow Next: choosing the effect (only the
-color can be set today) and a tab of its own, once there's one to test with.
+**2.1**: the plugin page as a full settings screen, for remote and headless systems too: live
+readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms, with a sensor
+for CoolerControl's alerts. See [CHANGELOG.md](CHANGELOG.md).
 
 **2.2** (planned): the settings window rewritten from Qt6 to iced (Rust).
 
 **Waiting for CoolerControl**: the plugin making the alert on the LEAKSHIELD's alarms by itself. It
-depends on CoolerControl's planned way of granting plugins an access token.
+depends on CoolerControl's planned way of granting plugins an access token. Also installing
+Akvarell from CoolerControl's UI, once its new plugin format is out.
+
+**Once there's one to test with**: High Flow Next: choosing the effect (only the color can be set
+today) and a tab of its own.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only.
