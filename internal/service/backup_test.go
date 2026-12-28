@@ -36,7 +36,16 @@ func TestBackupDo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"d5_brightness": 90, "backup": {"weekly": 8, "post_snapshot_script": "sync.sh"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rep = s.backupDo(aqua.BackupOp{Action: "restore", File: "../../" + name}) // only a name in the folder counts
+	// Only the backups in the folder: no path, and no other file that's in there.
+	if err := os.WriteFile(filepath.Join(dir, "backups", "other.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"../../" + name, "../config.json", filepath.Join(dir, "backups", name), "other.json", "..", ""} {
+		if rep = s.backupDo(aqua.BackupOp{Action: "restore", File: f}); rep.OK {
+			t.Errorf("restored %q", f)
+		}
+	}
+	rep = s.backupDo(aqua.BackupOp{Action: "restore", File: name})
 	if !rep.OK {
 		t.Fatalf("restore: %s", rep.Error)
 	}
