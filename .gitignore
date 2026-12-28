@@ -3,3 +3,4 @@ re/captures/
 re/*.bin
 /akvarell
 /ui-qt/build/
+/ui-iced/target/
