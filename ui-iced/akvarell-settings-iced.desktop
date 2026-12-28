@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Akvarell Settings (iced prototype)
-Comment=Test window for the settings window rewrite; doesn't talk to the plugin
+Name=Akvarell Settings (iced)
+Comment=The new settings window, still being built
 Exec=akvarell-settings-iced
 Icon=akvarell-settings
 StartupWMClass=akvarell-settings-iced

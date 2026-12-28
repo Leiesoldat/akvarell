@@ -1,257 +1,614 @@
-//! Prototype of the settings window in iced (Release 2.1 idea): a mode list, the color wheel, an
-//! LED row, a slider and a switch. It doesn't talk to the plugin or any device. "Animate LEDs"
-//! and the resize button are there for the checks in README.md.
-use iced::mouse;
-use iced::widget::{button, canvas, column, container, pick_list, row, slider, text, toggler};
-use iced::{
-    Color, Element, Length, Point, Rectangle, Renderer, Size, Subscription, Task, Theme, window,
-};
-use std::time::Instant;
+//! Akvarell Settings in iced (Release 2.2), growing into the replacement for the Qt window in
+//! ui-qt/. Done so far: the window itself (tabs, theme, status line, Reload, Reset USB) and the
+//! Software sensors tabs.
+mod plugin;
+mod softsensors;
+mod themes;
 
-const SMALL: Size = Size::new(420.0, 540.0);
-const TALL: Size = Size::new(560.0, 760.0);
+use iced::widget::{
+    Column, Row, button, center, column, container, mouse_area, opaque, pick_list, row, rule,
+    scrollable, sensor, space, stack, text,
+};
+use iced::{Center, Color, Element, Fill, Size, Subscription, Task, Theme, window};
+use softsensors::Device;
+use std::time::Duration;
+
+const APP_ID: &str = "akvarell-settings-iced";
+const WIDTH: f32 = 900.0;
+const MIN: Size = Size::new(640.0, 320.0);
+/// Like aquasuite, changes apply on their own shortly after the last one.
+const APPLY_DELAY: Duration = Duration::from_secs(2);
+/// On its own the window takes at most this much of the display's height; a longer tab scrolls.
+const MAX_HEIGHT: f32 = 0.75;
+/// Without the display's height: what fits a small one.
+const FALLBACK_HEIGHT: f32 = 720.0;
+/// The title bar, which counts against the display too but isn't known here.
+const TITLE_BAR: f32 = 40.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tab {
+    D5Next,
+    Leakshield,
+    Farbwerk,
+    Backups,
+}
+const TABS: [(Tab, &str); 4] = [
+    (Tab::D5Next, "D5 Next"),
+    (Tab::Leakshield, "LEAKSHIELD"),
+    (Tab::Farbwerk, "Farbwerk"),
+    (Tab::Backups, "Backups"),
+];
+const D5_TABS: [(usize, &str); 3] = [(0, "Pump ring"), (1, "RGBpx LED"), (2, "Software sensors")];
+const FW_TABS: [(usize, &str); 5] = [
+    (0, "RGB Output 1"),
+    (1, "RGB Output 2"),
+    (2, "RGB Output 3"),
+    (3, "RGB Output 4"),
+    (4, "Software sensors"),
+];
+
+#[derive(Default)]
+struct Status {
+    text: String,
+    error: bool,
+}
+
+/// The dialog shown over the window, if any.
+enum Dialog {
+    ResetUsb,
+    /// A device came back from its reset: how to help CoolerControl along.
+    ResetDone(String),
+    /// Closing, but the last change couldn't be saved.
+    CloseAnyway,
+}
 
 struct App {
-    hue: f32,
-    sat: f32,
-    bright: f32,
-    fade: bool,
-    mode: Option<&'static str>,
-    animate: bool,
-    tall: bool,
-    start: Instant,
-    /// LEDs the row has moved along by.
-    shift: f32,
-}
-#[derive(Debug, Clone)]
-enum Msg {
-    Wheel(f32, f32),
-    Bright(f32),
-    Fade(bool),
-    Mode(&'static str),
-    Animate(bool),
-    Frame(Instant),
-    Resize,
+    id: Option<window::Id>,
+    state: Option<plugin::State>,
+    tab: Tab,
+    d5_tab: usize,
+    fw_tab: usize,
+    theme: themes::Choice,
+    status: Status,
+    dialog: Option<Dialog>,
+    /// Changes not saved yet, and those being saved now.
+    edits: plugin::Edits,
+    saving: Option<plugin::Edits>,
+    /// Counts edits and reloads, so a late timer or answer can tell it's outdated.
+    turn: u64,
+    resetting: bool,
+    refreshing: bool,
+    closing: bool,
+    // Fitting the window's height to the tab. page (everything in the window), viewport (the room
+    // for the tab) and content (the tab) are measured in the same frame, so they go together.
+    size: Size,
+    page: f32,
+    viewport: f32,
+    content: f32,
+    /// The heights the window asked for, newest last, until the newest has come: any other height
+    /// is one the user dragged it to, and fitting stays above that.
+    asked: Vec<f32>,
+    floor: f32,
+    display: Option<f32>,
 }
 
-fn hsv(h: f32, s: f32, v: f32) -> Color {
-    let f = |n: f32| {
-        let k = (n + h / 60.0) % 6.0;
-        v - v * s * k.min(4.0 - k).clamp(0.0, 1.0)
-    };
-    Color::from_rgb(f(5.0), f(3.0), f(1.0))
+#[derive(Debug, Clone)]
+enum Msg {
+    Opened(window::Id),
+    Display(Option<Size>),
+    Resized(Size),
+    PageSize(Size),
+    ViewportSize(Size),
+    ContentSize(Size),
+    Show(Tab),
+    ShowD5(usize),
+    ShowFw(usize),
+    Theme(themes::Choice),
+    Reload,
+    Loaded(u64, Result<plugin::State, String>),
+    Refresh,
+    Refreshed(Result<plugin::State, String>),
+    Pick(Device, usize, String),
+    ApplyDue(u64),
+    Saved(Result<serde_json::Map<String, serde_json::Value>, String>),
+    AskReset,
+    Reset(String, String),
+    ResetDone(String, String, Result<(), String>),
+    CloseDialog,
+    CloseRequested,
+    CloseNow,
 }
 
 impl App {
-    fn new() -> Self {
-        App {
-            hue: 200.0,
-            sat: 0.8,
-            bright: 100.0,
-            fade: true,
-            mode: Some("Color sequence"),
-            animate: false,
-            tall: false,
-            start: Instant::now(),
-            shift: 0.0,
-        }
+    fn new() -> (Self, Task<Msg>) {
+        let app = App {
+            id: None,
+            state: None,
+            tab: Tab::D5Next,
+            d5_tab: 2, // the tab that's done; the pump ring's once it is
+            fw_tab: 4,
+            theme: themes::saved(),
+            status: Status::default(),
+            dialog: None,
+            edits: Default::default(),
+            saving: None,
+            turn: 0,
+            resetting: false,
+            refreshing: false,
+            closing: false,
+            size: Size::new(WIDTH, 560.0),
+            page: 0.0,
+            viewport: 0.0,
+            content: 0.0,
+            asked: vec![560.0],
+            floor: 0.0,
+            display: None,
+        };
+        (app, Task::perform(plugin::get(), |r| Msg::Loaded(0, r)))
     }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.status = Status {
+            text: text.into(),
+            error: false,
+        };
+    }
+    fn fail(&mut self, text: impl Into<String>) {
+        self.status = Status {
+            text: text.into(),
+            error: true,
+        };
+    }
+
+    fn load(&mut self) -> Task<Msg> {
+        let turn = self.turn;
+        Task::perform(plugin::get(), move |r| Msg::Loaded(turn, r))
+    }
+
+    /// edit changes a setting here at once and saves it when the edits pause.
+    fn edit(&mut self, path: &[&str], value: serde_json::Value) -> Task<Msg> {
+        let one = plugin::Edits::from([(path.iter().map(|s| s.to_string()).collect(), value)]);
+        if let Some(st) = &mut self.state {
+            plugin::apply(&mut st.settings, &one);
+        }
+        self.edits.extend(one);
+        self.apply_soon()
+    }
+
+    fn apply_soon(&mut self) -> Task<Msg> {
+        self.turn += 1;
+        let turn = self.turn;
+        self.say("Applying in a moment…");
+        Task::perform(tokio::time::sleep(APPLY_DELAY), move |_| {
+            Msg::ApplyDue(turn)
+        })
+    }
+
+    /// save sends the edits, one save at a time so an older one can't land last.
+    fn save(&mut self) -> Task<Msg> {
+        if self.saving.is_some() || self.edits.is_empty() {
+            return Task::none();
+        }
+        let edits = std::mem::take(&mut self.edits);
+        self.saving = Some(edits.clone());
+        Task::perform(plugin::save(edits), Msg::Saved)
+    }
+
+    fn close(&self) -> Task<Msg> {
+        self.id.map_or_else(iced::exit, window::close)
+    }
+
+    /// fit resizes the window to the tab: it grows and shrinks with it, but not below a height the
+    /// user dragged it to, and on its own not past MAX_HEIGHT of the display.
+    fn fit(&mut self) -> Task<Msg> {
+        let Some(id) = self.id else {
+            return Task::none();
+        };
+        if self.content <= 0.0 || self.viewport <= 0.0 {
+            return Task::none();
+        }
+        let most = self
+            .display
+            .map_or(FALLBACK_HEIGHT, |h| h * MAX_HEIGHT - TITLE_BAR);
+        let height = fitted(self.content + self.page - self.viewport, most, self.floor);
+        if self.asked.last().is_some_and(|a| (a - height).abs() < 1.0) {
+            return Task::none();
+        }
+        self.asked.push(height);
+        window::resize(id, Size::new(self.size.width, height))
+    }
+
     fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
-            Msg::Wheel(h, s) => {
-                self.hue = h;
-                self.sat = s
+            Msg::Opened(id) => {
+                self.id = Some(id);
+                return window::monitor_size(id).map(Msg::Display);
             }
-            Msg::Bright(b) => self.bright = b,
-            Msg::Fade(f) => self.fade = f,
-            Msg::Mode(m) => self.mode = Some(m),
-            Msg::Animate(on) => {
-                self.animate = on;
-                self.start = Instant::now();
-                self.shift = 0.0
+            Msg::Display(size) => {
+                self.display = size.map(|s| s.height).filter(|h| *h > 0.0);
+                return self.fit();
             }
-            // 15 LEDs a second
-            Msg::Frame(now) => {
-                self.shift = (now.duration_since(self.start).as_secs_f32() * 15.0) % 30.0
+            Msg::Resized(size) => {
+                let moved = (size.height - self.size.height).abs() >= 1.0;
+                self.size = size;
+                let came = self
+                    .asked
+                    .iter()
+                    .position(|a| (a - size.height).abs() < 2.0);
+                if let Some(i) = came {
+                    self.asked.drain(..i);
+                } else if moved {
+                    self.floor = size.height;
+                    self.asked = vec![size.height];
+                }
             }
-            Msg::Resize => {
-                self.tall = !self.tall;
-                let size = if self.tall { TALL } else { SMALL };
-                return window::latest().and_then(move |id| window::resize(id, size));
+            // The page comes first, then the viewport, so fit() waits for that one.
+            Msg::PageSize(s) => self.page = s.height,
+            Msg::ContentSize(s) => {
+                self.content = s.height;
+                return self.fit();
             }
+            Msg::ViewportSize(s) => {
+                self.viewport = s.height;
+                return self.fit();
+            }
+            Msg::Show(t) => self.tab = t,
+            Msg::ShowD5(i) => self.d5_tab = i,
+            Msg::ShowFw(i) => self.fw_tab = i,
+            Msg::Theme(t) => {
+                self.theme = t;
+                if let Err(e) = themes::save(t) {
+                    self.fail(format!("The theme couldn't be kept for next time: {e}"));
+                }
+            }
+            Msg::Reload => {
+                self.turn += 1; // a waiting change is dropped, like in the Qt window
+                self.edits.clear();
+                self.say("Loading…");
+                return self.load();
+            }
+            Msg::Loaded(turn, r) => {
+                if turn != self.turn {
+                    return Task::none(); // something was changed since
+                }
+                match r {
+                    Ok(st) => {
+                        self.state = Some(st);
+                        self.say("Loaded.");
+                    }
+                    Err(e) => self.fail(e),
+                }
+            }
+            Msg::Refresh => {
+                if !self.refreshing {
+                    self.refreshing = true;
+                    return Task::perform(plugin::get(), Msg::Refreshed);
+                }
+            }
+            Msg::Refreshed(r) => {
+                self.refreshing = false;
+                let Ok(new) = r else {
+                    return Task::none(); // the next change or Reload reports it
+                };
+                match &mut self.state {
+                    // Only what's live: the settings may be in the middle of an edit.
+                    Some(st) => {
+                        let settings = std::mem::take(&mut st.settings);
+                        *st = plugin::State { settings, ..new };
+                    }
+                    // The plugin wasn't there when the window opened, and is now.
+                    None => {
+                        self.state = Some(new);
+                        self.say("Loaded.");
+                    }
+                }
+            }
+            Msg::Pick(d, i, id) => {
+                let Some(st) = &self.state else {
+                    return Task::none();
+                };
+                let v = softsensors::with_choice(&st.settings, d, i, id);
+                return self.edit(&["soft_sensors", d.key()], v);
+            }
+            Msg::ApplyDue(turn) => {
+                if turn == self.turn {
+                    return self.save();
+                }
+            }
+            Msg::Saved(r) => {
+                let sent = self.saving.take().unwrap_or_default();
+                match r {
+                    Ok(_) if self.edits.is_empty() => {
+                        self.say(format!(
+                            "Applied {}.",
+                            chrono::Local::now().format("%H:%M:%S")
+                        ));
+                        if self.closing {
+                            return self.close();
+                        }
+                    }
+                    // Changed again meanwhile: its own timer saves that, or closing does.
+                    Ok(_) if self.closing => return self.save(),
+                    Ok(_) => return self.apply_soon(),
+                    Err(e) => {
+                        // Kept, so the next change (or closing) tries them again.
+                        for (path, value) in sent {
+                            self.edits.entry(path).or_insert(value);
+                        }
+                        self.fail(format!("Not saved: {e}"));
+                        if self.closing {
+                            self.closing = false;
+                            self.dialog = Some(Dialog::CloseAnyway);
+                        }
+                    }
+                }
+            }
+            Msg::AskReset => self.dialog = Some(Dialog::ResetUsb),
+            Msg::Reset(key, label) => {
+                self.dialog = None;
+                self.resetting = true;
+                self.say(format!("Resetting the {label}…"));
+                return Task::perform(plugin::usb_reset(key.clone()), move |r| {
+                    Msg::ResetDone(key.clone(), label.clone(), r)
+                });
+            }
+            Msg::ResetDone(key, label, r) => {
+                self.resetting = false;
+                match r {
+                    Ok(()) => {
+                        let msg = format!(
+                            "Reset the {label}'s USB connection at {}; it's back on the bus.",
+                            chrono::Local::now().format("%H:%M:%S")
+                        );
+                        // CoolerControl also reads these through liquidctl, which keeps reading
+                        // the device's old hwmon entry until coolercontrold restarts.
+                        if key == "d5next" || key == "farbwerk" {
+                            self.dialog = Some(Dialog::ResetDone(msg.clone()));
+                        }
+                        self.say(msg);
+                    }
+                    Err(e) => self.fail(format!("USB reset failed: {e}")),
+                }
+            }
+            Msg::CloseDialog => self.dialog = None,
+            Msg::CloseRequested => {
+                // A change made just before closing is saved first.
+                if self.edits.is_empty() && self.saving.is_none() {
+                    return self.close();
+                }
+                self.closing = true;
+                return self.save();
+            }
+            Msg::CloseNow => return self.close(),
         }
         Task::none()
     }
+
     fn subscription(&self) -> Subscription<Msg> {
-        if self.animate {
-            window::frames().map(Msg::Frame)
-        } else {
-            Subscription::none()
+        Subscription::batch([
+            window::open_events().map(Msg::Opened),
+            window::resize_events().map(|(_, s)| Msg::Resized(s)),
+            window::close_requests().map(|_| Msg::CloseRequested),
+            iced::time::every(Duration::from_secs(2)).map(|_| Msg::Refresh),
+        ])
+    }
+
+    fn view(&self) -> Element<'_, Msg> {
+        let mut page = Column::new().push(tab_bar(&TABS, self.tab, Msg::Show));
+        match self.tab {
+            Tab::D5Next => page = page.push(tab_bar(&D5_TABS, self.d5_tab, Msg::ShowD5)),
+            Tab::Farbwerk => page = page.push(tab_bar(&FW_TABS, self.fw_tab, Msg::ShowFw)),
+            _ => {}
+        }
+        // The two sensors report the tab's own height and the room it has, for fit().
+        // A scrollable stretches its contents to its own height; the column keeps the tab's.
+        let tab = column![
+            sensor(container(self.tab_view()).width(Fill).padding(16)).on_resize(Msg::ContentSize)
+        ];
+        page = page
+            .push(sensor(scrollable(tab).width(Fill).height(Fill)).on_resize(Msg::ViewportSize));
+        let page = page.push(rule::horizontal(1)).push(self.bottom_bar());
+        let page = sensor(page).on_resize(Msg::PageSize);
+        match &self.dialog {
+            None => page.into(),
+            Some(d) => stack![page, over(self.dialog_view(d))].into(),
         }
     }
-    fn view(&self) -> Element<'_, Msg> {
-        container(
-            column![
-                pick_list(["Color sequence", "Wave", "Blinking"], self.mode, Msg::Mode),
-                canvas(Wheel {
-                    hue: self.hue,
-                    sat: self.sat
-                })
-                .width(260)
-                .height(260),
-                canvas(Leds {
-                    c: hsv(self.hue, self.sat, self.bright / 100.0),
-                    shift: self.shift
-                })
-                .width(Length::Fill)
-                .height(20),
-                text(format!(
-                    "Hue {:.0}  Sat {:.0} %  Brightness {:.0} %",
-                    self.hue,
-                    self.sat * 100.0,
-                    self.bright
-                )),
-                slider(0.0..=100.0, self.bright, Msg::Bright),
-                row![
-                    toggler(self.fade).label("Fade").on_toggle(Msg::Fade),
-                    toggler(self.animate)
-                        .label("Animate LEDs")
-                        .on_toggle(Msg::Animate),
-                ]
-                .spacing(24),
-                button(if self.tall {
-                    "Shrink the window"
-                } else {
-                    "Grow the window"
-                })
-                .on_press(Msg::Resize),
-            ]
-            .spacing(14),
-        )
-        .padding(20)
+
+    fn tab_view(&self) -> Element<'_, Msg> {
+        let Some(st) = &self.state else {
+            return text("The settings show here once the Akvarell plugin answers.").into();
+        };
+        let soft = |d: Device| softsensors::view(st, d, move |i, id| Msg::Pick(d, i, id));
+        match self.tab {
+            Tab::D5Next if self.d5_tab == 2 => soft(Device::D5Next),
+            Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
+            _ => text(
+                "This tab isn't in the new window yet. Its settings are in the current Akvarell \
+                 Settings window and on the plugin's page in CoolerControl.",
+            )
+            .into(),
+        }
+    }
+
+    fn bottom_bar(&self) -> Element<'_, Msg> {
+        let error = self.status.error;
+        let status = text(&self.status.text)
+            .width(Fill)
+            .style(move |t: &Theme| text::Style {
+                color: error.then(|| readable_red(t)),
+            });
+        let can_reset =
+            !self.resetting && self.state.as_ref().is_some_and(|s| !s.devices.is_empty());
+        row![
+            status,
+            text("Theme"),
+            pick_list(themes::ALL, Some(self.theme), Msg::Theme),
+            button("Reset USB…")
+                .style(button::danger)
+                .on_press_maybe(can_reset.then_some(Msg::AskReset)),
+            button("Reload")
+                .style(button::secondary)
+                .on_press(Msg::Reload),
+        ]
+        .spacing(12)
+        .padding(12)
+        .align_y(Center)
         .into()
+    }
+
+    fn dialog_view(&self, d: &Dialog) -> Element<'_, Msg> {
+        let cancel = |label| {
+            button(label)
+                .style(button::secondary)
+                .on_press(Msg::CloseDialog)
+        };
+        match d {
+            Dialog::ResetUsb => {
+                let mut c = column![
+                    text("Reset USB").size(18),
+                    text(
+                        "Use this when a device stops responding. It drops off USB for a moment \
+                         and comes back; its lighting may flicker."
+                    ),
+                ]
+                .spacing(12);
+                for d in self.state.iter().flat_map(|s| &s.devices) {
+                    let label = if d.connected {
+                        format!("Reset the {}", d.label)
+                    } else {
+                        format!("{} (not connected)", d.label)
+                    };
+                    c = c.push(
+                        button(text(label))
+                            .width(Fill)
+                            .style(button::danger)
+                            .on_press_maybe(
+                                d.connected
+                                    .then(|| Msg::Reset(d.key.clone(), d.label.clone())),
+                            ),
+                    );
+                }
+                c.push(cancel("Cancel")).into()
+            }
+            Dialog::ResetDone(msg) => column![
+                text("Reset USB").size(18),
+                text(msg.clone()),
+                text(
+                    "If CoolerControl's log then repeats \"some temp sensors cannot be read from \
+                     aquacomputer_d5next kernel driver\" every second, restart CoolerControl. It \
+                     keeps reading the device as it was before the reset."
+                ),
+                text("sudo systemctl restart coolercontrold").font(iced::Font::MONOSPACE),
+                cancel("OK"),
+            ]
+            .spacing(12)
+            .into(),
+            Dialog::CloseAnyway => column![
+                text("The last change wasn't saved").size(18),
+                text(&self.status.text),
+                row![
+                    button("Close anyway")
+                        .style(button::danger)
+                        .on_press(Msg::CloseNow),
+                    cancel("Keep open"),
+                ]
+                .spacing(12),
+            ]
+            .spacing(12)
+            .into(),
+        }
     }
 }
 
-struct Wheel {
-    hue: f32,
-    sat: f32,
+/// fitted is the window's height for the one its contents need: at most `most`, but never below
+/// floor (the user's own choice, which may be past `most`).
+fn fitted(needed: f32, most: f32, floor: f32) -> f32 {
+    needed.min(most).max(floor).max(MIN.height).ceil() // rounded down, a scroll bar would show
 }
-impl canvas::Program<Msg> for Wheel {
-    type State = bool;
-    fn update(
-        &self,
-        drag: &mut bool,
-        ev: &canvas::Event,
-        b: Rectangle,
-        cur: mouse::Cursor,
-    ) -> Option<canvas::Action<Msg>> {
-        let hit = |p: Point| {
-            let (dx, dy) = (p.x - b.center_x(), p.y - b.center_y());
-            let h = dy.atan2(dx).to_degrees().rem_euclid(360.0);
-            Msg::Wheel(h, (dx.hypot(dy) / (b.width / 2.0 - 2.0)).min(1.0))
-        };
-        match ev {
-            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                if cur.is_over(b) =>
-            {
-                *drag = true;
-                cur.position()
-                    .map(|p| canvas::Action::publish(hit(p)).and_capture())
+
+/// The theme's red, made light enough to read as text on a dark window.
+fn readable_red(t: &Theme) -> Color {
+    if t.extended_palette().is_dark {
+        Color::from_rgb8(0xe8, 0x7a, 0x72)
+    } else {
+        Color::from_rgb8(0xb0, 0x2a, 0x24)
+    }
+}
+
+/// A row of tabs, the shown one underlined (iced has no tab bar of its own).
+fn tab_bar<'a, T: Copy + PartialEq + 'a>(
+    tabs: &'a [(T, &'a str)],
+    shown: T,
+    on_press: impl Fn(T) -> Msg + 'a,
+) -> Element<'a, Msg> {
+    let tabs = tabs.iter().map(|&(t, label)| {
+        let on = t == shown;
+        let line = container(space().width(Fill).height(3)).style(move |th: &Theme| {
+            if on {
+                container::background(th.palette().primary)
+            } else {
+                container::Style::default()
             }
-            canvas::Event::Mouse(mouse::Event::ButtonReleased(_)) => {
-                *drag = false;
-                None
-            }
-            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) if *drag => cur
-                .position()
-                .map(|p| canvas::Action::publish(hit(p)).and_capture()),
-            _ => None,
-        }
-    }
-    fn draw(
-        &self,
-        _: &bool,
-        r: &Renderer,
-        _: &Theme,
-        b: Rectangle,
-        _: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut f = canvas::Frame::new(r, b.size());
-        let c = f.center();
-        let rad = b.width / 2.0 - 2.0;
-        for i in 0..180 {
-            let (a, z) = (
-                (i as f32 * 2.0).to_radians(),
-                (i as f32 * 2.0 + 2.6).to_radians(),
-            );
-            let e = Point::new(c.x + rad * a.cos(), c.y + rad * a.sin());
-            let p = canvas::Path::new(|p| {
-                p.move_to(c);
-                p.line_to(e);
-                p.line_to(Point::new(c.x + rad * z.cos(), c.y + rad * z.sin()));
-                p.close()
-            });
-            f.fill(
-                &p,
-                canvas::gradient::Linear::new(c, e)
-                    .add_stop(0.0, Color::WHITE)
-                    .add_stop(1.0, hsv(i as f32 * 2.0, 1.0, 1.0)),
-            );
-        }
-        let h = self.hue.to_radians();
-        let p = Point::new(
-            c.x + rad * self.sat * h.cos(),
-            c.y + rad * self.sat * h.sin(),
-        );
-        f.stroke(
-            &canvas::Path::circle(p, 7.0),
-            canvas::Stroke::default()
-                .with_width(2.5)
-                .with_color(Color::BLACK),
-        );
-        vec![f.into_geometry()]
-    }
+        });
+        let b = button(text(label))
+            .padding([8, 14])
+            .style(button::text)
+            .on_press(on_press(t));
+        // As wide as the label, not the window.
+        column![b, line].width(iced::Shrink).into()
+    });
+    column![
+        Row::with_children(tabs).padding([0, 8]),
+        rule::horizontal(1)
+    ]
+    .into()
 }
-struct Leds {
-    c: Color,
-    shift: f32,
+
+/// A dialog in the middle of the window; what's behind it is dimmed and can't be clicked.
+fn over<'a>(dialog: Element<'a, Msg>) -> Element<'a, Msg> {
+    let boxed = container(scrollable(dialog))
+        .style(container::bordered_box)
+        .padding(20)
+        .max_width(460);
+    opaque(mouse_area(center(opaque(boxed)).style(|_| {
+        container::background(Color::BLACK.scale_alpha(0.55))
+    })))
 }
-impl canvas::Program<Msg> for Leds {
-    type State = ();
-    fn draw(
-        &self,
-        _: &(),
-        r: &Renderer,
-        _: &Theme,
-        b: Rectangle,
-        _: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut f = canvas::Frame::new(r, b.size());
-        let w = b.width / 30.0;
-        for i in 0..30 {
-            let k = 1.0 - (i as f32 - self.shift).rem_euclid(30.0) / 40.0;
-            f.fill_rectangle(
-                Point::new(i as f32 * w + 1.0, 2.0),
-                Size::new(w - 2.0, 16.0),
-                Color::from_rgb(self.c.r * k, self.c.g * k, self.c.b * k),
-            );
-        }
-        vec![f.into_geometry()]
-    }
-}
+
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
-        .title("Akvarell Settings (iced prototype)")
-        .theme(Theme::CatppuccinMocha)
+        .title("Akvarell Settings (iced)")
+        .theme(|a: &App| a.theme.theme())
         .subscription(App::subscription)
+        .default_font(iced::Font::DEFAULT)
+        .settings(iced::Settings {
+            default_text_size: 14.into(),
+            ..Default::default()
+        })
         .window(window::Settings {
-            size: SMALL,
+            size: Size::new(WIDTH, 560.0),
+            min_size: Some(MIN),
+            exit_on_close_request: false, // see CloseRequested
             platform_specific: window::settings::PlatformSpecific {
-                application_id: "akvarell-settings-iced".into(),
+                application_id: APP_ID.into(),
                 ..Default::default()
             },
             ..Default::default()
         })
         .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fitting() {
+        assert_eq!(fitted(500.4, 800.0, 0.0), 501.0);
+        // At most the cap, but a height the user chose wins, and never under the minimum.
+        assert_eq!(fitted(2000.0, 800.0, 0.0), 800.0);
+        assert_eq!(fitted(500.0, 800.0, 900.0), 900.0);
+        assert_eq!(fitted(100.0, 800.0, 0.0), MIN.height);
+    }
 }

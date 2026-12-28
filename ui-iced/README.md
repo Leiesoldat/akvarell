@@ -1,9 +1,23 @@
-# iced prototype of the settings window
+# Akvarell Settings in iced
 
-A small test window for the Release 2.1 idea of rewriting the settings window from Qt6 to Rust
-with [iced](https://github.com/iced-rs/iced) 0.14: a mode list, a draggable color wheel, a row of
-30 LEDs, a slider and a switch. It doesn't talk to the plugin and changes nothing on the devices.
-The Qt window in `ui-qt/` stays the real one.
+The settings window for Release 2.2, rewritten from Qt6 to Rust with
+[iced](https://github.com/iced-rs/iced) 0.14. The Qt window in `ui-qt/` stays the real one until
+this one can do everything it does.
+
+**In it so far:** the window (tabs, theme, status line, Reload, Reset USB, height that follows the
+tab) and the Software sensors tabs of the D5 Next and the Farbwerk. The other tabs say that they
+aren't there yet.
+
+It talks to the plugin over the same settings socket as the Qt window and **really changes
+settings**. Only what was changed here is saved, into the plugin's current settings, so it can run
+next to the Qt window or the plugin page.
+
+| File | |
+|---|---|
+| `src/main.rs` | The window: tabs, bottom bar, dialogs, saving, fitting the height |
+| `src/plugin.rs` | The settings socket |
+| `src/softsensors.rs` | The Software sensors tabs |
+| `src/themes.rs` | Color themes; the choice is shared with the Qt window |
 
 ## Build (Fedora distrobox)
 
@@ -33,7 +47,11 @@ install -Dm644 ui-iced/akvarell-settings-iced.desktop ~/.local/share/application
 install -Dm644 ui-qt/akvarell-settings.svg ~/.local/share/icons/hicolor/scalable/apps/akvarell-settings.svg
 ```
 
-## Checks
+## Tests
+
+`cargo test`, also run by CI with `cargo fmt --check` and `cargo clippy`.
+
+## Checks passed with the prototype
 
 - [x] Opens on Wayland and draws correctly on the AMD GPU; text is sharp
 - [x] The wheel follows the mouse smoothly, also when dragging past its edge
