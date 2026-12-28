@@ -87,7 +87,7 @@ type Server struct {
 
 // pluginVersion is reported to CoolerControl; keep it in step with manifest.toml. Release
 // builds set it from the tag: -ldflags "-X akvarell/internal/service.pluginVersion=1.2.3".
-var pluginVersion = "0.1.0"
+var pluginVersion = "2.0.1"
 
 // deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
 // open yet (the plugin starts listening before the device is ready). CoolerControl gives each
@@ -168,11 +168,12 @@ func (s *Server) SetHFN(f *aqua.HighFlowNext) {
 	s.mu.Unlock()
 }
 
-// SetLeakshield publishes the opened LEAKSHIELD.
+// SetLeakshield publishes the opened LEAKSHIELD and starts logging its alarms.
 func (s *Server) SetLeakshield(l *aqua.Leakshield) {
 	s.mu.Lock()
 	s.ls = l
 	s.mu.Unlock()
+	go aqua.WatchLSAlarms(make(chan struct{}))
 }
 
 // SetFarbwerk publishes the opened Farbwerk and starts feeding its software sensors (from the

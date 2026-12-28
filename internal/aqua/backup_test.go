@@ -14,9 +14,7 @@ import (
 func usePluginDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	old := fwPluginDir
-	fwPluginDir = dir
-	t.Cleanup(func() { fwPluginDir = old })
+	t.Cleanup(UsePluginDirForTest(dir))
 	return dir
 }
 

@@ -1,11 +1,11 @@
-# CLAUDE.md — aquafarbwerk (Akvarell, formerly aquapx)
+# CLAUDE.md — Akvarell (formerly aquapx)
 
 Context for Claude Code. This project was started in the Claude app (Cowork) and continues here.
 
 ## What this is
 
 - A CoolerControl plugin (plugin id `akvarell`; `aquapx` up to 1.x) for Aqua Computer devices: D5 Next, LEAKSHIELD, Farbwerk.
-- Repo: https://github.com/Leiesoldat/aquafarbwerk (my fork; formerly named aquafabwerk).
+- Repo: https://github.com/Leiesoldat/akvarell (renamed 2026-12-22; formerly aquafarbwerk, before that aquafabwerk). It began as a fork of hirparak/aquapx; from 2.0 on it's independent of it (decided 2026-12-22).
 - End goal: in effect, port aquasuite to Linux (Aqua Computer won't make one). CoolerControl's curve controllers drive the lighting, so every device's sensors, brightness and lighting channels stay exposed in CoolerControl.
 - Parts: the plugin, the `akvarell` CLI, and the settings window "Akvarell Settings" (Qt).
 
@@ -22,7 +22,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Rules
 
-- **PRs go only to my fork (Leiesoldat/aquafarbwerk). Never open PRs on the upstream repo it was forked from.**
+- **PRs go only to Leiesoldat/akvarell. Never open PRs on hirparak/aquapx**, and don't merge from it. Keep the README's Origin section and the GPL-3.0 license: they credit the original author.
 - `Leiesoldat/cc-plugins` is a reference copy of CoolerControl's cc-plugins. Changes there stay in my copy and are never pushed to the original repo.
 - Use **American English** in plugin, settings window and docs text (color, gray, optimized), not the upstream plugin's British spelling.
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
@@ -32,6 +32,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 - **v1.2.0 released** on 2026-12-22 (PR #16; v1.1.0 on 2026-12-21, PR #15; v1.0.0 on 2026-12-06, PR #9).
 - **Current work branch: `test/release-2.0`** (from `main` at v1.2.0). Findings and first tasks are in `claude/release-2.0.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
+- **Release 2.0 is feature-complete and tested on hardware**; the release candidate `v2.0.0-rc1` comes next, then the PR `test/release-2.0` → main.
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
 - Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
@@ -39,14 +40,15 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 
 ## Roadmap
 
-### Release 2.0 (current)
+### Release 2.0 (done, release candidate next)
 - Rename to **Akvarell** (plugin, CLI, settings window, sockets, folders, release files), with a migration for existing installs. Keep the CoolerControl channel names unchanged.
 - Stable device UIDs (`uid_info`: the USB serial, or the plugin's device ID if there is none), in the same release as the rename. The installer moves the saved CoolerControl settings to the new UIDs (`internal/aqua/ccmigrate.go`; `akvarell migrate --check` shows the plan without changing anything).
-- LEAKSHIELD alarms: decoding, plugin and CLI (needs aquasuite captures on Windows).
+- LEAKSHIELD alarms: decoded 2026-12-22 (`re/PROTOCOL.md`); `akvarell ls alarms` and the plugin log's alarm messages are in (`internal/aqua/leakshield_alarms.go`), tested on hardware with the fill level warning.
 - The settings window stays Qt6.
 
 ### Release 2.1
 - Settings window rewrite from Qt6 to iced (Rust); prototype on `test/iced-window`. The LEAKSHIELD alarms' window part is built there.
+- Active LEAKSHIELD alarms in CoolerControl: find out what a plugin can show there.
 - High Flow Next support (I don't own one yet).
 
 ### Release 3.0 (idea)

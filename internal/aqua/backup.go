@@ -88,11 +88,11 @@ var (
 		{at: offStripEffect, n: d5BlockLen}, // RGBpx LED effect block
 		{at: offEffect, n: d5BlockLen},      // pump ring effect block
 	}
-	lsOwned = []span{
+	lsOwned = append([]span{
 		{at: lsOffMaster, n: 1},                           // brightness
 		{at: lsOffStrips, n: 1, mask: lsStripsOffB},       // Strips switch (one bit)
 		{at: lsOffEffect, n: lsOffBlockEnd - lsOffEffect}, // effect block
-	}
+	}, lsAlarmOwned...)
 	fwOwned = []span{{at: 1, n: fwOffCRC - 1}} // all of it: the Farbwerk is all lighting
 )
 
@@ -395,7 +395,7 @@ func WriteBackup(dir string, b *Backup) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := saveFile(path, append(out, '\n')); err != nil {
+	if err := writeBackupFile(path, append(out, '\n')); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -403,7 +403,7 @@ func WriteBackup(dir string, b *Backup) (string, error) {
 
 // ReadBackup reads a backup file and checks its format.
 func ReadBackup(path string) (*Backup, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readBackupFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -448,8 +448,8 @@ func ListBackups(dir string) ([]BackupFile, error) {
 	}
 	var out []BackupFile
 	for _, e := range ents {
-		if e.IsDir() {
-			continue
+		if !e.Type().IsRegular() {
+			continue // folders, and links: see backupdir.go
 		}
 		t, reason, ok := ParseBackupName(e.Name())
 		if !ok {
@@ -583,24 +583,10 @@ func DeviceSerials() map[string]string {
 	return out
 }
 
-// BackupDir is the backup folder: the backup options' location if set, else "backups" in the
-// plugin's folder.
-func BackupDir() string {
-	if o, err := LoadSettings(SettingsPath()); err == nil && len(o.Backup) > 0 {
-		var opt struct {
-			Path string `json:"path"`
-		}
-		if json.Unmarshal(o.Backup, &opt) == nil && opt.Path != "" {
-			return opt.Path
-		}
-	}
-	return filepath.Join(filepath.Dir(SettingsPath()), "backups")
-}
-
-// UsePluginDirForTest points Akvarell's files at dir and returns a function that puts it back.
-// For other packages' tests only.
+// UsePluginDirForTest points Akvarell's files at dir and lets backup folders be the tests' own
+// (in the temporary folder, not root's); it returns a function that puts it back. For tests only.
 func UsePluginDirForTest(dir string) func() {
-	old := fwPluginDir
-	fwPluginDir = dir
-	return func() { fwPluginDir = old }
+	old, owner, base := fwPluginDir, backupDirOwner, backupDirBase
+	fwPluginDir, backupDirOwner, backupDirBase = dir, os.Getuid(), filepath.Clean(os.TempDir())
+	return func() { fwPluginDir, backupDirOwner, backupDirBase = old, owner, base }
 }

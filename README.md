@@ -8,9 +8,8 @@ environment.
 # Akvarell
 
 Linux RGB control for **Aquacomputer** devices, as a **CoolerControl device-service plugin**
-(lighting from the CoolerControl UI) and a **CLI**. A sibling to
-[coolerlink](https://github.com/hirparak/coolerlink): where coolerlink drives the Corsair iCUE
-Link hub, Akvarell drives the Aquacomputer RGB that `liquidctl` and OpenRGB don't.
+(lighting from the CoolerControl UI) and a **CLI**. It drives the Aquacomputer RGB that
+`liquidctl` and OpenRGB don't.
 
 | Device | USB ID | Lighting |
 |---|---|---|
@@ -24,11 +23,11 @@ profiles can drive it), or in the **settings window**, which lays each device ou
 aquasuite. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 Sensors (temperatures, pump speed, pressure) keep coming from the kernel
-`aquacomputer_d5next` driver; Akvarell only adds lighting.
+`aquacomputer_d5next` driver; Akvarell only adds the lighting and the LEAKSHIELD's alarm settings.
 
 > **High Flow Next: not tested on hardware.** The developer doesn't have a High Flow Next at
 > the moment, so its support is written from captures and code review only. That includes
-> the fix for [#14](https://github.com/Leiesoldat/aquafarbwerk/issues/14) (a dark color or
+> the fix for [#14](https://github.com/Leiesoldat/akvarell/issues/14) (a dark color or
 > black removed the flow spinner for good): it passes its unit tests, but it can't be
 > confirmed until it's demonstrated on a real High Flow Next. If you have one, please report
 > how it behaves.
@@ -37,7 +36,7 @@ Sensors (temperatures, pump speed, pressure) keep coming from the kernel
 
 ### From a release (no compiling)
 
-Download from the [releases](https://github.com/Leiesoldat/aquafarbwerk/releases):
+Download from the [releases](https://github.com/Leiesoldat/akvarell/releases):
 
 - **`akvarell-<version>-linux-x86_64.tar.gz`**: the CoolerControl plugin and the `akvarell` CLI.
   Unpack it and, from the unpacked folder, run `sudo bash install.sh` as your normal user
@@ -124,9 +123,9 @@ login`; on Bazzite, `brew install gh`). Artifacts are kept for a limited time.
 
 ```
 mkdir -p ~/AppImages && cd ~/AppImages
-run=$(gh run list -R Leiesoldat/aquafarbwerk -b test/release-2.0 -w Release -s success -L 1 \
+run=$(gh run list -R Leiesoldat/akvarell -b test/release-2.0 -w Release -s success -L 1 \
       --json databaseId -q '.[0].databaseId')
-gh run download "$run" -R Leiesoldat/aquafarbwerk -n appimage-wayland   # or appimage-x11
+gh run download "$run" -R Leiesoldat/akvarell -n appimage-wayland   # or appimage-x11
 chmod +x akvarell-settings-*.AppImage
 ./akvarell-settings-*.AppImage
 ```
@@ -139,7 +138,7 @@ compiler):
 ```
 distrobox create -n akvarell -i registry.fedoraproject.org/fedora-toolbox
 distrobox enter akvarell
-# inside the distrobox, in your aquafarbwerk checkout (your home folder is shared):
+# inside the distrobox, in your akvarell checkout (your home folder is shared):
 sudo dnf install -y cmake gcc-c++ qt6-qtbase-devel
 cd ui-qt
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
@@ -322,7 +321,7 @@ included: CoolerControl has its own backup.
   **Backups** section, or the CLI (`sudo ~/.local/bin/akvarell backup`, `akvarell backup list`,
   `sudo ~/.local/bin/akvarell restore <name>`).
 - **A restore puts everything back at once**, but on the devices only what Akvarell owns: the
-  lighting, effects, ranges, brightness and Strips. The D5 Next's pump and fan settings belong
+  lighting, effects, ranges, brightness and Strips, and the LEAKSHIELD's alarm settings. The D5 Next's pump and fan settings belong
   to CoolerControl and stay as they are. A backup is taken just before each restore, so a
   restore can be undone. A device in the backup that isn't connected is skipped and reported.
 - **Scheduled backups** work like [Sanoid](https://github.com/jimsalterjrs/sanoid)'s
@@ -339,9 +338,17 @@ included: CoolerControl has its own backup.
   `frequent`, `none`, or your own under `templates`), the scripts below, and `path`.
   `akvarell backup options` lists them all with their values.
 - **Location:** `backups/` in the plugin's folder (`/var/lib/coolercontrol/plugins/akvarell`)
-  by default; set another in the window, on the page, or with `path=`. Changing it moves the
-  backups there. The plugin runs as root, so it can write to most folders; if it can't (an
+  by default. The plugin writes there as root, so another location is set only with `sudo`, and
+  only to a folder that root alone can change: it and every folder above it must be owned by
+  root and not writable by group or others (your home folder isn't). Changing it moves the
+  backups there; `path=` alone goes back to the default. If the plugin can't write there (an
   SELinux label, a drive that isn't mounted), it says so and keeps the backups where they were.
+
+  ```sh
+  sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell
+  ```
+
+  To have copies in a folder of your own or on a NAS, use a script (below).
 - **Scripts** (`pre_snapshot_script`, `post_snapshot_script`, `pre_pruning_script`,
   `pruning_script`, with `script_timeout`, `no_inconsistent_snapshot` and
   `force_post_snapshot_script`) run as root, so they're set only with `sudo`, never from the
@@ -428,6 +435,9 @@ names in `overrides.toml`); the IDs don't change, so names and settings survive 
 | | `akvarell ls dump` | Show the current settings |
 | | `akvarell ls sensor` | Sensor and range |
 | | `akvarell ls range <from> <to>` | Sensor range (rpm, or mbar for pressure) |
+| | `akvarell ls alarms` | Show the alarm settings and which alarms are active (`akvarell ls alarms <backup>`: a backup's settings) |
+| | `akvarell ls alarms set <name>=<value> ...` | Change alarm settings (names and values: see [LEAKSHIELD alarms](#leakshield-alarms)) |
+| | `akvarell ls alarms restore <backup>` | Put back only the alarm settings of a backup |
 | | `akvarell ls probe [rid] [file]` | Read-only dump of a feature report |
 | Farbwerk | `akvarell fw dump` | Show all four outputs |
 | | `akvarell fw set <1-4> <mode> [c1] [c2]` | Output mode and colors (cold and hot for temperature modes) |
@@ -508,6 +518,30 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 - **After an update the old behavior is still there**: check the build line above, and that
   your checkout is on the branch you expect (`git status -sb`).
 
+## LEAKSHIELD alarms
+
+The LEAKSHIELD watches for leaks and a low fill level by itself and can act on it, also with
+no program running: sound its buzzer, press the computer's power switch (short or long) or send
+a keyboard shortcut. `akvarell ls alarms` shows these
+settings, as on aquasuite's Alarms page, and `akvarell ls alarms set` changes them:
+
+```
+sudo ~/.local/bin/akvarell ls alarms
+sudo ~/.local/bin/akvarell ls alarms set alarm1-action=power-short leak-rate=149
+sudo ~/.local/bin/akvarell ls alarms set fill-warning=on fill-warning-level=20
+```
+
+The name to use is at the end of each line; an action is `none`, `power-short`, `power-long`
+or `shortcut:<keys>` (for example `shortcut:win+l`). `akvarell ls alarms help` lists
+the names and values. With no action on both leak alarms, a leak doesn't switch the computer off; the
+command points that out.
+
+The plugin log says when an alarm starts and ends. The settings window gets the alarms in 2.1.
+
+**Check the settings after changing them, and don't rely on this alone to protect your
+computer.** The settings are decoded from aquasuite's own writes, but a real leak can't be
+tested.
+
 ## Roadmap
 
 **1.0**: the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the settings window
@@ -522,11 +556,11 @@ for issues #10–#14. See [CHANGELOG.md](CHANGELOG.md).
 with Sanoid-style schedules and pruning, adjustable System Load / Gaming Load thresholds and
 averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.0** (in progress): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
-and the LEAKSHIELD's alarms (plugin and CLI).
+**2.0** (this release): aquapx renamed to Akvarell, device IDs in CoolerControl that stay the same,
+and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
 **2.1** (planned): a new settings window, with the LEAKSHIELD's alarms as the first of
-CoolerControl's functions in it; High Flow Next: choosing the effect (only the color can be set
+CoolerControl's functions in it; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
 today) and a settings window tab, once there's one to test with.
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
@@ -550,6 +584,14 @@ config it read from or wrote to that Farbwerk since the plugin opened it. If it 
 the change is refused (the plugin log and CoolerControl's log say so) and the next one tries
 the read again, so Akvarell never writes over settings it hasn't read.
 
+## Origin
+
+Akvarell began as a fork of [aquapx](https://github.com/hirparak/aquapx) by Kieran Hirpara,
+which brought the D5 Next and High Flow Next to CoolerControl. Since 2.0 it's a project of its
+own, with its own name and direction, and it no longer follows aquapx. Please report problems
+with Akvarell here, not there.
+
 ## License
 
-GPL-3.0 (derives from the OpenRGB-captured protocol and shares scaffolding with coolerlink).
+GPL-3.0, as aquapx (derives from the OpenRGB-captured protocol and shares scaffolding with
+[coolerlink](https://github.com/hirparak/coolerlink)).

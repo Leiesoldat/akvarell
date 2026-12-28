@@ -1,12 +1,36 @@
 # Changelog
 
-## 2.0.0 (in progress)
+## 2.0.1
+
+A security update: **update from 1.2.0 or 2.0.0.**
+
+### Security
+- **The backup location could be used by a local user to become root.** Any program running as the
+  desktop user could make the plugin, which runs as root, write and read backups in a folder of its
+  choosing. Found and reported by codifryed (CoolerControl).
+  - The location is now set only with `sudo` (`sudo ~/.local/bin/akvarell backup set path=…`), like
+    the scripts; the settings window and the plugin page show it. Presets can't set either.
+  - It must be a folder that only root can change, along with every folder above it, e.g.
+    `/var/backups/akvarell`. Links in the backup folder aren't followed.
+
+### Changed
+- **If your backups are in a folder of your own** (set in the window or on the page), new ones go to
+  the plugin's folder from now on, and the plugin log says so. The old ones stay where they are; to
+  restore one, copy it to `/var/lib/coolercontrol/plugins/akvarell/backups/` with `sudo`.
+
+### Fixed
+- A plugin built from source showed version 0.1.0 in CoolerControl; it now shows the version it
+  belongs to. The released downloads were right already.
+
+## 2.0.0
 
 ### Changed
 - **aquapx is now Akvarell** (Norwegian for "watercolor"): the plugin, the CLI (`akvarell`), the
   settings window (Akvarell Settings) and the release files. Installing it over 1.x moves the
   settings and backups along; see "Upgrading from aquapx" in the README. The 1.x settings window
   can't talk to the new plugin and doesn't update itself to the new name: download the new one.
+- **Akvarell is a project of its own from 2.0 on** and no longer follows the original aquapx, which
+  it began as a fork of.
 - **Stable device IDs in CoolerControl.** The plugin sends each device's USB serial, so a missing
   device no longer changes the IDs of the others. The devices get new IDs once; the installer
   moves the settings saved in CoolerControl for them.
@@ -14,7 +38,18 @@
   could fill the whole height); longer tabs scroll, and a size you set yourself is kept.
 
 ### New
+- **LEAKSHIELD alarms** in the CLI: `akvarell ls alarms` shows the leak, fill level and system
+  alarm settings and which alarms are active, and changes them (triggers, actions, buzzer). The
+  plugin log says when an alarm starts and ends.
+- Backups restore the LEAKSHIELD's alarm settings too; `akvarell ls alarms restore <backup>`
+  puts back only those.
 - `akvarell migrate --check` shows what the upgrade would change, without changing anything.
+
+### Known issues
+- After a Farbwerk USB reset that gives it new device numbers, CoolerControl's liquidctl part
+  can log "some temp sensors cannot be read" every second until coolercontrold restarts.
+- The LEAKSHIELD's leak alarms are decoded from aquasuite's settings but weren't triggered for
+  real; the fill level warning was, and worked. The alarms aren't in the settings window yet.
 
 ## 1.2.0
 

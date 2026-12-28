@@ -125,6 +125,40 @@ brightness full→50%→full, pastel green (50% saturation).
 - Live `GET_FEATURE(0x03)` **verified on hardware** (2026-11-26): returns the same 750-byte layout
   with a valid CRC, so read-modify-write works as on the other devices.
 
+## LEAKSHIELD alarms (decoded 2026-12-22)
+
+Six aquasuite captures (X.96, firmware 1022; 63 writes, every CRC valid,
+`internal/aqua/testdata/leakshield_alarms.txt`), one setting at a time. All in the config
+report 0x03, numbers big-endian:
+
+| Offset | Field |
+|---|---|
+| 533 | 0x08: no alarm actions in standby (Alarms and System pages show the same bit); 0x01: standby if USB isn't connected; 0x02: standby on USB suspend |
+| 536 | alarms on: 0x01 fill level warning, 0x02 fill level alarm, 0x0c leak warning (aquasuite sets both bits together) |
+| 538 | buzzer per alarm, same bits |
+| 539-540 | fill level warning: below, 1/100 % (up to 9500) |
+| 541-544 | its action |
+| 545-546 | fill level alarm: below, 1/100 % |
+| 547-550 | its action |
+| 551-552 | leak warning: leak rate above, ml/h |
+| 553-556 | leak warning's action |
+| 557-560 / 561-564 | Leak Alarm 1's / Alarm 2's action |
+| 565-568 | System alarms' action |
+| 570 | leak warning: daily pump time above, seconds (up to 240). 569 is always 0x64, unknown |
+| 573 | 0x04: LEDs off in standby (0x02 is Strips) |
+| 715 | 0x80: buzzer off for all alarms; 0x40: buzzer until confirmed |
+| 70-71 | time zone, signed, 1/10 hour (0xffce = -5.0) |
+
+An **action** is 4 bytes: 0 none, 1 press the power switch short, 2 long, 3 shortcut; then the
+shortcut's modifiers and key (u16), kept while another action is chosen. They're USB keyboard
+codes: Windows+D is `08 0007`. The modifiers other than Windows (0x01 Ctrl, 0x02 Shift, 0x04
+Alt) follow from that and weren't captured; the media and system keys aren't decoded.
+
+**Active alarms** are in the status report 0x01 (837 bytes, twice a second, IF1): byte **768**
+has 0x01 while the fill level warning is active and 0x02 for the alarm; 772 changes along with
+it. The leak bits (0x04, 0x08) are assumed from 536. The fill level is at 71-72 (1/100 %). An
+alarm only ends some way past its trigger: at 21.3 % it was still on with the trigger at 20.48 %.
+
 ## LEAKSHIELD effects (decoded 2026-11-26)
 
 **Effect settings (decoded 2026-12-04)**: an aquasuite capture of Rotating rainbow on the
