@@ -95,7 +95,7 @@
   button.danger:hover { opacity: 1; }
   button.danger:disabled { opacity: .45; cursor: default; }
   /* Plugin log: a line per entry, "time [subject] message", wrapped lines hang under the text. */
-  .log { max-height: 24rem; overflow: auto; margin: 0; padding: .4rem .5rem; border-radius: .4rem;
+  .log { height: 24rem; overflow: auto; margin: 0; padding: .4rem .5rem; border-radius: .4rem;
          border: 1px solid rgb(var(--border)); background: rgb(var(--bg-one));
          font: .8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .log .ln { padding-left: 2.5em; text-indent: -2.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -424,7 +424,7 @@
   <div class="ak-box" id="log-box">
   <div class="line" style="margin:.4rem 0">
     <button class="secondary small" id="log-refresh">&#8635; Refresh</button>
-    <span class="note" style="margin:0" id="log-note">The plugin's last 200 log lines (the same as
+    <span class="note" style="margin:0" id="log-note">The plugin's latest log lines (the same as
       <code>journalctl -u cc-plugin-akvarell</code>).</span>
   </div>
   <div id="log-text" class="log"></div>
@@ -2827,6 +2827,7 @@ async function fetchLog() {
       logNote.style.color = 'rgb(var(--err))';
     } else {
       renderLog(result.lines || []);
+      fitLog();
       logText.scrollTop = logText.scrollHeight;
       logNote.textContent = `Last ${(result.lines || []).length} lines, at ${new Date().toLocaleTimeString()}.`;
     }
@@ -2837,6 +2838,17 @@ async function fetchLog() {
   logRefresh.disabled = false;
 }
 logRefresh.onclick = fetchLog;
+// fitLog gives the log the rest of the page's height (at least 24rem, the style's).
+function fitLog() {
+  if (document.getElementById('tab-log').hidden) return;
+  const atEnd = logText.scrollTop + logText.clientHeight >= logText.scrollHeight - 4;
+  logText.style.height = '';
+  const top = logText.getBoundingClientRect().top + scrollY, under = 42; // the box's own padding and the page's
+  const rest = Math.floor(innerHeight - top - under);
+  if (rest > logText.offsetHeight) logText.style.height = `${rest}px`;
+  if (atEnd) logText.scrollTop = logText.scrollHeight;
+}
+addEventListener('resize', fitLog);
 
 // --- Backups: everything goes through the plugin (it owns the backup folder), as a request
 // saved into config.json and the plugin's answer there (like the Plugin log).
@@ -2981,7 +2993,7 @@ const showFwTab = tabBar(document.getElementById('fw-tabs'));
 const showTab = tabBar(document.getElementById('tabs'), id => {
   document.getElementById('save-bar').hidden = id !== 'tab-more';
   if (id === 'tab-backups') bkRequest({action: 'status'});
-  if (id === 'tab-log') fetchLog();
+  if (id === 'tab-log') { fitLog(); fetchLog(); }
 });
 for (const [button, box] of [['window-open', 'window-bar'], ['reset-open', 'reset-box']]) {
   const b = document.getElementById(button), x = document.getElementById(box);

@@ -505,7 +505,7 @@ see [`re/PROTOCOL.md`](re/PROTOCOL.md). Tests replay the captured writes byte fo
 ## Troubleshooting
 
 - **Plugin log**: open the **Plugin log** tab of Akvarell's plugin page in CoolerControl
-  (its last 200 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-akvarell.service -b`
+  (its last 1000 lines; **Refresh** fetches them again), or `journalctl -u cc-plugin-akvarell.service -b`
   for the whole boot. It logs every lighting request with its channel.
 - **A device answers "broken pipe" to everything**: its USB control interface has hung (seen
   on the Farbwerk, which also stops taking software sensor values). Reset its USB connection
@@ -583,8 +583,11 @@ averaging, and the refactors deferred from the 1.0 review. See [CHANGELOG.md](CH
 and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.md).
 
 **2.1** (in progress): the plugin page as a full settings screen, for remote and headless systems
-too: live readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms; active alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the color can be set
-today) and a tab of its own, once there's one to test with.
+too: live readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms; active
+alarms in CoolerControl, if a plugin can show them; High Flow Next: choosing the effect (only the
+color can be set today) and a tab of its own, once there's one to test with.
+
+**2.2** (planned): the settings window rewritten from Qt6 to iced (Rust).
 
 **Not planned**: Sound effects and AMBIENTpx need audio or screen data from aquasuite on
 Windows (through a display device), so they stay CLI-only.

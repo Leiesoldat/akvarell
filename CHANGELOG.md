@@ -17,6 +17,7 @@
 - **LEAKSHIELD alarms on the plugin page:** the leak, fill level and system alarms' limits, actions
   and buzzer, written when you press Apply. An active alarm shows at the top of every tab, and the
   LEAKSHIELD's readings include the fill level.
+- The plugin log on the page fills the page's height and goes back up to 1000 lines (200 before).
 
 ### Fixed
 - The page offers the settings window only when the machine with the devices has a desktop it

@@ -207,7 +207,7 @@ func (s *Server) handlePage(req uiRequest, settingsPath string) uiResponse {
 		}
 		return alarmsReply(ls, req)
 	case "log":
-		return uiResponse{OK: true, Log: PluginLog.Lines(200)}
+		return uiResponse{OK: true, Log: PluginLog.Lines(1000)}
 	case "host":
 		h := uiHost{Desktop: desktopSession(owner, run)}
 		h.Name, _ = os.Hostname()
