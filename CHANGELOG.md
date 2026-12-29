@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.2.0
+
+### New
+- **A new settings window**, rewritten from Qt to Rust ([iced](https://iced.rs)). It does what the
+  old one did and looks much the same, and the download is only about 8 MB. It saves only the
+  settings you changed, so it no longer overwrites changes made on the plugin page or a restored
+  backup.
+- **The Farbwerk's modes are chosen from a list with previews** in the window too, as for the other
+  devices.
+- **Copy settings from** on the D5 Next copies the effect's own settings too, not only the mode and
+  its colors (settings window).
+- **One AppImage instead of two:** `akvarell-settings-<version>-x86_64.AppImage` runs on Wayland and
+  X11. During 2.x it's also published under the old `-x11-` and `-wayland-` names, so an
+  installed AppImage updates to the new window.
+
+### Changed
+- The "System" theme is light or dark like the desktop, without Plasma's own colors.
+- Building the settings window from source needs Rust 1.88 or newer instead of Qt. If you built the
+  old one yourself, remove `~/.local/bin/akvarell-settings-qt` and its menu entry.
+
+### Fixed
+- The plugin page said "Unsaved changes" for a moment after some changes on the device tabs, which
+  save on their own.
+
 ## 2.1.0
 
 ### New

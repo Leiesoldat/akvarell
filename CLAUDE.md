@@ -7,7 +7,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - A CoolerControl plugin (plugin id `akvarell`; `aquapx` up to 1.x) for Aqua Computer devices: D5 Next, LEAKSHIELD, Farbwerk.
 - Repo: https://github.com/Leiesoldat/akvarell (renamed 2026-12-22; formerly aquafarbwerk, before that aquafabwerk). It began as a fork of hirparak/aquapx; from 2.0 on it's independent of it (decided 2026-12-22).
 - End goal: in effect, port aquasuite to Linux (Aqua Computer won't make one). CoolerControl's curve controllers drive the lighting, so every device's sensors, brightness and lighting channels stay exposed in CoolerControl.
-- Parts: the plugin, the `akvarell` CLI, and the settings window "Akvarell Settings" (Qt).
+- Parts: the plugin, the `akvarell` CLI, and the settings window "Akvarell Settings" (iced, Rust).
 
 ## Environment
 
@@ -28,15 +28,16 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2026-12-28)
+## Status (as of 2026-12-29)
 
+- **v2.1.0 released** on 2026-12-28 (PR #19): the plugin page as a full settings screen, the LEAKSHIELD's alarms on it, and the Alarm Status sensor.
 - **v2.0.1 released** on 2026-12-27 (PR #18): security fix, the backup location is only set with sudo and must be a folder only root can change (`internal/aqua/backupdir.go`). v2.0.0 on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
-- **Current work branch: `test/release-2.1`** (main's 2.0.1 merged in): everything planned for 2.1 is built and tested on my hardware; the release candidate v2.1.0-rc1 is next. Findings and plan are in `claude/release-2.1.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
-- **2.1 starts with the plugin page** as a full settings screen, so remote and headless systems get the settings window's UI; the iced window is 2.2. The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
+- **Current work branch: `test/release-2.2`** (from `main` at v2.1.0, with `test/iced-window` merged in): everything planned for 2.2 is built and tested on my hardware; the release candidate v2.2.0-rc1 is next. The plan is in `claude/release-2.2.md`, the full list in `claude/todo.md` (both in the claude.ai project, not in this repo).
+- **The plugin page is a full settings screen since 2.1**, for remote and headless systems too. The settings window stays as well: I find it valuable next to the page (2026-12-28). The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
-- Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
-- During development I run the distrobox-compiled Qt window, not the AppImage.
+- Settings window: **one AppImage for Wayland and X11** (iced, `ui-iced/`) from 2.2 on. The same file is also published under the old `-x11-` and `-wayland-` names during 2.x, so those users' updaters bring them over; drop the copies in 3.0. The A/B trial of two Qt AppImages ended with 2.1.
+- During development I run the locally built window, not the AppImage.
 
 ## Roadmap
 
@@ -46,12 +47,12 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - LEAKSHIELD alarms: decoded 2026-12-22 (`re/PROTOCOL.md`); `akvarell ls alarms` and the plugin log's alarm messages are in (`internal/aqua/leakshield_alarms.go`), tested on hardware with the fill level warning.
 - The settings window stays Qt6.
 
-### Release 2.1
+### Release 2.1 (released 2026-12-28)
 - The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; on the page only, `internal/service/pagealarms.go`, not on the settings socket, which any program of the user's can use).
 - Active LEAKSHIELD alarms in CoolerControl (done): the read-only "Alarm Status" sensor (0 no data, 1 no alarm, 5 warning, 10 alarm), which the user makes one CoolerControl alert on.
 
 ### Release 2.2
-- Settings window rewrite from Qt6 to iced (Rust; prototype on `test/iced-window`; moved here from 2.1 on 2026-12-27). 2.1 keeps the Qt window.
+- Settings window rewrite from Qt6 to iced (Rust), in `ui-iced/`. Done and passed on my system; the Qt window's code (`ui-qt/`) was removed on 2026-12-29 and stays in the Git history (last in 5124ce0).
 
 ### Release 3.0 (idea)
 - Go backend to Rust, after the iced window has proved out.
@@ -64,5 +65,5 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 ### Backlog / later
 - High Flow Next support (I don't own one yet).
 - Cooling Delta (not blocking): soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water. Needs the aquaero back in CoolerControl; watch for a kernel fix to the d5next driver.
-- Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
+- Webview settings window (`test/popout-webview`): undecided whether it stays, since the settings window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.

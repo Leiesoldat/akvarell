@@ -73,7 +73,7 @@ type Settings struct {
 	// plugin page (it can't ask the plugin); written by the plugin when the list changes.
 	SoftSourcesAvailable []SoftSourceName `json:"soft_sources_available,omitempty"`
 	// OpenWindow is set (to the time, in ms since 1970) by the plugin page's "Open settings
-	// window" button: the plugin then opens the Qt settings window in the desktop session and
+	// window" button: the plugin then opens the settings window in the desktop session and
 	// clears it. Only a fixed program is started; this field can't choose what runs.
 	OpenWindow int64 `json:"open_window,omitempty"`
 	// USBReset is set by the plugin page's "Reset USB" buttons: the plugin resets that device

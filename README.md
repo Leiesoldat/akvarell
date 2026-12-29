@@ -41,24 +41,21 @@ Download from the [releases](https://github.com/Leiesoldat/akvarell/releases):
 - **`akvarell-<version>-linux-x86_64.tar.gz`**: the CoolerControl plugin and the `akvarell` CLI.
   Unpack it and, from the unpacked folder, run `sudo bash install.sh` as your normal user
   (not from a root shell: the script installs the CLI and the settings socket for you).
-- **The settings window**, as one of two AppImages (pick one):
-  - **`akvarell-settings-wayland-<version>-x86_64.AppImage`**: for Wayland desktops (KDE
-    Plasma, GNOME, ...). A newer Qt (6.8) running natively on Wayland: sharp at fractional
-    scaling (125 %, 150 %) and comes to the front when the plugin page opens it. Falls back
-    to X11 where there's no Wayland.
-  - **`akvarell-settings-x11-<version>-x86_64.AppImage`**: for X11 desktops and older systems
-    (Qt 6.2; on a Wayland desktop it runs through XWayland).
-
+- **`akvarell-settings-<version>-x86_64.AppImage`**: the settings window, for Wayland and X11.
   Put it in `~/AppImages` (or let [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever)
-  manage it there; it keeps each one updated from the releases on its own track) or
-  `~/Applications`, and make it executable. Keep just one: the plugin page's **Open Settings
-  Window** button finds it there. `QT_QPA_PLATFORM=xcb` makes the Wayland one use X11.
+  manage it there; it keeps it updated from the releases) or `~/Applications`, and make it
+  executable. The plugin page's **Open Settings Window** button finds it there.
 
-Built on Ubuntu 22.04, so they run on current Debian, Fedora (including Atomic desktops such
-as Bazzite) and Arch; every release's AppImages are started on Debian 12, Fedora and Arch
-before they're published (the Wayland one on a Wayland compositor too). They don't need
-libfuse2. Like all AppImages they use the system's OpenGL (libglvnd), Wayland and text
-libraries (harfbuzz, fontconfig), which every desktop has.
+  Up to 2.1 there were two, `-wayland-` and `-x11-`. The same new AppImage is also published
+  under those names during 2.x, so an updater that looks for them still finds it. For a new
+  download, take the one without them.
+
+It's built on Ubuntu 22.04, so it runs on current Debian, Fedora (including Atomic desktops such
+as Bazzite) and Arch; every release's AppImage is started on Debian 12, Fedora and Arch before
+it's published. It doesn't need libfuse2. It uses the system's graphics (Vulkan or OpenGL),
+Wayland and X11 libraries, which every desktop has. On a Wayland desktop,
+`env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET` in front makes it use X11; `ICED_BACKEND=tiny-skia`
+draws it without the graphics card.
 
 ### Upgrading from aquapx (1.x)
 
@@ -123,9 +120,9 @@ login`; on Bazzite, `brew install gh`). Artifacts are kept for a limited time.
 
 ```
 mkdir -p ~/AppImages && cd ~/AppImages
-run=$(gh run list -R Leiesoldat/akvarell -b test/release-2.0 -w Release -s success -L 1 \
+run=$(gh run list -R Leiesoldat/akvarell -b test/release-2.2 -w Release -s success -L 1 \
       --json databaseId -q '.[0].databaseId')
-gh run download "$run" -R Leiesoldat/akvarell -n appimage-wayland   # or appimage-x11
+gh run download "$run" -R Leiesoldat/akvarell -n appimage
 chmod +x akvarell-settings-*.AppImage
 ./akvarell-settings-*.AppImage
 ```
@@ -139,19 +136,19 @@ compiler):
 distrobox create -n akvarell -i registry.fedoraproject.org/fedora-toolbox
 distrobox enter akvarell
 # inside the distrobox, in your akvarell checkout (your home folder is shared):
-sudo dnf install -y cmake gcc-c++ qt6-qtbase-devel
-cd ui-qt
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-distrobox-export --bin "$(pwd)/build/akvarell-settings-qt" --export-path ~/.local/bin
-cmake --install build --component desktop --prefix ~/.local   # menu entry and icon
+sudo dnf install -y cargo gcc
+cd ui-iced
+cargo build --release
 exit
+# on the host, in ui-iced: the program, its menu entry and its icon
+install -Dm755 target/release/akvarell-settings ~/.local/bin/akvarell-settings
+install -Dm644 akvarell-settings.desktop ~/.local/share/applications/akvarell-settings.desktop
+install -Dm644 icons/akvarell-settings.svg ~/.local/share/icons/hicolor/scalable/apps/akvarell-settings.svg
 ```
 
-Then run `akvarell-settings-qt` from the host (it starts inside the distrobox with its Qt), or use
-the plugin page's button. Rebuild after `git pull` with the two `cmake` lines; the exported
-command picks up the new build. A local build and the AppImage can be installed side by side:
-each has its own menu entry and icon. More in [ui-qt/README.md](ui-qt/README.md).
+Then start **Akvarell Settings** from the menu, or use the plugin page's button (it takes an
+AppImage first if there's one too). After `git pull`, build again and repeat the first `install`
+line. More in [ui-iced/README.md](ui-iced/README.md).
 
 ### Device access
 
@@ -264,7 +261,7 @@ RGBpx LED), LEAKSHIELD and Farbwerk. Start it from the menu, or with the **Open 
 Window** button on Akvarell's plugin page in CoolerControl.
 
 - **Select LED mode**: aquasuite's list with each mode's description and an animated preview;
-  the gear next to the mode name opens it.
+  the LED ring next to the mode name opens it.
 - **Effect settings** as in aquasuite: speed, direction and other switches, colors and color
   lists, data source and range, Attenuation, limits and bar ends.
 - **Set here**: while on, the window sets the output and CoolerControl's lighting setting for
@@ -592,7 +589,7 @@ tested.
 ## Roadmap
 
 **1.0**: the D5 Next, LEAKSHIELD and Farbwerk as above, tested on hardware; the settings window
-as two AppImages (X11 and Wayland).
+as two AppImages (X11 and Wayland, up to 2.1).
 
 **1.1**: software sensors fed by the plugin (D5 Next and Farbwerk), System Load
 (CPU) and Gaming Load (GPU) with their own colors, the LED row and range bar as aquasuite shows
@@ -610,7 +607,8 @@ and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.m
 readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms, with a sensor
 for CoolerControl's alerts. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.2** (planned): the settings window rewritten from Qt6 to iced (Rust).
+**2.2**: the settings window rewritten from Qt6 to iced (Rust), as one AppImage for Wayland and X11.
+See [CHANGELOG.md](CHANGELOG.md).
 
 **Waiting for CoolerControl**: the plugin making the alert on the LEAKSHIELD's alarms by itself. It
 depends on CoolerControl's planned way of granting plugins an access token. Also installing
