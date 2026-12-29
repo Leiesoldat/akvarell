@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Akvarell</vendor>
+  <vendor_url>https://github.com/Leiesoldat/akvarell</vendor_url>
+  <!-- The settings window changing the LEAKSHIELD's alarms, also by restoring a backup
+       (internal/service/approve.go). auth_admin, not auth_admin_keep: each password is for the
+       changes in the message only, so no other program can use it for changes of its own. -->
+  <action id="io.github.leiesoldat.akvarell.leakshield-alarms">
+    <description>Change the LEAKSHIELD's alarms</description>
+    <message>Akvarell wants to change the LEAKSHIELD's alarms: $(changes)</message>
+    <icon_name>akvarell-settings</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

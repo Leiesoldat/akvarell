@@ -19,6 +19,7 @@ changed here is saved, into the plugin's current settings, so it can run next to
 | `src/canvases.rs` | The drawn controls: color wheel, brightness, LED row, temperature and range bars, fading curve |
 | `src/color.rs` | Colors and how the Farbwerk blends them |
 | `src/softsensors.rs` | The Software sensors tabs |
+| `src/alarms.rs` | The LEAKSHIELD's Alarms tab; the plugin has the desktop ask for a password |
 | `src/backups.rs` | The Backups tab |
 | `src/themes.rs` | Color themes; the choice is kept where the Qt window had it |
 

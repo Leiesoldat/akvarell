@@ -41,9 +41,10 @@ type uiRequest struct {
 	Settings *aqua.Settings `json:"settings,omitempty"`
 	Device   string         `json:"device,omitempty"`  // "usb_reset": an aqua.USBDevices key
 	Backup   *aqua.BackupOp `json:"backup,omitempty"`  // "backup"
-	Changes  []string       `json:"changes,omitempty"` // "alarms_set" (the page only)
+	Changes  []string       `json:"changes,omitempty"` // "alarms_set"
 
-	by string // who sent it, for the plugin log: "page", or "" for a settings window
+	by   string  // who sent it, for the plugin log: "page", or "" for a settings window
+	peer *uiPeer // the program that sent it over the settings socket
 }
 
 // uiDevice is a device the settings window's "Reset USB" menu lists.
@@ -101,7 +102,7 @@ type uiResponse struct {
 	Log    []string           `json:"log,omitempty"`
 	Host   *uiHost            `json:"host,omitempty"`
 	Window *aqua.WindowResult `json:"window,omitempty"`
-	// Alarms answers the page's "alarms" and "alarms_set"; LSStatus comes with "readings".
+	// Alarms answers "alarms" and "alarms_set"; LSStatus comes with "get" and "readings".
 	Alarms   []pageAlarm `json:"alarms,omitempty"`
 	LSStatus *pageStatus `json:"ls_status,omitempty"`
 }
@@ -150,6 +151,7 @@ func (s *Server) serveUIConn(c net.Conn, settingsPath string) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	enc := json.NewEncoder(c)
+	peer := peerOf(c)
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(line) > 1<<20 {
@@ -164,8 +166,26 @@ func (s *Server) serveUIConn(c net.Conn, settingsPath string) {
 			_ = enc.Encode(uiResponse{Error: "bad request: " + err.Error()})
 			continue
 		}
+		req.peer = peer
 		_ = enc.Encode(s.handleUI(req, settingsPath))
 	}
+}
+
+// approver is who approves the request's changes to the LEAKSHIELD's alarms: nobody has to for
+// the page's, the user with a password for the socket's.
+func (r uiRequest) approver() approver {
+	if r.by == "page" {
+		return nil
+	}
+	return func(changes []string) error { return approveAlarms(r.peer, changes) }
+}
+
+func (s *Server) alarms(req uiRequest, approve approver) uiResponse {
+	ls := s.getLS()
+	if ls == nil {
+		return uiResponse{Error: "The LEAKSHIELD isn't connected, or wasn't when the plugin started."}
+	}
+	return alarmsReply(ls, req, approve)
 }
 
 func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
@@ -177,7 +197,7 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		}
 		resp := uiResponse{OK: true, Settings: &st, Readings: uiReadings(), Blend: s.activeBlends(), Outputs: aqua.Outputs(),
 			Devices: uiDevices(), CoolerControl: s.ccLightingSettings(), SoftSources: aqua.SoftSensorSources(),
-			SoftFed: uiSoftFed(), FarbwerkLoads: aqua.FarbwerkLoadSensors()}
+			SoftFed: uiSoftFed(), FarbwerkLoads: aqua.FarbwerkLoadSensors(), LSStatus: leakshieldStatus()}
 		if b := s.cachedBrightness(); b >= 0 {
 			resp.D5BrightnessNow = &b
 		}
@@ -192,8 +212,10 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		if req.Backup != nil {
 			op = *req.Backup
 		}
-		rep := s.backupDo(op)
+		rep := s.backupDo(op, req.approver())
 		return uiResponse{OK: true, Backup: &rep}
+	case "alarms", "alarms_set": // the page's come with their own approval (handlePage)
+		return s.alarms(req, req.approver())
 	case "usb_reset":
 		if err := s.resetUSB(req.Device); err != nil {
 			return uiResponse{Error: err.Error()}

@@ -1,10 +1,10 @@
 package service
 
-// The LEAKSHIELD's alarms on the plugin page: "alarms" reads their settings from the device,
-// "alarms_set" changes some of them. Only the page has these, behind CoolerControl's sign-in,
-// not the settings socket: any program of the desktop user's can use that one, and switching
-// the leak alarms off or having them press the power switch shouldn't be up to it. (The CLI
-// needs sudo for the same.)
+// The LEAKSHIELD's alarms on the plugin page and in the settings window: "alarms" reads their
+// settings from the device, "alarms_set" changes some of them. The page is behind CoolerControl's
+// sign-in. The window's socket can be used by any program of the desktop user's, and switching
+// the leak alarms off or having them press the power switch shouldn't be up to it, so there every
+// change needs a password (approve.go). (The CLI needs sudo for the same.)
 
 import (
 	"log"
@@ -40,17 +40,34 @@ func leakshieldStatus() *pageStatus {
 type alarmDevice interface {
 	Config() ([]byte, error)
 	SetAlarms(changes []string) ([]byte, error)
+	AlarmChanges(changes []string) ([]string, error)
 }
 
-func alarmsReply(dev alarmDevice, req uiRequest) uiResponse {
+// alarmsReply answers "alarms" and "alarms_set"; a change has to be approved first, unless
+// approve is nil.
+func alarmsReply(dev alarmDevice, req uiRequest, approve approver) uiResponse {
 	var cfg []byte
 	var err error
 	if req.Op == "alarms_set" {
 		if len(req.Changes) == 0 {
 			return uiResponse{Error: "alarms_set needs changes"}
 		}
+		where := "on the Akvarell page"
+		if approve != nil {
+			where = "in the settings window, with a password"
+			what, err := dev.AlarmChanges(req.Changes)
+			if err != nil {
+				return uiResponse{Error: err.Error()}
+			}
+			if len(what) == 0 { // the device has these already
+				return alarmsReply(dev, uiRequest{Op: "alarms"}, approve)
+			}
+			if err := approve(what); err != nil {
+				return uiResponse{Error: err.Error()}
+			}
+		}
 		if cfg, err = dev.SetAlarms(req.Changes); err == nil {
-			log.Printf("LEAKSHIELD: alarm settings changed on the Akvarell page: %s", strings.Join(req.Changes, ", "))
+			log.Printf("LEAKSHIELD: alarm settings changed %s: %s", where, strings.Join(req.Changes, ", "))
 			cfg, err = dev.Config() // as the device has them now
 		}
 	} else {

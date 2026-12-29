@@ -50,11 +50,15 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - The settings window stays Qt6.
 
 ### Release 2.1 (released 2026-12-28)
-- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; on the page only, `internal/service/pagealarms.go`, not on the settings socket, which any program of the user's can use).
+- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; `internal/service/pagealarms.go`; on the page only until 2.3).
 - Active LEAKSHIELD alarms in CoolerControl (done): the read-only "Alarm Status" sensor (0 no data, 1 no alarm, 5 warning, 10 alarm), which the user makes one CoolerControl alert on.
 
 ### Release 2.2 (released 2026-12-29)
 - Settings window rewrite from Qt6 to iced (Rust), in `ui-iced/`. Done and passed on my system; the Qt window's code (`ui-qt/`) was removed on 2026-12-29 and stays in the Git history (last in 5124ce0).
+
+### Release 2.3
+- The LEAKSHIELD's alarms in the settings window (`ui-iced/src/alarms.rs`). The settings socket can be used by any program of the user's, so the plugin asks polkit for a password for each set of changes, restores included (`internal/service/approve.go`, `polkit/`).
+- The LEAKSHIELD's display: needs aquasuite captures first (`claude/display-capture-checklist.md` in the claude.ai project). It's meant to lead to the High Flow Next's display; I'm buying one.
 
 ### Release 3.0 (idea)
 - Go backend to Rust, after the iced window has proved out.

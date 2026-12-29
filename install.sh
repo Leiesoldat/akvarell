@@ -79,6 +79,21 @@ if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
 	id -u "$SUDO_USER" >"$dest/ui-owner"
 fi
 
+# The password dialog for changing the LEAKSHIELD's alarms in the settings window (polkit). Every
+# polkit reads /usr/share, which is read-only on image-based distros (Bazzite, Fedora Atomic);
+# those have polkit 126 or newer, which reads /etc too.
+policy=io.github.leiesoldat.akvarell.policy
+policy_ok=
+if command -v pkcheck >/dev/null 2>&1; then
+	for d in /usr/share/polkit-1/actions /etc/polkit-1/actions; do
+		if install -D -m 0644 "$src/polkit/$policy" "$d/$policy" 2>/dev/null; then
+			if command -v restorecon >/dev/null 2>&1; then restorecon "$d/$policy" || true; fi
+			policy_ok=1
+			break
+		fi
+	done
+fi
+
 # The settings page CoolerControl shows for the plugin (Blend, sensor and Farbwerk ranges).
 install -d -m 0755 "$dest/ui"
 # The page gets the outputs and their lighting modes (from the code) filled in by the CLI.
@@ -123,6 +138,13 @@ fi
 systemctl restart coolercontrold
 trap - EXIT
 echo "installed plugin to $dest and CLI to $cli_dest/akvarell"
+if [ -z "$policy_ok" ]; then
+	echo "polkit's password dialog couldn't be set up, so the settings window can't change the"
+	echo "LEAKSHIELD's alarms. The plugin page in CoolerControl still can."
+elif ! pkaction --action-id io.github.leiesoldat.akvarell.leakshield-alarms >/dev/null 2>&1; then
+	echo "To change the LEAKSHIELD's alarms in the settings window, restart the computer once first:"
+	echo "polkit (the password dialog) hasn't noticed its new file yet."
+fi
 if [ -n "$migrated" ]; then
 	echo "The settings window from 1.x can't talk to this plugin: get the Akvarell Settings AppImage"
 	echo "from the releases (or build ui-iced), and remove the old Aquapx Settings."

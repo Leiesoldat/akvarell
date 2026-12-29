@@ -132,8 +132,10 @@ const settingsPoll = 2 * time.Second
 func (s *Server) RunSettings(stop <-chan struct{}, path string) {
 	owner := UIOwner(filepath.Dir(path))
 	runSettings(stop, path, settingsPoll, settingsDeps{
-		wake:         s.settingsWakeCh(),
-		backup:       s.backupDo,
+		wake: s.settingsWakeCh(),
+		// Requests in config.json come from the page, through CoolerControl; the settings socket
+		// can't put one there ("set" keeps the file's own).
+		backup:       func(op aqua.BackupOp) aqua.BackupReply { return s.backupDo(op, nil) },
 		targets:      s.rangeTargets,
 		openWindow:   func() error { return launchWindow(owner) },
 		windowCopies: func() (string, []string) { return windowCopiesFor(owner) },

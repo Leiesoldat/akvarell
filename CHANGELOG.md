@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0 (in progress)
+
+### New
+- **The LEAKSHIELD's alarms in the settings window:** its tab now has Lighting and Alarms, with the
+  same settings as the plugin page. Apply lists the changes, and your desktop asks for a password
+  before they're made. An active alarm shows at the top of every tab.
+
+### Security
+- **Changes to the LEAKSHIELD's alarms from outside CoolerControl need a password.** Any program you
+  run can use the settings window's connection to the plugin, so the plugin asks polkit, and each
+  password covers only the changes named in the dialog.
+- **Restoring a backup from the settings window could change the alarms without a password.** If the
+  alarms in the backup are different, it now asks too; without the password the rest is restored
+  and the alarms stay as they are. The backups themselves can only be written by the plugin, so a
+  program could only bring back alarm settings you had before.
+
 ## 2.2.0
 
 ### New

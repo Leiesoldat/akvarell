@@ -38,9 +38,22 @@ pub struct State {
     pub ls_strips_now: Option<bool>,
     #[serde(default)]
     pub ls_brightness_now: Option<i64>,
+    /// What the LEAKSHIELD reports now (absent if it isn't known).
+    #[serde(default)]
+    pub ls_status: Option<LsStatus>,
 }
 
 /// A lighting output and the modes it has.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LsStatus {
+    /// The fill level in %.
+    #[serde(default)]
+    pub fill: f64,
+    /// The active alarms' names.
+    #[serde(default)]
+    pub active: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Output {
     pub key: String,
@@ -326,11 +339,36 @@ pub async fn usb_reset(key: String) -> Result<(), String> {
     .await
 }
 
+/// A little longer than the plugin leaves the password dialog open (approvalTime).
+const PASSWORD: Duration = Duration::from_secs(150);
+
+/// alarms reads the LEAKSHIELD's alarm settings, or changes some ("name=value") and reads them
+/// back. A change waits for the password.
+pub async fn alarms(changes: Vec<String>) -> Result<Vec<crate::alarms::Item>, String> {
+    background(move || {
+        let (req, wait) = if changes.is_empty() {
+            (json!({"op": "alarms"}), Duration::from_secs(10))
+        } else {
+            (json!({"op": "alarms_set", "changes": changes}), PASSWORD)
+        };
+        let mut v = call(&socket_path(), &req, wait)?;
+        serde_json::from_value(v["alarms"].take())
+            .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
+    })
+    .await
+}
+
 /// backup sends one of the Backups tab's requests. The devices are read and written for it.
 pub async fn backup(op: Value) -> Result<Box<crate::backups::Reply>, String> {
     background(move || {
+        // A restore that changes the LEAKSHIELD's alarms asks for the password.
+        let wait = if op["action"] == "restore" {
+            PASSWORD + Duration::from_secs(30)
+        } else {
+            Duration::from_secs(30)
+        };
         let req = json!({"op": "backup", "backup": op});
-        let mut v = call(&socket_path(), &req, Duration::from_secs(30))?;
+        let mut v = call(&socket_path(), &req, wait)?;
         serde_json::from_value(v["backup"].take())
             .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
     })

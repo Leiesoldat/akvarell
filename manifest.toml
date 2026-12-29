@@ -6,7 +6,7 @@
 id = "akvarell"
 type = "device"
 description = "Aquacomputer RGB lighting (Akvarell)"
-version = "2.2.0"
+version = "2.3.0-dev"
 url = "https://github.com/Leiesoldat/akvarell"
 address = "/run/akvarell.sock"
 # Path to the service executable. (optional)

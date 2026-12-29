@@ -27,9 +27,9 @@ func TestBackupLocationNotFromTheWindow(t *testing.T) {
 		"path":        `{"path": "` + theirs + `"}`,
 		"in a preset": `{"use_template": "mine", "templates": {"mine": {"path": "` + theirs + `"}}}`,
 	} {
-		_ = s.backupDo(aqua.BackupOp{Action: "set", Options: json.RawMessage(options)})
+		_ = s.backupDo(aqua.BackupOp{Action: "set", Options: json.RawMessage(options)}, nil)
 		s.backupRunner().Tick()
-		_ = s.backupDo(aqua.BackupOp{Action: "now"})
+		_ = s.backupDo(aqua.BackupOp{Action: "now"}, nil)
 		if ents, _ := os.ReadDir(theirs); len(ents) > 0 {
 			t.Errorf("%s: root wrote %s into a folder the window chose", name, ents[0].Name())
 		}
@@ -48,7 +48,7 @@ func TestBackupScriptsNotFromAPreset(t *testing.T) {
 	}
 	s := &Server{}
 	rep := s.backupDo(aqua.BackupOp{Action: "set", Options: json.RawMessage(
-		`{"use_template": "mine", "templates": {"mine": {"daily": 3, "pre_snapshot_script": "x.sh", "pruning_script": "y.sh"}}}`)})
+		`{"use_template": "mine", "templates": {"mine": {"daily": 3, "pre_snapshot_script": "x.sh", "pruning_script": "y.sh"}}}`)}, nil)
 	if !rep.OK || rep.Options.Daily != 3 || rep.Options.PreSnapshotScript != "" || rep.Options.PruningScript != "ok.sh" {
 		t.Errorf("ok %v %q daily %d scripts %q %q", rep.OK, rep.Error, rep.Options.Daily, rep.Options.PreSnapshotScript, rep.Options.PruningScript)
 	}

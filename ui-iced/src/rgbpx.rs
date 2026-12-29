@@ -1377,7 +1377,7 @@ const STRIPS: [Strips; 2] = [
         brightness: "ls_brightness",
         give_back: "Leave it unset",
         note: "The LEAKSHIELD's own switch and brightness, shown as it has them until they're set \
-               here. Its alarms are on the plugin's page in CoolerControl.",
+               here.",
     },
 ];
 

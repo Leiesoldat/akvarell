@@ -59,9 +59,10 @@ jobs:
       - name: Package
         run: |
           d="akvarell-${VERSION}"
-          mkdir -p "$d/bin" "$d/ui"
+          mkdir -p "$d/bin" "$d/ui" "$d/polkit"
           cp bin/akvarell-plugin bin/akvarell "$d/bin/"
           cp ui/index.html "$d/ui/"
+          cp polkit/*.policy "$d/polkit/"
           cp install.sh README.md LICENSE "$d/"
           sed "s/^version = .*/version = \"${VERSION}\"/" manifest.toml >"$d/manifest.toml"
           tar czf "${d}-linux-x86_64.tar.gz" "$d"

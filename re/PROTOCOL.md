@@ -159,6 +159,15 @@ has 0x01 while the fill level warning is active and 0x02 for the alarm; 772 chan
 it. The leak bits (0x04, 0x08) are assumed from 536. The fill level is at 71-72 (1/100 %). An
 alarm only ends some way past its trigger: at 21.3 % it was still on with the trigger at 20.48 %.
 
+## LEAKSHIELD display (not decoded yet)
+
+From the alarm captures' config reports, not from captures of the display itself: bytes 73-532 are
+ten records of 46 bytes, which fits aquasuite's ten display pages. In each, +0 differs from page to
+page (probably the template), +1 is 0x03 on nine of them and 0x01 on the last (probably when the page is
+shown: in normal operation, in standby), +2..29 hold four or so values' icons and sources (0xff =
+none), and the last 16 bytes are four u32 of 100 (probably scale factors). The brightness, page
+change, rotation and inversion settings haven't been located.
+
 ## LEAKSHIELD effects (decoded 2026-11-26)
 
 **Effect settings (decoded 2026-12-04)**: an aquasuite capture of Rotating rainbow on the

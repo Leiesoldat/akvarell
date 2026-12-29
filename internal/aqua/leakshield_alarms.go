@@ -525,3 +525,53 @@ func watchLSAlarms(stop <-chan struct{}, open func() (lsStatusSource, error), re
 
 // CheckLeakshieldConfig checks the length and CRC of a saved config report.
 func CheckLeakshieldConfig(cfg []byte) error { return lsConfig.check(cfg, len(cfg), "") }
+
+// Title is the setting's name in a sentence, with the alarm it belongs to: the labels with a
+// space in front belong to the one before them without.
+func (a LSAlarmSetting) Title() string {
+	of := ""
+	for _, s := range LSAlarmSettings {
+		if !strings.HasPrefix(s.Label, " ") {
+			of = s.Label
+		}
+		if s.Name == a.Name {
+			break
+		}
+	}
+	if of == a.Label {
+		return a.Label
+	}
+	return of + ", " + strings.TrimSpace(a.Label)
+}
+
+// lsAlarmDiff describes how the alarm settings in b differ from those in a, a line per setting.
+func lsAlarmDiff(a, b []byte) []string {
+	var out []string
+	for _, s := range LSAlarmSettings {
+		if was, is := s.Get(a), s.Get(b); was != is {
+			out = append(out, fmt.Sprintf("%s: %s → %s", s.Title(), was, is))
+		}
+	}
+	if len(out) == 0 && !slices.Equal(ownedBytes(a, lsAlarmOwned), ownedBytes(b, lsAlarmOwned)) {
+		out = []string{"details that aren't shown (such as the shortcut kept for an action that's off)"}
+	}
+	return out
+}
+
+// AlarmChanges describes what SetAlarms(changes) would change on the device now, or why it
+// can't. Nothing is written.
+func (l *Leakshield) AlarmChanges(changes []string) ([]string, error) {
+	cfg, err := l.Config()
+	if err != nil {
+		return nil, err
+	}
+	return lsAlarmChanges(cfg, changes)
+}
+
+func lsAlarmChanges(cfg []byte, changes []string) ([]string, error) {
+	to := slices.Clone(cfg)
+	if err := lsSetAlarms(to, changes); err != nil {
+		return nil, err
+	}
+	return lsAlarmDiff(cfg, to), nil
+}

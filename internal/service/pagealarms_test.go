@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +22,7 @@ func (f *fakeAlarms) SetAlarms(changes []string) ([]byte, error) {
 
 func TestAlarmsReply(t *testing.T) {
 	f := &fakeAlarms{cfg: make([]byte, 1000)}
-	got := alarmsReply(f, uiRequest{Op: "alarms"})
+	got := alarmsReply(f, uiRequest{Op: "alarms"}, nil)
 	if !got.OK || len(got.Alarms) != len(aqua.LSAlarmSettings) || f.set != nil {
 		t.Fatalf("alarms: %+v, set %v", got, f.set)
 	}
@@ -34,24 +33,56 @@ func TestAlarmsReply(t *testing.T) {
 			t.Errorf("%+v", a)
 		}
 	}
-	if got = alarmsReply(f, uiRequest{Op: "alarms_set", Changes: []string{"leak=on"}}); !got.OK || len(f.set) != 1 {
+	if got = alarmsReply(f, uiRequest{Op: "alarms_set", Changes: []string{"leak=on"}}, nil); !got.OK || len(f.set) != 1 {
 		t.Errorf("set: %+v, %v", got, f.set)
 	}
-	if got = alarmsReply(f, uiRequest{Op: "alarms_set"}); got.OK {
+	if got = alarmsReply(f, uiRequest{Op: "alarms_set"}, nil); got.OK {
 		t.Error("alarms_set without changes")
 	}
 	f.err = errors.New("off the bus")
-	if got = alarmsReply(f, uiRequest{Op: "alarms_set", Changes: []string{"leak=on"}}); got.OK || got.Error == "" {
+	if got = alarmsReply(f, uiRequest{Op: "alarms_set", Changes: []string{"leak=on"}}, nil); got.OK || got.Error == "" {
 		t.Errorf("error lost: %+v", got)
 	}
 }
 
-// Any program of the desktop user's can use the settings socket, so the alarms aren't on it.
-func TestAlarmsNotOnTheSettingsSocket(t *testing.T) {
-	for _, op := range []string{"alarms", "alarms_set"} {
-		got := New().handleUI(uiRequest{Op: op, Changes: []string{"leak=off"}}, filepath.Join(t.TempDir(), "config.json"))
-		if got.OK || !strings.Contains(got.Error, "unknown op") {
-			t.Errorf("%s: %+v", op, got)
-		}
+func (f *fakeAlarms) AlarmChanges(changes []string) ([]string, error) {
+	if len(changes) == 1 && changes[0] == "leak=same" {
+		return nil, f.err
+	}
+	return []string{"described: " + strings.Join(changes, ",")}, f.err
+}
+
+// Any program of the desktop user's can use the settings socket, so a change there is only made
+// once it's approved, and the approval is asked for exactly that change.
+func TestAlarmsNeedApprovalOnTheSettingsSocket(t *testing.T) {
+	var asked []string
+	var answer error
+	approve := func(changes []string) error { asked = append(asked, changes...); return answer }
+	f := &fakeAlarms{cfg: make([]byte, 1000)}
+	set := uiRequest{Op: "alarms_set", Changes: []string{"leak=off"}}
+
+	answer = errors.New("the password dialog was closed")
+	if got := alarmsReply(f, set, approve); got.OK || f.set != nil || !strings.Contains(got.Error, "the password dialog was closed") {
+		t.Errorf("not approved: %+v, set %v", got, f.set)
+	}
+	answer = nil
+	if got := alarmsReply(f, set, approve); !got.OK || len(f.set) != 1 || f.set[0] != "leak=off" {
+		t.Errorf("approved: %+v, set %v", got, f.set)
+	}
+	if len(asked) != 2 || asked[1] != "described: leak=off" {
+		t.Errorf("asked for %q", asked)
+	}
+	// Reading them needs no password, and neither does a change that isn't one: nothing is written.
+	alarmsReply(f, uiRequest{Op: "alarms"}, approve)
+	if got := alarmsReply(f, uiRequest{Op: "alarms_set", Changes: []string{"leak=same"}}, approve); !got.OK {
+		t.Errorf("no change: %+v", got)
+	}
+	if len(asked) != 2 || len(f.set) != 1 {
+		t.Errorf("asked %q, set %q", asked, f.set)
+	}
+	// If the device can't be read, nobody could say what's being approved.
+	f.err = errors.New("off the bus")
+	if got := alarmsReply(f, set, approve); got.OK || len(asked) != 2 || len(f.set) != 1 {
+		t.Errorf("unreadable: %+v", got)
 	}
 }

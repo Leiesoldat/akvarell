@@ -201,11 +201,7 @@ func (s *Server) handlePage(req uiRequest, settingsPath string) uiResponse {
 	case "readings": // polled while the page is open: only what's read without the devices' configs
 		return uiResponse{OK: true, Readings: uiReadings(), SoftFed: uiSoftFed(), LSStatus: leakshieldStatus()}
 	case "alarms", "alarms_set":
-		ls := s.getLS()
-		if ls == nil {
-			return uiResponse{Error: "The LEAKSHIELD isn't connected, or wasn't when the plugin started."}
-		}
-		return alarmsReply(ls, req)
+		return s.alarms(req, nil) // signed in to CoolerControl
 	case "log":
 		return uiResponse{OK: true, Log: PluginLog.Lines(1000)}
 	case "host":

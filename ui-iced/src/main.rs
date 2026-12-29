@@ -1,5 +1,6 @@
 //! Akvarell Settings: the settings window, a tab per device and the backups. It talks to the
 //! plugin over its settings socket (plugin.rs).
+mod alarms;
 mod backups;
 mod canvases;
 mod color;
@@ -74,6 +75,8 @@ const TABS: [(Tab, &str); 4] = [
     (Tab::Backups, "Backups"),
 ];
 const D5_TABS: [(usize, &str); 3] = [(0, "Pump ring"), (1, "RGBpx LED"), (2, "Software sensors")];
+const LS_TABS: [(usize, &str); 2] = [(0, "Lighting"), (LS_ALARMS, "Alarms")];
+const LS_ALARMS: usize = 1;
 const FW_TABS: [(usize, &str); 5] = [
     (0, "RGB Output 1"),
     (1, "RGB Output 2"),
@@ -109,10 +112,12 @@ struct App {
     rgbpx: Option<rgbpx::Outputs>,
     farbwerk: Option<farbwerk::Outputs>,
     backups: backups::Backups,
+    alarms: alarms::Alarms,
     start: Instant,
     now: Instant,
     tab: Tab,
     d5_tab: usize,
+    ls_tab: usize,
     fw_tab: usize,
     theme: themes::Choice,
     status: Status,
@@ -149,6 +154,7 @@ enum Msg {
     Settle,
     Show(Tab),
     ShowD5(usize),
+    ShowLs(usize),
     ShowFw(usize),
     Theme(themes::Choice),
     Reload,
@@ -158,6 +164,7 @@ enum Msg {
     Pick(Device, usize, String),
     Light(Output, parts::Msg),
     Backups(backups::Msg),
+    Alarms(alarms::Msg),
     /// Of the device output n is on.
     Strips(usize, bool),
     /// None: not set here.
@@ -187,10 +194,12 @@ impl App {
             rgbpx: None,
             farbwerk: None,
             backups: backups::Backups::default(),
+            alarms: alarms::Alarms::default(),
             start: Instant::now(),
             now: Instant::now(),
             tab: Tab::D5Next,
             d5_tab: 0,
+            ls_tab: 0,
             fw_tab: 0,
             theme: themes::saved(),
             status: Status::default(),
@@ -270,6 +279,30 @@ impl App {
         }
     }
 
+    fn alarms(&mut self, m: alarms::Msg) -> Task<Msg> {
+        match self.alarms.update(m) {
+            alarms::Then::Nothing => Task::none(),
+            alarms::Then::Read => Task::perform(plugin::alarms(vec![]), |r| {
+                Msg::Alarms(alarms::Msg::Read(r))
+            }),
+            alarms::Then::Apply(changes) => Task::perform(plugin::alarms(changes), |r| {
+                Msg::Alarms(alarms::Msg::Applied(r))
+            }),
+        }
+    }
+
+    fn alarms_shown(&self) -> bool {
+        self.tab == Tab::Leakshield && self.ls_tab == LS_ALARMS
+    }
+
+    /// read_alarms reads them again if their tab is open: they aren't in what's refreshed.
+    fn read_alarms(&mut self) -> Task<Msg> {
+        if self.alarms_shown() {
+            return self.alarms(alarms::Msg::Refresh);
+        }
+        Task::none()
+    }
+
     /// check_focus asks whether the box being typed in still has the focus.
     fn check_focus(&self) -> Task<Msg> {
         let px = self.rgbpx.as_ref().and_then(rgbpx::Outputs::typing);
@@ -294,7 +327,7 @@ impl App {
     fn shown(&self) -> Option<Output> {
         match self.tab {
             Tab::D5Next if self.d5_tab < 2 => Some(Output::Rgbpx(self.d5_tab)),
-            Tab::Leakshield => Some(Output::Rgbpx(rgbpx::LEAKSHIELD)),
+            Tab::Leakshield if self.ls_tab == 0 => Some(Output::Rgbpx(rgbpx::LEAKSHIELD)),
             Tab::Farbwerk if self.fw_tab < 4 => Some(Output::Farbwerk(self.fw_tab)),
             _ => None,
         }
@@ -343,6 +376,9 @@ impl App {
         };
         if self.content <= 0.0 || self.viewport <= 0.0 {
             return Task::none();
+        }
+        if self.alarms_shown() && self.alarms.has_bar() {
+            return Task::none(); // the bar takes its room from the tab, so Apply stays on the screen
         }
         if self.state.is_none() && !self.status.error {
             return Task::none(); // the first answer is about to fill the tab
@@ -419,8 +455,14 @@ impl App {
                     let ask = self.backups.refresh();
                     then = self.backup(ask);
                 }
-                return Task::batch([self.edit(edits), then]);
+                return Task::batch([self.edit(edits), then, self.read_alarms()]);
             }
+            Msg::ShowLs(i) => {
+                let edits = self.typed();
+                self.ls_tab = i;
+                return Task::batch([self.edit(edits), self.read_alarms()]);
+            }
+            Msg::Alarms(m) => return self.alarms(m),
             Msg::ShowD5(i) => {
                 let edits = self.typed();
                 self.d5_tab = i;
@@ -447,7 +489,8 @@ impl App {
                     let ask = self.backups.refresh();
                     then = self.backup(ask);
                 }
-                return Task::batch([self.load(), then]);
+                let _ = self.alarms.update(alarms::Msg::Discard);
+                return Task::batch([self.load(), then, self.read_alarms()]);
             }
             Msg::Loaded(turn, r) => {
                 if turn != self.turn {
@@ -648,9 +691,23 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Msg> {
-        let mut page = Column::new().push(tab_bar(&TABS, self.tab, Msg::Show));
+        let now = self.state.as_ref().and_then(|s| s.ls_status.as_ref());
+        let alarm = now.filter(|s| !s.active.is_empty()).map(|s| {
+            let what = s.active.join(", ");
+            container(text(format!(
+                "⚠ LEAKSHIELD: {what} (fill level {:.1} %)",
+                s.fill
+            )))
+            .width(Fill)
+            .padding([8, 16])
+            .style(container::danger)
+        });
+        let mut page = Column::new()
+            .push(alarm)
+            .push(tab_bar(&TABS, self.tab, Msg::Show));
         match self.tab {
             Tab::D5Next => page = page.push(tab_bar(&D5_TABS, self.d5_tab, Msg::ShowD5)),
+            Tab::Leakshield => page = page.push(tab_bar(&LS_TABS, self.ls_tab, Msg::ShowLs)),
             Tab::Farbwerk => page = page.push(tab_bar(&FW_TABS, self.fw_tab, Msg::ShowFw)),
             _ => {}
         }
@@ -661,6 +718,10 @@ impl App {
         ];
         page = page
             .push(sensor(scrollable(tab).width(Fill).height(Fill)).on_resize(Msg::ViewportSize));
+        if self.alarms_shown() {
+            let bar = self.alarms.bar(now);
+            page = page.push(bar.map(|b| container(b.map(Msg::Alarms)).padding([8, 16])));
+        }
         let page = page.push(rule::horizontal(1)).push(self.bottom_bar());
         let page = sensor(page).on_resize(Msg::PageSize);
         match &self.dialog {
@@ -690,6 +751,9 @@ impl App {
         match self.tab {
             Tab::D5Next if self.d5_tab == 2 => soft(Device::D5Next),
             Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
+            Tab::Leakshield if self.ls_tab == LS_ALARMS => {
+                self.alarms.view(st.ls_status.as_ref()).map(Msg::Alarms)
+            }
             _ if self.shown().is_some() => self.light_view(st),
             Tab::Backups => self.backups.view().map(Msg::Backups),
             _ => space().into(),
@@ -820,7 +884,8 @@ impl App {
                     "The plugin takes a backup of how things are now first, so this can be undone. \
                      Akvarell's settings and the devices' lighting, effects, ranges, brightness \
                      and Strips go back to the backup. The D5 Next's pump and fan settings stay as \
-                     they are."
+                     they are. If the LEAKSHIELD's alarms are different in the backup, your desktop \
+                     asks for your password; without it they stay as they are."
                 ),
                 row![
                     button("Restore").on_press(Msg::Backups(backups::Msg::Restore)),
