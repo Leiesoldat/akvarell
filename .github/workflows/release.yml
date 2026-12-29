@@ -115,12 +115,6 @@ jobs:
             AppDir "$out"
           sha256sum "$out" >"$out.sha256"
           test -f "$out.zsync"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            for old in x11 wayland; do
-              cp "$out" "akvarell-settings-$old-${VERSION}-x86_64.AppImage"
-              cp "$out.zsync" "akvarell-settings-$old-${VERSION}-x86_64.AppImage.zsync"
-            done
-          fi
           ls -l akvarell-settings-*
       - uses: actions/upload-artifact@v4
         with:
@@ -205,6 +199,18 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # The settings window under its two old names as well (see the top of this file). Their .zsync
+      # files name the new one, which is the same file.
+      - name: Old names of the settings window
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cd dist
+          new="akvarell-settings-${VERSION}-x86_64.AppImage"
+          for old in x11 wayland; do
+            cp "$new" "akvarell-settings-$old-${VERSION}-x86_64.AppImage"
+            cp "$new.zsync" "akvarell-settings-$old-${VERSION}-x86_64.AppImage.zsync"
+          done
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
