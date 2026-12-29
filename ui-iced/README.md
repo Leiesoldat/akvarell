@@ -5,7 +5,8 @@ The settings window for Release 2.2, rewritten from Qt6 to Rust with
 this one can do everything it does.
 
 **In it so far:** the window (tabs, theme, status line, Reload, Reset USB, height that follows the
-tab), the Farbwerk's four outputs and the Software sensors tabs. The other tabs say that they
+tab), the D5 Next's pump ring and RGBpx LED with all effects, the Farbwerk's four outputs and the
+Software sensors tabs. The other tabs say that they
 aren't there yet.
 
 It talks to the plugin over the same settings socket as the Qt window and **really changes
@@ -16,8 +17,11 @@ next to the Qt window or the plugin page.
 |---|---|
 | `src/main.rs` | The window: tabs, bottom bar, dialogs, saving, fitting the height |
 | `src/plugin.rs` | The settings socket |
+| `src/parts.rs` | What the lighting panels share: header, color section, boxes to type in, mode tiles |
+| `src/rgbpx.rs` | The D5 Next's outputs: aquasuite's effects, built from the plugin's descriptions |
+| `src/preview.rs` | LED previews of the effects |
 | `src/farbwerk.rs` | The Farbwerk's outputs: mode, colors, temperature range, options |
-| `src/canvases.rs` | The drawn controls: color wheel, brightness, LED row, temperature bar, fading curve |
+| `src/canvases.rs` | The drawn controls: color wheel, brightness, LED row, temperature and range bars, fading curve |
 | `src/color.rs` | Colors and how the Farbwerk blends them |
 | `src/softsensors.rs` | The Software sensors tabs |
 | `src/themes.rs` | Color themes; the choice is shared with the Qt window |
@@ -51,6 +55,9 @@ install -Dm644 ui-qt/akvarell-settings.svg ~/.local/share/icons/hicolor/scalable
 ```
 
 ## Tests
+
+`tests/effects.json` has settings for every effect with what the plugin page saves for them; the
+window must save the same.
 
 `cargo test`, also run by CI with `cargo fmt --check` and `cargo clippy`.
 

@@ -550,6 +550,225 @@ pub fn temp_bar<'a, M: 'a>(
     .into()
 }
 
+// --- Range bar
+
+/// A bar from lo to hi in the colors of an effect's ranges, with a handle at each limit between
+/// them and a mark at the reading. A click selects the range there.
+pub struct Ranges {
+    pub lo: i64,
+    pub hi: i64,
+    pub limits: Vec<i64>,
+    /// The range being edited, underlined.
+    pub selected: Option<usize>,
+    pub reading: Option<f64>,
+    /// The bar's colors from lo to hi.
+    pub colors: Vec<Rgb>,
+    pub on: bool,
+}
+
+struct RangeBar<M> {
+    r: Ranges,
+    select: fn(usize) -> M,
+    limit: fn(usize, f64) -> M,
+}
+
+impl<M> RangeBar<M> {
+    fn x(&self, v: f64, w: f32) -> f32 {
+        let span = (self.r.hi - self.r.lo).max(1) as f64;
+        PAD + (w - 2.0 * PAD) * ((v - self.r.lo as f64) / span).clamp(0.0, 1.0) as f32
+    }
+    fn near(&self, x: f32, w: f32) -> Option<usize> {
+        // The last one first: where handles lie on each other, it can still go up.
+        (0..self.r.limits.len())
+            .rev()
+            .find(|i| (x - self.x(self.r.limits[*i] as f64, w)).abs() <= 11.0)
+    }
+}
+
+impl<M> Program<M> for RangeBar<M> {
+    type State = Option<usize>;
+
+    fn update(
+        &self,
+        drag: &mut Option<usize>,
+        ev: &Event,
+        b: Rectangle,
+        cur: Cursor,
+    ) -> Option<Action<M>> {
+        if !self.r.on {
+            return None;
+        }
+        let r = &self.r;
+        let value = |x: f32| {
+            let part = ((x - PAD) / (b.width - 2.0 * PAD)).clamp(0.0, 1.0);
+            r.lo + (f64::from(part) * (r.hi - r.lo) as f64).round() as i64
+        };
+        match mouse_event(ev, b, cur)? {
+            Mouse::Down(p) => {
+                *drag = self.near(p.x, b.width);
+                if drag.is_some() {
+                    return Some(Action::request_redraw().and_capture());
+                }
+                let v = value(p.x);
+                let range = r.limits.iter().filter(|l| v >= **l).count();
+                Some(Action::publish((self.select)(range)).and_capture())
+            }
+            Mouse::Move(p) => {
+                let i = (*drag)?;
+                // It stays between its neighbors.
+                let lo = if i > 0 { r.limits[i - 1] } else { r.lo };
+                let hi = r.limits.get(i + 1).copied().unwrap_or(r.hi);
+                let v = value(p.x).max(lo).min(hi);
+                if Some(&v) == r.limits.get(i) {
+                    return Some(Action::capture());
+                }
+                Some(Action::publish((self.limit)(i, v as f64)).and_capture())
+            }
+            Mouse::Up => drag.take().map(|_| Action::request_redraw()),
+        }
+    }
+
+    fn draw(
+        &self,
+        drag: &Option<usize>,
+        rend: &Renderer,
+        theme: &Theme,
+        b: Rectangle,
+        _: Cursor,
+    ) -> Vec<Geometry> {
+        let mut f = Frame::new(rend, b.size());
+        let r = &self.r;
+        let w = b.width - 2.0 * PAD;
+        let ends = [(PAD, r.colors.first()), (PAD + w, r.colors.last())];
+        for (x, c) in ends {
+            let c = c.copied().unwrap_or(color::DARK).color();
+            f.fill(&Path::circle(Point::new(x, 15.0), 7.0), c);
+        }
+        let n = r.colors.len();
+        let slice = w / n.max(1) as f32;
+        for (i, c) in r.colors.iter().enumerate() {
+            f.fill_rectangle(
+                Point::new(PAD + i as f32 * slice, 8.0),
+                Size::new(if i + 1 < n { slice + 0.5 } else { slice }, 14.0),
+                c.color(),
+            );
+        }
+        let pal = theme.extended_palette();
+        let limit = |i: usize| r.limits.get(i).map_or(r.hi as f64, |l| *l as f64);
+        if let Some(i) = r.selected {
+            let from = if i > 0 { limit(i - 1) } else { r.lo as f64 };
+            let (path, stroke) = line(
+                Point::new(self.x(from, b.width), 27.0),
+                Point::new(self.x(limit(i), b.width), 27.0),
+                pal.primary.base.color,
+                3.0,
+            );
+            f.stroke(&path, stroke);
+        }
+        let text = theme.palette().text;
+        if let Some(v) = r.reading {
+            let x = self.x(v, b.width);
+            let (path, stroke) = line(Point::new(x, 1.0), Point::new(x, 24.0), text, 2.0);
+            f.stroke(&path, stroke);
+        }
+        for l in &r.limits {
+            let c = Path::circle(Point::new(self.x(*l as f64, b.width), 15.0), 7.0);
+            f.fill(&c, Color::from_rgba8(40, 40, 40, 0.8));
+            f.stroke(
+                &c,
+                Stroke::default().with_color(Color::WHITE).with_width(2.0),
+            );
+        }
+        if let Some(l) = drag.and_then(|i| r.limits.get(i)) {
+            f.fill_text(Text {
+                content: l.to_string(),
+                position: Point::new(self.x(*l as f64, b.width).clamp(14.0, b.width - 14.0), 38.0),
+                color: text,
+                size: Pixels(12.0),
+                align_x: Alignment::Center,
+                align_y: Vertical::Center,
+                ..Text::default()
+            });
+        }
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(
+        &self,
+        drag: &Option<usize>,
+        b: Rectangle,
+        cur: Cursor,
+    ) -> mouse::Interaction {
+        let over = cur.position_in(b);
+        if !self.r.on || (over.is_none() && drag.is_none()) {
+            mouse::Interaction::default()
+        } else if drag.is_some() || over.is_some_and(|p| self.near(p.x, b.width).is_some()) {
+            mouse::Interaction::ResizingHorizontally
+        } else {
+            mouse::Interaction::Pointer
+        }
+    }
+}
+
+pub fn range_bar<'a, M: 'a>(
+    r: Ranges,
+    select: fn(usize) -> M,
+    limit: fn(usize, f64) -> M,
+) -> Element<'a, M> {
+    Canvas::new(RangeBar { r, select, limit })
+        .width(Fill)
+        .height(46)
+        .into()
+}
+
+// --- Reading bar
+
+/// Where a reading is between the values for 0 % and 100 %.
+struct ReadingBar {
+    from: f64,
+    to: f64,
+    reading: Option<f64>,
+}
+
+impl<M> Program<M> for ReadingBar {
+    type State = ();
+
+    fn draw(&self, _: &(), r: &Renderer, theme: &Theme, b: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(r, b.size());
+        let v = self.reading.unwrap_or(0.0);
+        let lo = self.from.min(v).min(0.0);
+        let hi = (self.to * 1.25).max(v).max(lo + 1.0);
+        let x = |v: f64| b.width * ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
+        let pal = theme.extended_palette();
+        let mut part = |from: f32, to: f32, color: Color| {
+            let size = Size::new((to - from).max(0.0), 6.0);
+            let bar =
+                Path::rounded_rectangle(Point::new(from, 5.0), size, border::Radius::from(3.0));
+            f.fill(&bar, color);
+        };
+        part(0.0, b.width, pal.background.strong.color);
+        part(x(self.from), x(self.to), pal.primary.base.color);
+        if let Some(v) = self.reading {
+            let x = x(v).clamp(1.0, b.width - 1.0);
+            let (path, stroke) = line(
+                Point::new(x, 0.0),
+                Point::new(x, 16.0),
+                theme.palette().text,
+                2.0,
+            );
+            f.stroke(&path, stroke);
+        }
+        vec![f.into_geometry()]
+    }
+}
+
+pub fn reading_bar<'a, M: 'a>(from: f64, to: f64, reading: Option<f64>) -> Element<'a, M> {
+    Canvas::new(ReadingBar { from, to, reading })
+        .width(Fill)
+        .height(16)
+        .into()
+}
+
 // --- Fading curve
 
 /// The top of the curve: 100 %.

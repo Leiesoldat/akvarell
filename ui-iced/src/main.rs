@@ -1,10 +1,13 @@
 //! Akvarell Settings in iced (Release 2.2), growing into the replacement for the Qt window in
 //! ui-qt/. Done so far: the window itself (tabs, theme, status line, Reload, Reset USB), the
-//! Farbwerk's outputs and the Software sensors tabs.
+//! D5 Next, the Farbwerk and the Software sensors tabs.
 mod canvases;
 mod color;
 mod farbwerk;
+mod parts;
 mod plugin;
+mod preview;
+mod rgbpx;
 mod softsensors;
 mod themes;
 
@@ -17,13 +20,14 @@ use iced::widget::{
 use iced::{
     Center, Color, Element, Event, Fill, Size, Subscription, Task, Theme, event, mouse, window,
 };
+use serde_json::Value;
 use softsensors::Device;
 use std::time::{Duration, Instant};
 
-const MODE_LIST: &str = "modes";
+const LIST: &str = "list";
 const APP_ID: &str = "akvarell-settings-iced";
-const WIDTH: f32 = 900.0;
-const MIN: Size = Size::new(860.0, 320.0);
+const WIDTH: f32 = 1052.0; // the Qt window's
+const MIN: Size = Size::new(960.0, 320.0);
 /// Like aquasuite, changes apply on their own shortly after the last one.
 const APPLY_DELAY: Duration = Duration::from_secs(2);
 /// On its own the window takes at most this much of the display's height; a longer tab scrolls.
@@ -37,7 +41,23 @@ const TITLE_BAR: f32 = 40.0;
 const ECHO: Duration = Duration::from_secs(1);
 /// How often the LED rows are redrawn: the Farbwerk's modes change slowly.
 const FRAME: Duration = Duration::from_millis(100);
+const D5_FRAME: Duration = Duration::from_millis(50);
 const SETTLE: Duration = Duration::from_millis(150);
+
+/// A lighting output by its number on the device.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Output {
+    D5(usize),
+    Farbwerk(usize),
+}
+const OUTPUT_NAMES: [&str; 6] = [
+    "D5 Next pump ring",
+    "D5 Next RGBpx LED",
+    "Farbwerk RGB Output 1",
+    "Farbwerk RGB Output 2",
+    "Farbwerk RGB Output 3",
+    "Farbwerk RGB Output 4",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tab {
@@ -69,8 +89,10 @@ struct Status {
 
 /// The dialog shown over the window, if any.
 enum Dialog {
-    /// The mode list of a Farbwerk output (0-3).
-    FarbwerkMode(usize),
+    /// The mode list of a lighting output.
+    Mode(Output),
+    /// The data sources for a D5 Next output's effect.
+    Source(usize),
     ResetUsb,
     /// A device came back from its reset: how to help CoolerControl along.
     ResetDone(String),
@@ -81,6 +103,7 @@ enum Dialog {
 struct App {
     id: Option<window::Id>,
     state: Option<plugin::State>,
+    d5: Option<rgbpx::Outputs>,
     farbwerk: Option<farbwerk::Outputs>,
     start: Instant,
     now: Instant,
@@ -129,7 +152,10 @@ enum Msg {
     Refresh,
     Refreshed(Result<plugin::State, String>),
     Pick(Device, usize, String),
-    Farbwerk(usize, farbwerk::Msg),
+    Light(Output, parts::Msg),
+    D5Strips(bool),
+    /// None: CoolerControl sets it.
+    D5Brightness(Option<i32>),
     /// A frame for the animated LED rows.
     Frame(Instant),
     /// A click or a key that can take the focus off the box being typed in.
@@ -152,11 +178,12 @@ impl App {
         let app = App {
             id: None,
             state: None,
+            d5: None,
             farbwerk: None,
             start: Instant::now(),
             now: Instant::now(),
             tab: Tab::D5Next,
-            d5_tab: 2, // the tab that's done; the pump ring's once it is
+            d5_tab: 0,
             fw_tab: 0,
             theme: themes::saved(),
             status: Status::default(),
@@ -198,6 +225,7 @@ impl App {
 
     /// loaded takes over everything the plugin sent.
     fn loaded(&mut self, st: plugin::State) {
+        self.d5 = Some(rgbpx::Outputs::new(&st));
         self.farbwerk = Some(farbwerk::Outputs::new(&st));
         self.state = Some(st);
         self.say("Loaded.");
@@ -217,26 +245,43 @@ impl App {
 
     /// check_focus asks whether the box being typed in still has the focus.
     fn check_focus(&self) -> Task<Msg> {
-        match self.farbwerk.as_ref().and_then(farbwerk::Outputs::typing) {
+        let d5 = self.d5.as_ref().and_then(rgbpx::Outputs::typing);
+        let fw = self.farbwerk.as_ref().and_then(farbwerk::Outputs::typing);
+        match d5.or(fw) {
             Some(field) => operation::is_focused(field.id()).map(Msg::Focused),
             None => Task::none(),
         }
     }
 
-    /// typed ends the typing in a box: it shows the value it has now.
-    fn typed(&mut self) {
-        if let (Some(st), Some(fw)) = (&self.state, &mut self.farbwerk) {
-            fw.update(st, 0, farbwerk::Msg::Done);
+    /// typed ends the typing in a box: it shows the value it has now. Some values count only then.
+    fn typed(&mut self) -> plugin::Edits {
+        let mut edits = plugin::Edits::new();
+        if let (Some(st), Some(d5), Some(fw)) = (&self.state, &mut self.d5, &mut self.farbwerk) {
+            edits.extend(d5.update(st, 0, parts::Msg::Done));
+            edits.extend(fw.update(st, 0, parts::Msg::Done));
+        }
+        edits
+    }
+
+    /// shown is the lighting output on the tab that's open.
+    fn shown(&self) -> Option<Output> {
+        match self.tab {
+            Tab::D5Next if self.d5_tab < 2 => Some(Output::D5(self.d5_tab)),
+            Tab::Farbwerk if self.fw_tab < 4 => Some(Output::Farbwerk(self.fw_tab)),
+            _ => None,
         }
     }
 
-    /// animated: something on the screen moves on its own.
-    fn animated(&self) -> bool {
-        let (Some(st), Some(fw)) = (&self.state, &self.farbwerk) else {
-            return false;
+    /// frames is how often something on the screen that moves on its own is redrawn.
+    fn frames(&self) -> Option<Duration> {
+        let (Some(st), Some(d5), Some(fw)) = (&self.state, &self.d5, &self.farbwerk) else {
+            return None;
         };
-        matches!(self.dialog, Some(Dialog::FarbwerkMode(_)))
-            || self.tab == Tab::Farbwerk && self.fw_tab < 4 && fw.moves(st, self.fw_tab)
+        let list = matches!(self.dialog, Some(Dialog::Mode(_)));
+        match self.shown()? {
+            Output::D5(n) => (list || rgbpx::lit(st) && d5.moves(st, n)).then_some(D5_FRAME),
+            Output::Farbwerk(n) => (list || fw.moves(st, n)).then_some(FRAME),
+        }
     }
 
     fn apply_soon(&mut self) -> Task<Msg> {
@@ -339,13 +384,19 @@ impl App {
                 return self.fit();
             }
             Msg::Show(t) => {
+                let edits = self.typed();
                 self.tab = t;
-                self.typed();
+                return self.edit(edits);
             }
-            Msg::ShowD5(i) => self.d5_tab = i,
+            Msg::ShowD5(i) => {
+                let edits = self.typed();
+                self.d5_tab = i;
+                return self.edit(edits);
+            }
             Msg::ShowFw(i) => {
+                let edits = self.typed();
                 self.fw_tab = i;
-                self.typed();
+                return self.edit(edits);
             }
             Msg::Theme(t) => {
                 self.theme = t;
@@ -387,7 +438,8 @@ impl App {
                     Some(st) => {
                         let settings = std::mem::take(&mut st.settings);
                         *st = plugin::State { settings, ..new };
-                        if let Some(fw) = &mut self.farbwerk {
+                        if let (Some(d5), Some(fw)) = (&mut self.d5, &mut self.farbwerk) {
+                            d5.refresh(st);
                             fw.refresh(st);
                         }
                     }
@@ -403,21 +455,42 @@ impl App {
                 let path = vec!["soft_sensors".to_string(), d.key().to_string()];
                 return self.edit(plugin::Edits::from([(path, v)]));
             }
-            Msg::Farbwerk(n, m) => {
-                let (Some(st), Some(fw)) = (&self.state, &mut self.farbwerk) else {
+            Msg::Light(o, m) => {
+                let (Some(st), Some(d5), Some(fw)) =
+                    (&self.state, &mut self.d5, &mut self.farbwerk)
+                else {
                     return Task::none();
                 };
-                match m {
-                    farbwerk::Msg::PickMode => {
-                        self.dialog = Some(Dialog::FarbwerkMode(n));
-                        let y = fw.chosen(st, n);
-                        return operation::snap_to(MODE_LIST, RelativeOffset { x: 0.0, y });
+                let mut then = Task::none();
+                match (&m, o) {
+                    (parts::Msg::PickMode, _) => {
+                        self.dialog = Some(Dialog::Mode(o));
+                        let y = match o {
+                            Output::D5(n) => d5.chosen(st, n),
+                            Output::Farbwerk(n) => fw.chosen(st, n),
+                        };
+                        then = operation::snap_to(LIST, RelativeOffset { x: 0.0, y });
                     }
-                    farbwerk::Msg::Mode(_) => self.dialog = None,
+                    (parts::Msg::PickSource, Output::D5(n)) => {
+                        self.dialog = Some(Dialog::Source(n));
+                    }
+                    (parts::Msg::Mode(_) | parts::Msg::Source(_), _) => self.dialog = None,
                     _ => {}
                 }
-                let edits = fw.update(st, n, m);
-                return self.edit(edits);
+                let edits = match o {
+                    Output::D5(n) => d5.update(st, n, m),
+                    Output::Farbwerk(n) => fw.update(st, n, m),
+                };
+                return Task::batch([self.edit(edits), then]);
+            }
+            Msg::D5Strips(on) => {
+                // Only "off" is a setting.
+                let v = if on { Value::Null } else { Value::Bool(true) };
+                return self.edit([(vec!["d5_strips_off".to_string()], v)].into());
+            }
+            Msg::D5Brightness(v) => {
+                let v = v.map_or(Value::Null, Value::from);
+                return self.edit([(vec!["d5_brightness".to_string()], v)].into());
             }
             Msg::Frame(now) => self.now = now,
             Msg::Clicked => return self.check_focus(),
@@ -437,7 +510,8 @@ impl App {
             }
             Msg::Focused(still) => {
                 if !still {
-                    self.typed();
+                    let edits = self.typed();
+                    return self.edit(edits);
                 }
             }
             Msg::ApplyDue(turn) => {
@@ -503,6 +577,8 @@ impl App {
             Msg::CloseDialog => self.dialog = None,
             Msg::CloseRequested => {
                 // A change made just before closing is saved first.
+                let edits = self.typed();
+                let _ = self.edit(edits); // saved below, not when its timer is due
                 if self.edits.is_empty() && self.saving.is_none() {
                     return self.close();
                 }
@@ -515,11 +591,9 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Msg> {
-        let frames = if self.animated() {
-            iced::time::every(FRAME).map(Msg::Frame)
-        } else {
-            Subscription::none()
-        };
+        let frames = self.frames().map_or(Subscription::none(), |every| {
+            iced::time::every(every).map(Msg::Frame)
+        });
         Subscription::batch([
             frames,
             event::listen_with(input),
@@ -550,8 +624,9 @@ impl App {
             None => page.into(),
             Some(d) => {
                 let dialog = match d {
-                    // It scrolls its list itself, under a title that stays.
-                    Dialog::FarbwerkMode(_) => over(self.dialog_view(d), 600),
+                    // These scroll their lists themselves, under a title that stays.
+                    Dialog::Mode(_) => over(self.dialog_view(d), 600),
+                    Dialog::Source(_) => over(self.dialog_view(d), 520),
                     _ => over(scrollable(self.dialog_view(d)).spacing(12).into(), 440),
                 };
                 stack![page, dialog].into()
@@ -572,17 +647,51 @@ impl App {
         match self.tab {
             Tab::D5Next if self.d5_tab == 2 => soft(Device::D5Next),
             Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
-            Tab::Farbwerk => {
-                let (n, t) = (self.fw_tab, self.seconds());
-                let tab = self.farbwerk.as_ref().map(|fw| fw.view(st, n, t));
-                tab.map_or(space().into(), |v| v.map(move |m| Msg::Farbwerk(n, m)))
-            }
+            _ if self.shown().is_some() => self.light_view(st),
             _ => text(
                 "This tab isn't in the new window yet. Its settings are in the current Akvarell \
                  Settings window and on the plugin's page in CoolerControl.",
             )
             .into(),
         }
+    }
+
+    fn light_view<'a>(&'a self, st: &'a plugin::State) -> Element<'a, Msg> {
+        let (Some(o), Some(d5), Some(fw)) = (self.shown(), &self.d5, &self.farbwerk) else {
+            return space().into();
+        };
+        let t = self.seconds();
+        match o {
+            Output::D5(n) => {
+                let tab = d5.view(st, n, t, rgbpx::lit(st));
+                column![tab.map(move |m| Msg::Light(o, m)), rgbpx::strips(st)]
+                    .spacing(12)
+                    .into()
+            }
+            Output::Farbwerk(n) => fw.view(st, n, t).map(move |m| Msg::Light(o, m)),
+        }
+    }
+
+    /// list_view is a dialog with a list to choose from.
+    fn list_view<'a>(
+        &self,
+        title: String,
+        list: Element<'a, parts::Msg>,
+        o: Output,
+    ) -> Element<'a, Msg> {
+        column![
+            row![
+                text(title).size(16),
+                space().width(Fill),
+                parts::icon_button(parts::CLOSE, "Close", Msg::CloseDialog)
+            ]
+            .align_y(Center),
+            scrollable(list.map(move |m| Msg::Light(o, m)))
+                .id(LIST)
+                .spacing(10),
+        ]
+        .spacing(12)
+        .into()
     }
 
     fn bottom_bar(&self) -> Element<'_, Msg> {
@@ -618,22 +727,23 @@ impl App {
                 .on_press(Msg::CloseDialog)
         };
         match d {
-            Dialog::FarbwerkMode(n) => {
-                let (n, t) = (*n, self.seconds());
-                let list = match (&self.state, &self.farbwerk) {
-                    (Some(st), Some(fw)) => fw.picker(st, n, t),
-                    _ => space().into(),
+            Dialog::Mode(o) => {
+                let (Some(st), Some(d5), Some(fw)) = (&self.state, &self.d5, &self.farbwerk) else {
+                    return space().into();
                 };
-                let title = format!("Select LED mode: Farbwerk RGB Output {}", n + 1);
-                column![
-                    row![text(title).size(16), space().width(Fill), cancel("Close")]
-                        .align_y(Center),
-                    scrollable(list.map(move |m| Msg::Farbwerk(n, m)))
-                        .id(MODE_LIST)
-                        .spacing(10),
-                ]
-                .spacing(12)
-                .into()
+                let t = self.seconds();
+                let (list, name) = match *o {
+                    Output::D5(n) => (d5.picker(st, n, t), OUTPUT_NAMES[n]),
+                    Output::Farbwerk(n) => (fw.picker(st, n, t), OUTPUT_NAMES[2 + n]),
+                };
+                self.list_view(format!("Select LED mode: {name}"), list, *o)
+            }
+            Dialog::Source(n) => {
+                let (Some(st), Some(d5)) = (&self.state, &self.d5) else {
+                    return space().into();
+                };
+                let title = format!("Select data source: {}", OUTPUT_NAMES[*n]);
+                self.list_view(title, d5.source_picker(st, *n), Output::D5(*n))
             }
             Dialog::ResetUsb => {
                 let mut c = column![

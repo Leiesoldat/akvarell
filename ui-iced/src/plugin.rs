@@ -30,6 +30,9 @@ pub struct State {
     /// CoolerControl's last lighting per output, which an output not set here follows.
     #[serde(default)]
     pub coolercontrol: BTreeMap<String, Lighting>,
+    /// The D5 Next's brightness (%) as the plugin knows it.
+    #[serde(default)]
+    pub d5_brightness_now: Option<i64>,
 }
 
 /// A lighting output and the modes it has.
@@ -38,15 +41,37 @@ pub struct Output {
     pub key: String,
     #[serde(default)]
     pub modes: Vec<Mode>,
+    /// Modes aquasuite has that need data from the PC: only shown, grayed out.
+    #[serde(default)]
+    pub unavailable: Vec<Mode>,
+    /// What its effects can follow.
+    #[serde(default)]
+    pub sources: Vec<DataSource>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DataSource {
+    /// A reading's name.
+    pub name: String,
+    pub label: String,
+    #[serde(default)]
+    pub unit: String,
+    /// Its default range, and what a range can be set to.
+    pub from: i64,
+    pub to: i64,
+    pub min: i64,
+    pub max: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Mode {
     pub name: String,
     pub label: String,
-    /// How many colors it takes (at least; the Farbwerk's modes take no more).
+    /// How many colors it takes.
     #[serde(default)]
     pub min: usize,
+    #[serde(default)]
+    pub max: usize,
     /// "temp": the colors follow a temperature (source: a reading's name).
     #[serde(default)]
     pub kind: String,
@@ -59,6 +84,83 @@ pub struct Mode {
     pub defaults: Vec<String>,
     #[serde(default)]
     pub color_labels: Vec<String>,
+    /// It follows a data source, so Attenuation can be set.
+    #[serde(default)]
+    pub attenuation: bool,
+    /// Its settings, if they can be set.
+    #[serde(default)]
+    pub effect: Option<Effect>,
+}
+
+/// An effect's settings as aquasuite has them (aqua.EffectDef).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Effect {
+    #[serde(default)]
+    pub color_list: Option<ColorList>,
+    /// The list's colors are ranges of the data source, with limits between them.
+    #[serde(default)]
+    pub limits: Option<Limits>,
+    #[serde(default)]
+    pub colors: Vec<EffectColor>,
+    #[serde(default)]
+    pub settings: Vec<EffectSetting>,
+    #[serde(default)]
+    pub switches: Vec<EffectSwitch>,
+    #[serde(default)]
+    pub reverse: bool,
+    /// The switch Reverse direction comes before ("": it comes last).
+    #[serde(default)]
+    pub reverse_before: String,
+    #[serde(default)]
+    pub datasource: bool,
+    /// Colors and settings shown only while a switch is on.
+    #[serde(default)]
+    pub needs: BTreeMap<String, String>,
+    /// A switch per range, shown with it.
+    #[serde(default)]
+    pub range_switches: Vec<String>,
+    /// What the two "Control ... by data source" switches control ("": there's none).
+    #[serde(default)]
+    pub controls: [String; 2],
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ColorList {
+    pub label: String,
+    #[serde(default)]
+    pub min: usize,
+    pub max: usize,
+    pub default: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Limits {
+    pub default: Vec<i64>,
+    pub default_range: [i64; 2],
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectColor {
+    pub key: String,
+    pub label: String,
+    pub default: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectSetting {
+    pub key: String,
+    pub label: String,
+    pub min: i64,
+    pub max: i64,
+    pub default: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectSwitch {
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub default: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -76,6 +178,9 @@ pub struct Lighting {
     pub mode: String,
     #[serde(default)]
     pub colors: Vec<String>,
+    /// The effect's settings, as the plugin has them (aqua.EffectParams).
+    #[serde(default)]
+    pub effect: Value,
 }
 
 impl State {

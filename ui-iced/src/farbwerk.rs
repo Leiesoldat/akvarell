@@ -2,85 +2,25 @@
 //! the modes that follow one, and the output's own options.
 use crate::canvases::{self, CURVE_MAX, WheelMsg, percent, temp_color};
 use crate::color::{self, DARK, Hsv, Rgb};
-use crate::plugin::{Edits, Lighting, Mode, State};
-use iced::widget::{
-    Column, Row, button, column, container, pick_list, row, slider, space, svg, text, text_input,
-    toggler, tooltip,
+use crate::parts::{
+    self, BOLD, Colors, Draft, Field, Header, LEDS, Msg, Name, Strip, boxed, field, note, number,
+    one_decimal, put, setting, steps, tuning,
 };
-use iced::{Center, Element, Fill, Font, Theme, border, font};
+use crate::plugin::{Edits, Lighting, Mode, State};
+use iced::widget::{Column, Row, column, container, pick_list, row, space, text, toggler};
+use iced::{Element, Fill};
 use serde_json::{Value, json};
-use std::fmt;
 
 const MAX_TEMP: f64 = 300.0;
-const LEDS: usize = 30;
+const NAMES: [&str; 4] = [
+    "RGB Output 1",
+    "RGB Output 2",
+    "RGB Output 3",
+    "RGB Output 4",
+];
 
-/// A box to type in. The text typed is kept while the box has the focus, so it isn't rewritten
-/// under the cursor; a valid value counts at once.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Field {
-    /// Red, green, blue in %
-    Channel(usize),
-    Hex,
-    Brightness,
-    Temp(usize),
-    Filter,
-    Curve(usize),
-    Threshold,
-    Smoothing,
-}
-
-impl Field {
-    pub fn id(self) -> iced::widget::Id {
-        iced::widget::Id::from(format!("fw-{self:?}"))
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum Msg {
-    Own(bool),
-    /// Opens the mode list (the window shows it).
-    PickMode,
-    Mode(String),
-    CopyFrom(Name),
-    Copy,
-    Select(usize),
-    Wheel(WheelMsg),
-    Bright(f32),
-    Color(Rgb),
-    Typed(Field, String),
-    Step(Field, f64),
-    /// The box being typed in lost the focus, or Enter was pressed.
-    Done,
-    Temp(usize, f64),
-    Strip(Strip),
-    Refresh(i32),
-    FadeSpeed(i32),
-    Optimized(bool),
-    Fading(bool),
-    Curve(usize, i64),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Strip {
-    Grb,
-    Brg,
-}
-impl fmt::Display for Strip {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(match self {
-            Strip::Grb => "12V, Green, Red, Blue",
-            Strip::Brg => "12V, Blue, Red, Green",
-        })
-    }
-}
-
-/// An output by number (0-3), as the copy list shows it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Name(pub usize);
-impl fmt::Display for Name {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "RGB Output {}", self.0 + 1)
-    }
+fn name(n: usize) -> Name {
+    Name(n, NAMES[n])
 }
 
 /// What this window holds of an output beside the settings: things the settings don't keep (the
@@ -114,7 +54,7 @@ impl Output {
             selected: 0,
             hsv: Rgb([0, 0, 255]).hsv(),
             temps: [0.0; 2],
-            copy: Name(if n == 0 { 1 } else { 0 }),
+            copy: name(if n == 0 { 1 } else { 0 }),
         };
         let set = st.setting(&["lighting", &o.key()]).cloned();
         o.own = set.is_some();
@@ -188,20 +128,6 @@ impl Output {
         self.selected = i.min(self.count(st).saturating_sub(1));
         self.hsv = self.colors[self.selected].hsv();
     }
-    /// set_hsv changes the selected color.
-    fn set_hsv(&mut self, c: Hsv) {
-        self.hsv = c;
-        self.colors[self.selected] = c.rgb();
-    }
-    fn set_color(&mut self, c: Rgb) {
-        let mut new = c.hsv();
-        if new.s == 0.0 {
-            new.h = self.hsv.h; // black, gray and white have no hue of their own
-        }
-        self.hsv = new;
-        self.colors[self.selected] = c;
-    }
-
     fn lighting(&self, st: &State) -> Value {
         if !self.own {
             return Value::Null;
@@ -280,23 +206,6 @@ fn sensor_text(st: &State, m: &Mode) -> String {
     }
 }
 
-/// tuning is a load mode's threshold or smoothing as set, or its default.
-fn tuning(st: &State, mode: &str, name: &str) -> f64 {
-    let default = match (name, mode) {
-        ("smoothing", _) => 8.0,
-        (_, "sysload") => 50.0,
-        _ => 20.0,
-    };
-    st.setting(&["load", mode, name])
-        .and_then(Value::as_f64)
-        .unwrap_or(default)
-}
-
-/// one_decimal writes 30 as "30" and 30.25 as "30.3".
-fn one_decimal(v: f64) -> String {
-    ((v * 10.0).round() / 10.0).to_string()
-}
-
 impl Outputs {
     pub fn new(st: &State) -> Self {
         Outputs {
@@ -350,15 +259,11 @@ impl Outputs {
         let o = &mut self.all[n];
         if field == Field::Hex {
             if let Some(c) = Rgb::parse(text) {
-                o.set_color(c);
-                o.save_lighting(st, edits);
+                o.update(st, Msg::Color(c), edits);
             }
             return;
         }
-        // Either decimal sign.
-        if let Ok(v) = text.trim().replace(',', ".").parse::<f64>()
-            && v.is_finite()
-        {
+        if let Some(v) = number(text) {
             o.set_value(st, field, v, edits);
         }
     }
@@ -386,10 +291,6 @@ impl Outputs {
             }
         }
     }
-}
-
-fn put(edits: &mut Edits, path: &[&str], v: Value) {
-    edits.insert(path.iter().map(|s| s.to_string()).collect(), v);
 }
 
 impl Output {
@@ -427,22 +328,18 @@ impl Output {
                 self.select(st, 0);
             }
             Msg::Select(i) => return self.select(st, i),
-            // Picked while black: at full brightness, or nothing would change.
-            Msg::Wheel(WheelMsg::Pick(h, s)) => {
-                let v = if self.hsv.v > 0.0 { self.hsv.v } else { 1.0 };
-                self.set_hsv(Hsv { h, s, v });
-            }
             Msg::Wheel(WheelMsg::Select(i)) => return self.select(st, i),
-            Msg::Wheel(WheelMsg::Hue(i, h)) => {
-                if i != self.selected {
+            Msg::Wheel(_) | Msg::Bright(_) | Msg::Color(_) => {
+                if let Msg::Wheel(WheelMsg::Hue(i, _)) = msg
+                    && i != self.selected
+                {
                     self.select(st, i);
                 }
-                let full = |x: f32| if x > 0.0 { x } else { 1.0 };
-                let (s, v) = (full(self.hsv.s), full(self.hsv.v));
-                self.set_hsv(Hsv { h, s, v });
+                if let Some((hsv, c)) = parts::recolor(self.hsv, &msg) {
+                    self.hsv = hsv;
+                    self.colors[self.selected] = c;
+                }
             }
-            Msg::Bright(v) => self.set_hsv(Hsv { v, ..self.hsv }),
-            Msg::Color(c) => self.set_color(c),
             Msg::Temp(i, v) => return self.set_value(st, Field::Temp(i), v, edits),
             Msg::Strip(s) => {
                 let s = if s == Strip::Brg { "brg" } else { "grb" };
@@ -463,7 +360,7 @@ impl Output {
                 self.copy = name;
                 return;
             }
-            Msg::PickMode | Msg::Done | Msg::Copy | Msg::Typed(..) | Msg::Step(..) => return,
+            _ => return,
         }
         self.save_lighting(st, edits);
     }
@@ -471,31 +368,24 @@ impl Output {
     /// value is what a number box shows (None: not known).
     fn value(&self, st: &State, field: Field) -> Option<f64> {
         Some(match field {
-            Field::Channel(i) => f64::from(self.colors[self.selected].0[i]) / 2.55,
-            Field::Brightness => f64::from(self.hsv.v) * 100.0,
             Field::Temp(i) => self.temps[i],
             Field::Filter => self.int(st, "filter")? as f64,
             Field::Curve(i) => self.curve(st)?[i] as f64 * 100.0 / CURVE_MAX as f64,
             Field::Threshold => tuning(st, &self.mode, "threshold"),
             Field::Smoothing => tuning(st, &self.mode, "smoothing"),
-            Field::Hex => return None,
+            _ => return None,
         })
     }
 
     fn set_value(&mut self, st: &State, field: Field, v: f64, edits: &mut Edits) {
+        if let Some(msg) = parts::retyped(self.colors[self.selected], field, v) {
+            return self.update(st, msg, edits);
+        }
+        if parts::save_tuning(&self.mode, field, v, edits) {
+            return;
+        }
         let whole = |lo: f64, hi: f64| json!(v.clamp(lo, hi).round() as i64);
         match field {
-            Field::Channel(i) => {
-                let mut c = self.colors[self.selected];
-                c.0[i] = (v.clamp(0.0, 100.0) / 100.0 * 255.0).round() as u8;
-                self.set_color(c);
-                self.save_lighting(st, edits);
-            }
-            Field::Brightness => {
-                let v = (v.clamp(0.0, 100.0) / 100.0) as f32;
-                self.set_hsv(Hsv { v, ..self.hsv });
-                self.save_lighting(st, edits);
-            }
             Field::Temp(i) => {
                 self.temps[i] = (v.clamp(0.0, MAX_TEMP) * 10.0).round() / 10.0;
                 self.save_range(edits);
@@ -505,114 +395,36 @@ impl Output {
                 let v = (v.clamp(0.0, 100.0) / 100.0 * CURVE_MAX as f64).round() as i64;
                 self.update(st, Msg::Curve(i, v), edits);
             }
-            Field::Threshold => put(edits, &["load", &self.mode, "threshold"], whole(1.0, 100.0)),
-            Field::Smoothing => put(edits, &["load", &self.mode, "smoothing"], whole(0.0, 300.0)),
-            Field::Hex => {}
+            _ => {}
         }
     }
 }
 
 // --- The tab
 
-fn note<'a>(s: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
-    text(s).style(|t: &Theme| text::Style {
-        color: Some(t.palette().text.scale_alpha(0.72)),
-    })
-}
-
-fn boxed<'a>(content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
-    container(content)
-        .width(Fill)
-        .padding(14)
-        .style(|t: &Theme| container::Style {
-            border: border::rounded(6)
-                .width(1)
-                .color(t.extended_palette().background.strong.color),
-            ..container::Style::default()
-        })
-        .into()
-}
-
-/// A small square in a color.
-fn chip<'a>(c: Rgb, size: f32) -> Element<'a, Msg> {
-    container(space().width(size).height(size))
-        .style(move |t: &Theme| container::Style {
-            background: Some(c.color().into()),
-            border: border::rounded(2)
-                .width(1)
-                .color(t.extended_palette().background.strong.color),
-            ..container::Style::default()
-        })
-        .into()
-}
-
-/// A setting's name with its control, the controls in line below each other.
-fn setting<'a>(name: &'a str, control: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
-    row![
-        text(name).width(iced::FillPortion(4)),
-        container(control).width(iced::FillPortion(5))
-    ]
-    .spacing(12)
-    .align_y(Center)
-    .into()
-}
-
 impl Outputs {
-    /// A box to type a value in, with - and + where that helps.
-    fn field<'a>(
-        &self,
-        field: Field,
-        value: String,
-        unit: &'a str,
-        step: Option<f64>,
-        enabled: bool,
-    ) -> Element<'a, Msg> {
-        let shown = match &self.draft {
-            Some((f, typed)) if *f == field => typed.clone(),
-            _ => value,
-        };
-        let input = text_input("Unknown", &shown)
-            .id(field.id())
-            .width(70)
-            .padding([4, 8])
-            .on_input_maybe(enabled.then_some(move |s| Msg::Typed(field, s)))
-            .on_submit_maybe(enabled.then_some(Msg::Done));
-        let mut r = row![input].spacing(6).align_y(Center);
-        if !unit.is_empty() {
-            r = r.push(text(unit));
-        }
-        if let Some(by) = step {
-            for (label, by) in [("-", -by), ("+", by)] {
-                r = r.push(
-                    button(text(label).width(Fill).align_x(Center))
-                        .width(28)
-                        .padding([4, 0])
-                        .style(button::secondary)
-                        .on_press_maybe(enabled.then_some(Msg::Step(field, by))),
-                );
-            }
-        }
-        r.into()
+    fn draft(&self) -> Draft<'_> {
+        self.draft.as_ref().map(|(f, s)| (*f, s.as_str()))
     }
 
     fn number<'a>(
         &self,
         st: &State,
         o: &Output,
-        field: Field,
+        f: Field,
         unit: &'a str,
         step: Option<f64>,
         enabled: bool,
     ) -> Element<'a, Msg> {
-        let value = o.value(st, field).map_or(String::new(), one_decimal);
-        self.field(field, value, unit, step, enabled)
+        let value = o.value(st, f).map_or(String::new(), one_decimal);
+        field(self.draft(), f, value, unit, step, enabled)
     }
 
     /// view is output n's tab; t: seconds, for the LED row.
     pub fn view<'a>(&'a self, st: &'a State, n: usize, t: f32) -> Element<'a, Msg> {
         let o = &self.all[n];
         let mut page = column![
-            boxed(self.header(st, o, t)),
+            boxed(parts::header(self.header(st, o, t))),
             boxed(row![self.color_section(st, o), self.options(st, o)].spacing(28)),
         ]
         .spacing(12);
@@ -621,7 +433,7 @@ impl Outputs {
         {
             let boxes = (0..6).map(|i| {
                 let v = percent(points[i]);
-                container(self.field(Field::Curve(i), v, "%", None, true))
+                container(field(self.draft(), Field::Curve(i), v, "%", None, true))
                     .width(Fill)
                     .into()
             });
@@ -638,136 +450,35 @@ impl Outputs {
         page.into()
     }
 
-    fn header<'a>(&'a self, st: &'a State, o: &'a Output, t: f32) -> Element<'a, Msg> {
-        let label = o.mode(st).map_or(o.mode.as_str(), |m| m.label.as_str());
-        let others: Vec<Name> = (0..4).filter(|i| *i != o.n).map(Name).collect();
-        let mut c = column![
-            row![
-                text(label).size(17),
-                tooltip(
-                    button(icon(MODE_ICON, 20.0))
-                        .padding(4)
-                        .style(icon_style)
-                        .on_press(Msg::PickMode),
-                    container("Select LED mode")
-                        .padding([4, 8])
-                        .style(container::bordered_box),
-                    tooltip::Position::Bottom,
-                ),
-                space().width(Fill),
-                note("Copy settings from"),
-                pick_list(others, Some(o.copy), Msg::CopyFrom),
-                button("Copy").style(button::secondary).on_press(Msg::Copy),
-            ]
-            .spacing(8)
-            .align_y(Center),
-            canvases::leds(vec![o.leds(st, t); LEDS], 12.0, 3.0),
-            toggler(o.own)
-                .label("Set mode and colors here (CoolerControl's lighting setting is ignored)")
-                .on_toggle(Msg::Own),
-        ]
-        .spacing(12);
-        let cc = st.coolercontrol.get(&o.key());
-        if !o.own {
-            c = c.push(note(
-                "Mode and colors follow CoolerControl. Choosing a mode here sets them here.",
-            ));
-        } else if let Some(cc) = cc.filter(|cc| !cc.mode.is_empty()) {
-            let label = o
-                .find(st, &cc.mode)
-                .map_or(cc.mode.as_str(), |m| m.label.as_str());
-            let mut line = row![note(format!("CoolerControl's setting (ignored): {label}"))]
-                .spacing(6)
-                .align_y(Center);
-            for color in cc.colors.iter().filter_map(|c| Rgb::parse(c)) {
-                line = line.push(chip(color, 12.0));
-            }
-            c = c.push(line);
+    fn header<'a>(&self, st: &'a State, o: &'a Output, t: f32) -> Header<'a> {
+        Header {
+            label: o.mode(st).map_or(&o.mode, |m| &m.label),
+            leds: vec![o.leds(st, t); LEDS],
+            own: o.own,
+            copy: o.copy,
+            others: (0..4).filter(|i| *i != o.n).map(name).collect(),
+            coolercontrol: parts::coolercontrol(st, &o.key()),
         }
-        c.into()
     }
 
-    fn color_section<'a>(&'a self, st: &'a State, o: &'a Output) -> Element<'a, Msg> {
+    fn color_section<'a>(&self, st: &State, o: &Output) -> Element<'a, Msg> {
         let n = o.count(st);
-        let on = o.own && n > 0;
-        let color = o.colors[o.selected];
-        let mut fields = Column::new().spacing(8).width(160);
-        if n > 1 {
-            for i in 0..n {
-                let chosen = i == o.selected;
-                fields = fields.push(
-                    button(
-                        row![chip(o.colors[i], 14.0), text(o.color_name(st, i))]
-                            .spacing(8)
-                            .align_y(Center),
-                    )
-                    .width(Fill)
-                    .padding([5, 8])
-                    .style(move |t: &Theme, status| choice_style(t, status, chosen))
-                    .on_press_maybe(on.then_some(Msg::Select(i))),
-                );
-            }
-        }
-        for (i, name) in ["R", "G", "B"].into_iter().enumerate() {
-            fields = fields.push(
-                row![
-                    text(name).width(14),
-                    self.number(st, o, Field::Channel(i), "%", None, on)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
-        }
-        let hex = color.hex()[1..].to_uppercase();
-        fields = fields.push(
-            row![
-                text("#").width(14),
-                self.field(Field::Hex, hex, "", None, on)
-            ]
-            .spacing(8)
-            .align_y(Center),
-        );
-        let send: Option<fn(WheelMsg) -> Msg> = if on { Some(Msg::Wheel) } else { None };
-        let shown = o.colors[..n].to_vec();
-        let chips: Vec<Rgb> = color::palette().collect();
-        let palette = Column::with_children(chips.chunks(2).map(|pair| {
-            Row::with_children(pair.iter().map(|&c| {
-                button(space())
-                    .width(16)
-                    .height(16)
-                    .padding(0)
-                    .style(move |t: &Theme, _| button::Style {
-                        background: Some(c.color().scale_alpha(if on { 1.0 } else { 0.35 }).into()),
-                        border: border::width(1)
-                            .color(t.extended_palette().background.strong.color),
-                        ..button::Style::default()
-                    })
-                    .on_press_maybe(on.then_some(Msg::Color(c)))
-                    .into()
-            }))
-            .spacing(3)
-            .into()
-        }))
-        .spacing(2);
-        let bright: Option<fn(f32) -> Msg> = if on { Some(Msg::Bright) } else { None };
-        column![
-            row![
-                fields,
-                canvases::wheel(shown, o.selected, o.hsv, true, send),
-                palette
-            ]
-            .spacing(12),
-            row![
-                text("Brightness"),
-                self.number(st, o, Field::Brightness, "%", None, on),
-                canvases::brightness(o.hsv, bright),
-            ]
-            .spacing(10)
-            .align_y(Center),
-        ]
-        .spacing(10)
-        .width(510)
-        .into()
+        let names = if n > 1 {
+            (0..n).map(|i| o.color_name(st, i)).collect()
+        } else {
+            vec![]
+        };
+        let colors = Colors {
+            shown: o.colors[..n].to_vec(),
+            selected: o.selected,
+            names,
+            editing: None,
+            color: o.colors[o.selected],
+            hsv: o.hsv,
+            hue_up: true,
+            on: o.own && n > 0,
+        };
+        parts::color_section(self.draft(), colors)
     }
 
     fn options<'a>(&'a self, st: &'a State, o: &'a Output) -> Element<'a, Msg> {
@@ -801,24 +512,7 @@ impl Outputs {
         }
         let load = mode.filter(|m| !m.color_labels.is_empty());
         if let Some(m) = load {
-            let what = if m.name == "sysload" {
-                "Busy when the CPU load is at least"
-            } else {
-                "Busy when the GPU load is at least"
-            };
-            c = c
-                .push(setting(
-                    what,
-                    self.number(st, o, Field::Threshold, "%", Some(5.0), true),
-                ))
-                .push(setting(
-                    "averaged over",
-                    self.number(st, o, Field::Smoothing, "s", Some(1.0), true),
-                ))
-                .push(note(
-                    "Shared by every output in this mode. A longer average keeps a short spike \
-                     from switching the colors.",
-                ));
+            c = c.push(parts::load_tuning(self.draft(), st, &m.name));
         }
         if st.setting(&["farbwerk_options", &o.number()]).is_none() {
             return c
@@ -905,9 +599,8 @@ impl Outputs {
     /// chosen is about how far down the mode list output n's mode is (0-1).
     pub fn chosen(&self, st: &State, n: usize) -> f32 {
         let o = &self.all[n];
-        let modes = st.output(&o.key()).map_or(&[][..], |out| &out.modes);
-        let i = modes.iter().position(|m| m.name == o.mode).unwrap_or(0);
-        i as f32 / modes.len().saturating_sub(1).max(1) as f32
+        st.output(&o.key())
+            .map_or(0.0, |out| parts::how_far(&out.modes, &o.mode))
     }
 }
 
@@ -917,62 +610,6 @@ fn section_of(m: &Mode) -> &'static str {
         "Follow a temperature"
     } else {
         "Effects"
-    }
-}
-
-const BOLD: Font = Font {
-    weight: font::Weight::Bold,
-    ..Font::DEFAULT
-};
-
-/// A slider for one of aquasuite's 1-20 settings.
-fn steps<'a>(v: Option<i64>, send: fn(i32) -> Msg) -> Element<'a, Msg> {
-    let label = v.map_or("Unknown".to_string(), |v| v.to_string());
-    row![
-        slider(1..=20, v.unwrap_or(1) as i32, send),
-        text(label).width(if v.is_some() { 24 } else { 64 })
-    ]
-    .spacing(10)
-    .align_y(Center)
-    .into()
-}
-
-/// The button that opens the mode list.
-const MODE_ICON: &[u8] = include_bytes!("../icons/led-ring.svg");
-
-fn icon<'a>(file: &'static [u8], size: f32) -> Element<'a, Msg> {
-    svg(svg::Handle::from_memory(file))
-        .width(size)
-        .height(size)
-        .style(|t: &Theme, _| svg::Style {
-            color: Some(t.palette().text),
-        })
-        .into()
-}
-
-/// An icon without a frame, until the mouse is on it.
-fn icon_style(t: &Theme, status: button::Status) -> button::Style {
-    let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    button::Style {
-        background: hover.then(|| t.extended_palette().background.strong.color.into()),
-        border: border::rounded(4),
-        ..button::Style::default()
-    }
-}
-
-fn choice_style(t: &Theme, status: button::Status, chosen: bool) -> button::Style {
-    let pal = t.extended_palette();
-    let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let (color, width) = if chosen {
-        (pal.primary.base.color, 2.0)
-    } else {
-        (pal.background.strong.color, 1.0)
-    };
-    button::Style {
-        background: hover.then(|| pal.background.weak.color.into()),
-        text_color: t.palette().text,
-        border: border::rounded(4).width(width).color(color),
-        ..button::Style::default()
     }
 }
 
@@ -1013,24 +650,7 @@ impl Output {
         } else {
             (vec![preview(m, c, t); N], m.desc.clone())
         };
-        let body = column![
-            row![
-                text(&m.label).font(BOLD).width(Fill),
-                canvases::leds(leds, 8.0, 4.0)
-            ]
-            .spacing(12)
-            .align_y(Center),
-            // An empty line where there's nothing to say, so the tiles are alike.
-            note(desc),
-        ]
-        .spacing(4);
-        let chosen = m.name == self.mode;
-        button(body)
-            .width(Fill)
-            .padding([8, 10])
-            .style(move |t: &Theme, status| choice_style(t, status, chosen))
-            .on_press(Msg::Mode(m.name.clone()))
-            .into()
+        parts::mode_tile(m, leds, desc, m.name == self.mode, true)
     }
 }
 
@@ -1085,7 +705,7 @@ mod tests {
             Msg::Done,
             Msg::Select(0),
             Msg::PickMode,
-            Msg::CopyFrom(Name(2)),
+            Msg::CopyFrom(name(2)),
         ] {
             assert_eq!(b.send(0, m), 0);
         }
@@ -1165,8 +785,8 @@ mod tests {
         assert_eq!(color(&b), json!("#8000ff"));
         // Every channel value comes back from the percentage it's shown as.
         for v in 0..=255u8 {
-            b.1.all[0].set_color(Rgb([v, 1, 2]));
-            let shown = one_decimal(b.1.all[0].value(&b.0, Field::Channel(0)).unwrap());
+            b.send(0, Msg::Color(Rgb([v, 1, 2])));
+            let shown = one_decimal(f64::from(v) / 2.55);
             b.typed(Field::Channel(0), &shown);
             assert_eq!(b.1.all[0].colors[0].0[0], v);
         }
@@ -1189,7 +809,7 @@ mod tests {
         // Output 3's options aren't known yet, so they aren't made up; its range isn't one.
         b.send(2, Msg::Copy);
         assert_eq!(b.at(&["farbwerk_options", "3"]), Value::Null);
-        b.send(0, Msg::CopyFrom(Name(3)));
+        b.send(0, Msg::CopyFrom(name(3)));
         b.send(0, Msg::Copy);
         assert_eq!(b.at(&["farbwerk", "1"]), json!([20, 50]));
         assert_eq!(b.at(&["lighting", "fw1"]), Value::Null);
