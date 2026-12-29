@@ -36,8 +36,8 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - **The plugin page is a full settings screen since 2.1**, for remote and headless systems too. The settings window stays as well: I find it valuable next to the page (2026-12-28). The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
 - Distribution: a plugin + CLI tarball, plus the settings window as AppImages so Debian, Fedora and Arch users don't have to compile. The AppImage name stays fixed except for the version, so Gear Lever can update it.
-- Settings window ships as **two AppImages: X11 (older Qt) and Wayland (newer Qt)**, as an A/B test. Download counts decide whether the Wayland one is kept.
-- During development I run the distrobox-compiled Qt window, not the AppImage.
+- Settings window: **one AppImage for Wayland and X11** (iced, `ui-iced/`) from 2.2 on. The same file is also published under the old `-x11-` and `-wayland-` names during 2.x, so those users' updaters bring them over; drop the copies in 3.0. The A/B trial of two Qt AppImages ended with 2.1.
+- During development I run the locally built window, not the AppImage.
 
 ## Roadmap
 

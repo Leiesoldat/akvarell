@@ -45,11 +45,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "akvarell-settings-iced"
+name = "akvarell-settings"
 version = "2.2.0-dev"
 dependencies = [
  "chrono",
  "iced",
+ "png",
  "serde",
  "serde_json",
  "tokio",

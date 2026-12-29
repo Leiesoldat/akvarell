@@ -1,16 +1,13 @@
 # Builds Akvarell for release, so nobody has to compile it:
 #   - akvarell-<version>-linux-x86_64.tar.gz: the CoolerControl plugin, the CLI, the plugin page
 #     and install.sh (unpack, then: sudo bash install.sh)
-#   - the settings window as two AppImages (an A/B trial, 2026-12-05):
-#       akvarell-settings-x11-<version>-x86_64.AppImage: Qt 6.2 from Ubuntu 22.04, X11 (XWayland
-#         on a Wayland desktop); runs on older systems too
-#       akvarell-settings-wayland-<version>-x86_64.AppImage: a newer Qt (6.8 LTS) with its
-#         Wayland support (sharp fractional scaling, window activation, ...), falling back to
-#         X11 where there's no Wayland
-#     Each name only changes in the version, and each AppImage carries its own update
-#     information (with a .zsync file), so Gear Lever and other updaters keep it on its track.
+#   - akvarell-settings-<version>-x86_64.AppImage: the settings window, for Wayland and X11
+#     Its name only changes in the version, and it carries its update information (with a .zsync
+#     file), so Gear Lever and other updaters keep it current. Up to 2.1 there were two, named
+#     -x11- and -wayland-, which look for updates under those names: the same AppImage is
+#     published under them too during 2.x, and brings them over to the new name.
 #
-# A tag v* (e.g. v0.2.0) builds both and publishes them as a GitHub release. Pushes to test/*
+# A tag v* (e.g. v0.2.0) builds them and publishes them as a GitHub release. Pushes to test/*
 # branches (and manual runs) only build, and keep the files as workflow artifacts.
 #
 # Builds run on Ubuntu 22.04: its older glibc means the binaries also run on newer Debian,
@@ -74,146 +71,83 @@ jobs:
           name: plugin
           path: akvarell-*-linux-x86_64.tar.gz*
 
-  # The settings window in iced (ui-iced), not released yet: checked, and built so it can be tried.
-  iced:
+  # The settings window (ui-iced). It loads the system's Wayland, X11 and graphics libraries when
+  # it starts, so the AppImage holds only the program, its menu entry and its icon.
+  appimage:
     needs: version
     runs-on: ubuntu-22.04
-    defaults:
-      run:
-        working-directory: ui-iced
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APPIMAGE_EXTRACT_AND_RUN: "1" # run the build tool without FUSE on the runner
     steps:
       - uses: actions/checkout@v4
       - name: Check
+        working-directory: ui-iced
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
       - name: Build
+        working-directory: ui-iced
         run: cargo build --release --locked
-      # Not on a release tag: the release job attaches every artifact there is.
-      - if: "!startsWith(github.ref, 'refs/tags/')"
-        uses: actions/upload-artifact@v4
-        with:
-          name: settings-iced
-          path: ui-iced/target/release/akvarell-settings-iced
-
-  appimage:
-    needs: version
-    runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
-      matrix:
-        flavor: [x11, wayland]
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      FLAVOR: ${{ matrix.flavor }}
-      APPIMAGE_EXTRACT_AND_RUN: "1" # run the build tools without FUSE on the runner
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake g++ libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 file
-          if [ "$FLAVOR" = x11 ]; then
-            sudo apt-get install -y qt6-base-dev qt6-base-dev-tools qmake6
-            echo "QMAKE=/usr/lib/qt6/bin/qmake" >>"$GITHUB_ENV"
-          else
-            # The Qt installer's 6.8 build runs on Ubuntu 22.04's libraries; its Wayland client
-            # plugins come with it.
-            sudo apt-get install -y libwayland-dev libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
-              libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
-          fi
-      - name: Qt 6.8 (Wayland AppImage)
-        if: matrix.flavor == 'wayland'
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.*"
-          host: linux
-          target: desktop
-          arch: linux_gcc_64
-          cache: true
-      - name: Qt paths (Wayland AppImage)
-        if: matrix.flavor == 'wayland'
-        run: |
-          echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >>"$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$QT_ROOT_DIR/lib:${LD_LIBRARY_PATH}" >>"$GITHUB_ENV"
-          ls "$QT_ROOT_DIR/plugins/platforms" "$QT_ROOT_DIR/plugins" | head -50
-      - name: Build
-        run: |
-          cmake -S ui-qt -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build build -j"$(nproc)"
-          DESTDIR="$PWD/AppDir" cmake --install build
-      - name: Tools
-        run: |
-          base=https://github.com
-          curl -fsSLo linuxdeploy $base/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          curl -fsSLo linuxdeploy-plugin-qt $base/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
-          curl -fsSLo appimagetool $base/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x linuxdeploy linuxdeploy-plugin-qt appimagetool
       - name: AppDir
         run: |
-          # linuxdeploy gathers the Qt libraries and plugins into the AppDir; appimagetool then
-          # packs it with the static runtime (no libfuse2 needed on the user's system).
-          if [ "$FLAVOR" = wayland ]; then
-            # Qt's Wayland platform plugins too (linuxdeploy-plugin-qt then adds the shell,
-            # decoration and graphics integration plugins they use).
-            export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
-          fi
-          # The AppImage's app ID is akvarell-settings-appimage (a local build's is
-          # akvarell-settings-qt), so its entry (which Gear Lever copies) matches that window.
-          mkdir -p appimage-desktop
-          sed 's/^StartupWMClass=.*/StartupWMClass=akvarell-settings-appimage/' ui-qt/akvarell-settings-qt.desktop \
-            >appimage-desktop/akvarell-settings-qt.desktop
-          PATH="$PWD:$PATH" ./linuxdeploy --appdir AppDir \
-            -d appimage-desktop/akvarell-settings-qt.desktop -i ui-qt/akvarell-settings.svg \
-            -e AppDir/usr/bin/akvarell-settings-qt --plugin qt
-          # linuxdeploy links .DirIcon to the SVG; appimagetool wants a PNG (and will refuse
-          # anything else in a later version).
-          cp --remove-destination ui-qt/icons/akvarell-settings-256.png AppDir/.DirIcon
-          if [ "$FLAVOR" = wayland ]; then
-            # The system's Wayland client and EGL libraries must match its graphics driver: use
-            # them, not copies. Wayland first, X11 where there's none (unless the user chose).
-            rm -fv AppDir/usr/lib/libwayland-* AppDir/usr/lib/libEGL* AppDir/usr/lib/libGL.so* AppDir/usr/lib/libGLX* AppDir/usr/lib/libGLdispatch*
-            mkdir -p AppDir/apprun-hooks
-            printf '%s\n' '# Native Wayland where the desktop runs it, else X11 (QT_QPA_PLATFORM=xcb forces X11).' \
-              '[ -n "$QT_QPA_PLATFORM" ] || export QT_QPA_PLATFORM="wayland;xcb"' >AppDir/apprun-hooks/akvarell-wayland.sh
-          fi
-          find AppDir -path '*plugins/*' -name '*.so' | sort
+          install -Dm755 ui-iced/target/release/akvarell-settings AppDir/usr/bin/akvarell-settings
+          # The AppImage's app ID is akvarell-settings-appimage (src/desktop.rs), so its entry
+          # (which Gear Lever copies) matches that window.
+          sed 's/^StartupWMClass=.*/StartupWMClass=akvarell-settings-appimage/' ui-iced/akvarell-settings.desktop \
+            >AppDir/akvarell-settings.desktop
+          install -Dm644 AppDir/akvarell-settings.desktop AppDir/usr/share/applications/akvarell-settings.desktop
+          install -Dm644 ui-iced/icons/akvarell-settings.svg AppDir/usr/share/icons/hicolor/scalable/apps/akvarell-settings.svg
+          install -Dm644 ui-iced/icons/akvarell-settings-256.png AppDir/usr/share/icons/hicolor/256x256/apps/akvarell-settings.png
+          cp ui-iced/icons/akvarell-settings-256.png AppDir/akvarell-settings.png
+          cp ui-iced/icons/akvarell-settings-256.png AppDir/.DirIcon
+          ln -s usr/bin/akvarell-settings AppDir/AppRun
+          ldd AppDir/usr/bin/akvarell-settings
       - name: AppImage
         run: |
-          out="akvarell-settings-${FLAVOR}-${VERSION}-x86_64.AppImage"
+          curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          out="akvarell-settings-${VERSION}-x86_64.AppImage"
+          # [0-9]: only this name, not the -x11- and -wayland- ones, which are Qt in older releases.
           ARCH=x86_64 ./appimagetool \
-            -u "gh-releases-zsync|${GITHUB_REPOSITORY_OWNER}|${GITHUB_REPOSITORY#*/}|latest|akvarell-settings-${FLAVOR}-*x86_64.AppImage.zsync" \
+            -u "gh-releases-zsync|${GITHUB_REPOSITORY_OWNER}|${GITHUB_REPOSITORY#*/}|latest|akvarell-settings-[0-9]*x86_64.AppImage.zsync" \
             AppDir "$out"
           sha256sum "$out" >"$out.sha256"
+          test -f "$out.zsync"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            for old in x11 wayland; do
+              cp "$out" "akvarell-settings-$old-${VERSION}-x86_64.AppImage"
+              cp "$out.zsync" "akvarell-settings-$old-${VERSION}-x86_64.AppImage.zsync"
+            done
+          fi
           ls -l akvarell-settings-*
       - uses: actions/upload-artifact@v4
         with:
-          name: appimage-${{ matrix.flavor }}
+          name: appimage
           path: akvarell-settings-*
 
   # Start the AppImage on a virtual display in a container of each major distribution: it must
   # still be running after 10 s (no missing libraries, no crash at start). It shows "can't
   # reach the Akvarell plugin" there, which is expected. The containers get what any desktop
-  # has and AppImages leave to the system: X/xcb, OpenGL (libglvnd), fontconfig, harfbuzz.
+  # has and the AppImage leaves to the system: X/xcb, xkbcommon, Mesa, fonts.
   smoke:
     needs: appimage
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        flavor: [x11, wayland]
         distro: [debian, fedora, arch]
         include:
           - distro: debian
             image: debian:12
-            install: apt-get update && apt-get install -y xvfb libgl1 libegl1 libfontconfig1 libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3 libopengl0 libharfbuzz0b
+            install: apt-get update && apt-get install -y xvfb libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libegl1 libgl1 fonts-dejavu-core
           - distro: fedora
             image: fedora:latest
-            install: dnf install -y xorg-x11-server-Xvfb mesa-libGL mesa-libEGL fontconfig libxkbcommon-x11 xcb-util-cursor dbus-libs libglvnd-opengl harfbuzz
+            install: dnf install -y xorg-x11-server-Xvfb libX11 libX11-xcb libXcursor libXi libxkbcommon-x11 mesa-libEGL mesa-libGL dejavu-sans-fonts
           - distro: arch
             image: archlinux:latest
-            install: pacman -Syu --noconfirm xorg-server-xvfb mesa fontconfig libxkbcommon-x11 xcb-util-cursor libglvnd harfbuzz
+            install: pacman -Syu --noconfirm xorg-server-xvfb libx11 libxcursor libxi libxkbcommon-x11 mesa ttf-dejavu
     container: ${{ matrix.image }}
     env:
       APPIMAGE_EXTRACT_AND_RUN: "1" # containers have no FUSE
@@ -222,10 +156,10 @@ jobs:
         run: ${{ matrix.install }}
       - uses: actions/download-artifact@v4
         with:
-          name: appimage-${{ matrix.flavor }}
+          name: appimage
       - name: Start the settings window
         run: |
-          # On X (no Wayland here) the Wayland AppImage must fall back to X11.
+          # On X: there's no Wayland here.
           app=$(ls akvarell-settings-*-x86_64.AppImage)
           chmod +x "$app"
           Xvfb :99 -screen 0 1280x800x24 &
@@ -240,8 +174,8 @@ jobs:
             exit 1
           fi
           echo "still running after 10 s on ${{ matrix.distro }}"
-      - name: Start it on Wayland (Wayland AppImage, Fedora)
-        if: matrix.flavor == 'wayland' && matrix.distro == 'fedora'
+      - name: Start it on Wayland (Fedora)
+        if: matrix.distro == 'fedora'
         run: |
           dnf install -y weston
           export XDG_RUNTIME_DIR=/tmp/xdg && mkdir -p -m 700 "$XDG_RUNTIME_DIR"
@@ -249,13 +183,13 @@ jobs:
           sleep 3
           app=$(ls akvarell-settings-*-x86_64.AppImage)
           set +e
-          WAYLAND_DISPLAY=wayland-aq QT_QPA_PLATFORM=wayland timeout 10 "./$app" >wl.log 2>&1
+          env -u DISPLAY WAYLAND_DISPLAY=wayland-aq timeout 10 "./$app" >wl.log 2>&1
           rc=$?
           set -e
           cat wl.log
           if [ "$rc" -ne 124 ]; then
             cat weston.log
-            echo "::error::the Wayland AppImage exited with $rc on a Wayland compositor (expected to keep running)"
+            echo "::error::the settings window exited with $rc on a Wayland compositor (expected to keep running)"
             exit 1
           fi
           echo "still running after 10 s on Wayland (weston)"

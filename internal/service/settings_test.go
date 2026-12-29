@@ -588,6 +588,13 @@ func TestFindWindowCopies(t *testing.T) {
 	if best, others := findWindowCopies(home); best != app || len(others) != 1 || others[0] != build {
 		t.Fatalf("two copies: %q %v", best, others)
 	}
+	// A local build of the iced window, which goes by the plain name.
+	home = t.TempDir()
+	mk(".local/bin/akvarell-settings-iced-notes.txt")
+	build = mk(".local/bin/akvarell-settings")
+	if best, _ := findWindowCopies(home); best != build {
+		t.Fatalf("local build: %q", best)
+	}
 }
 
 // An output the page stops setting goes back to CoolerControl's lighting (once).

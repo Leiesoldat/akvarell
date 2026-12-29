@@ -13,17 +13,17 @@ import (
 	"time"
 )
 
-// windowCandidates are where the Qt settings window may be, relative to the owner's home
+// windowCandidates are where the settings window may be, relative to the owner's home
 // directory, best location first: the release AppImage as Gear Lever keeps it (~/AppImages by
 // default; Gear Lever renames it from the app's name, e.g. akvarell_settings.appimage), the
-// AppImage in ~/Applications, and the build exported from a distrobox (ui-qt/README.md). Only
-// these programs can be started from the plugin page's button.
+// AppImage in ~/Applications, and a local build (ui-iced/README.md; -qt is the Qt window from
+// before 2.2). Only these programs can be started from the plugin page's button.
 var windowCandidates = [][]string{
 	{"AppImages/akvarell-settings*.appimage", "AppImages/akvarell-settings*.AppImage",
 		"AppImages/akvarell_settings*.appimage", "AppImages/akvarell_settings*.AppImage"},
 	{"Applications/akvarell-settings*.AppImage", "Applications/akvarell_settings*.AppImage",
 		"Applications/akvarell-settings*.appimage", "Applications/akvarell_settings*.appimage"},
-	{".local/bin/akvarell-settings*.AppImage", ".local/bin/akvarell-settings-qt"},
+	{".local/bin/akvarell-settings*.AppImage", ".local/bin/akvarell-settings", ".local/bin/akvarell-settings-qt"},
 }
 
 // findWindowCopies returns the program findWindowProgram picks and every other copy of the
@@ -80,10 +80,10 @@ func findWindowProgram(home string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no settings window found in ~/AppImages, ~/Applications or ~/.local/bin: " +
-		"download the akvarell-settings AppImage from the releases (or build ui-qt)")
+		"download the akvarell-settings AppImage from the releases (or build ui-iced)")
 }
 
-// launchWindow starts the Qt settings window in uid's desktop session: systemd-run in their
+// launchWindow starts the settings window in uid's desktop session: systemd-run in their
 // user manager (which has the session's display variables in a Plasma session), as them.
 // Errors include both attempts' output for the log.
 func launchWindow(uid int) error {

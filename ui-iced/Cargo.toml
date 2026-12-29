@@ -1,5 +1,5 @@
 [package]
-name = "akvarell-settings-iced"
+name = "akvarell-settings"
 version = "2.2.0-dev"
 edition = "2024"
 rust-version = "1.88"
@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 iced = { version = "0.14", features = ["canvas", "svg", "tokio"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+png = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "time"] }

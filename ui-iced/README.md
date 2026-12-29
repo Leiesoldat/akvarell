@@ -1,20 +1,16 @@
-# Akvarell Settings in iced
+# Akvarell Settings
 
-The settings window for Release 2.2, rewritten from Qt6 to Rust with
-[iced](https://github.com/iced-rs/iced) 0.14. The Qt window in `ui-qt/` stays the real one until
-this one can do everything it does.
+The settings window since Release 2.2, in Rust with [iced](https://github.com/iced-rs/iced) 0.14: a
+tab per output of the D5 Next, LEAKSHIELD and Farbwerk, their software sensors, and Backups. It
+replaces the Qt window in `ui-qt/`.
 
-Every tab of the Qt window is in it: the D5 Next, the LEAKSHIELD, the Farbwerk, their software
-sensors and Backups. Still to do: one AppImage for it, its menu entry and icon, and the plugin
-page's button opening it.
-
-It talks to the plugin over the same settings socket as the Qt window and **really changes
-settings**. Only what was changed here is saved, into the plugin's current settings, so it can run
-next to the Qt window or the plugin page.
+It talks to the plugin over the settings socket and **really changes settings**. Only what was
+changed here is saved, into the plugin's current settings, so it can run next to the plugin page.
 
 | File | |
 |---|---|
 | `src/main.rs` | The window: tabs, bottom bar, dialogs, saving, fitting the height |
+| `src/desktop.rs` | App ID, icon, and the AppImage's own menu entry |
 | `src/plugin.rs` | The settings socket |
 | `src/parts.rs` | What the lighting panels share: header, color section, boxes to type in, mode tiles |
 | `src/rgbpx.rs` | The D5 Next's outputs and the LEAKSHIELD: aquasuite's effects, built from the plugin's descriptions |
@@ -39,19 +35,20 @@ iced 0.14 needs Rust 1.88 or newer.
 ## Run (on the host)
 
 ```
-~/opt/aquafarbwerk/ui-iced/target/release/akvarell-settings-iced
+~/opt/aquafarbwerk/ui-iced/target/release/akvarell-settings
 ```
 
 It opens on Wayland, or on X11 where there's no Wayland. To force X11 (XWayland):
 `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET` in front. To force software rendering:
 `ICED_BACKEND=tiny-skia` in front.
 
-For the taskbar and title bar icon, install the menu entry and the icon. A distrobox export as a
-bin doesn't include them:
+To install it for the menu, the plugin page's button, and the taskbar and title bar icon:
 
 ```
-install -Dm644 ui-iced/akvarell-settings-iced.desktop ~/.local/share/applications/akvarell-settings-iced.desktop
-install -Dm644 ui-qt/akvarell-settings.svg ~/.local/share/icons/hicolor/scalable/apps/akvarell-settings.svg
+cd ~/opt/aquafarbwerk/ui-iced
+install -Dm755 target/release/akvarell-settings ~/.local/bin/akvarell-settings
+install -Dm644 akvarell-settings.desktop ~/.local/share/applications/akvarell-settings.desktop
+install -Dm644 icons/akvarell-settings.svg ~/.local/share/icons/hicolor/scalable/apps/akvarell-settings.svg
 ```
 
 ## Tests

@@ -2,6 +2,18 @@
 
 ## 2.2.0 (in progress)
 
+### New
+- **A new settings window**, rewritten from Qt to Rust ([iced](https://iced.rs)). It does what the
+  old one did and looks much the same, starts without bundled Qt libraries, and saves only the
+  settings you changed, so it no longer overwrites changes made on the plugin page or a
+  restored backup.
+- **One AppImage instead of two:** `akvarell-settings-<version>-x86_64.AppImage` runs on Wayland and
+  X11. During 2.x it's also published under the old `-x11-` and `-wayland-` names, so an
+  installed AppImage updates to the new window.
+
+### Changed
+- The "System" theme is light or dark like the desktop, without Plasma's own colors.
+
 ### Fixed
 - The plugin page said "Unsaved changes" for a moment after some changes on the device tabs, which
   save on their own.

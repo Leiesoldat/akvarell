@@ -125,5 +125,5 @@ trap - EXIT
 echo "installed plugin to $dest and CLI to $cli_dest/akvarell"
 if [ -n "$migrated" ]; then
 	echo "The settings window from 1.x can't talk to this plugin: get the Akvarell Settings AppImage"
-	echo "from the releases (or rebuild ui-qt), and remove the old Aquapx Settings."
+	echo "from the releases (or build ui-iced), and remove the old Aquapx Settings."
 fi

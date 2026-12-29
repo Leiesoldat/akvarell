@@ -1,8 +1,9 @@
-//! Akvarell Settings in iced (Release 2.2), growing into the replacement for the Qt window in
-//! ui-qt/: a tab per device, the Backups tab, theme, status line, Reload and Reset USB.
+//! Akvarell Settings: the settings window, a tab per device and the backups. It talks to the
+//! plugin over its settings socket (plugin.rs).
 mod backups;
 mod canvases;
 mod color;
+mod desktop;
 mod farbwerk;
 mod parts;
 mod plugin;
@@ -24,7 +25,6 @@ use softsensors::Device;
 use std::time::{Duration, Instant};
 
 const LIST: &str = "list";
-const APP_ID: &str = "akvarell-settings-iced";
 const WIDTH: f32 = 1052.0; // the Qt window's
 const MIN: Size = Size::new(960.0, 320.0);
 /// Like aquasuite, changes apply on their own shortly after the last one.
@@ -970,8 +970,9 @@ fn over<'a>(dialog: Element<'a, Msg>, width: u32) -> Element<'a, Msg> {
 }
 
 fn main() -> iced::Result {
+    desktop::register();
     iced::application(App::new, App::update, App::view)
-        .title("Akvarell Settings (iced)")
+        .title("Akvarell Settings")
         .theme(|a: &App| a.theme.theme())
         .subscription(App::subscription)
         .default_font(iced::Font::DEFAULT)
@@ -983,8 +984,9 @@ fn main() -> iced::Result {
             size: Size::new(WIDTH, 560.0),
             min_size: Some(MIN),
             exit_on_close_request: false, // see CloseRequested
+            icon: desktop::window_icon(),
             platform_specific: window::settings::PlatformSpecific {
-                application_id: APP_ID.into(),
+                application_id: desktop::app_id().into(),
                 ..Default::default()
             },
             ..Default::default()
