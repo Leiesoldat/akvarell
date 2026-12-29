@@ -365,18 +365,22 @@ pub fn brightness<'a, M: 'a>(color: Hsv, send: Option<fn(f32) -> M>) -> Element<
 
 // --- LED row
 
-struct Leds(Vec<Rgb>);
+/// The LEDs as squares side by side, as in the Qt window.
+struct Leds {
+    colors: Vec<Rgb>,
+    size: f32,
+    gap: f32,
+}
 
 impl<M> Program<M> for Leds {
     type State = ();
 
     fn draw(&self, _: &(), r: &Renderer, _: &Theme, b: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(r, b.size());
-        let w = b.width / self.0.len().max(1) as f32;
-        for (i, c) in self.0.iter().enumerate() {
+        for (i, c) in self.colors.iter().enumerate() {
             let led = Path::rounded_rectangle(
-                Point::new(i as f32 * w + 1.0, 0.0),
-                Size::new((w - 2.0).max(1.0), b.height),
+                Point::new(i as f32 * (self.size + self.gap), 0.0),
+                Size::new(self.size, self.size),
                 border::Radius::from(2.0),
             );
             f.fill(&led, c.color());
@@ -385,8 +389,12 @@ impl<M> Program<M> for Leds {
     }
 }
 
-pub fn leds<'a, M: 'a>(colors: Vec<Rgb>, height: f32) -> Element<'a, M> {
-    Canvas::new(Leds(colors)).width(Fill).height(height).into()
+pub fn leds<'a, M: 'a>(colors: Vec<Rgb>, size: f32, gap: f32) -> Element<'a, M> {
+    let width = colors.len() as f32 * (size + gap) - gap;
+    Canvas::new(Leds { colors, size, gap })
+        .width(width)
+        .height(size)
+        .into()
 }
 
 // --- Temperature bar

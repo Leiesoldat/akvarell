@@ -9,7 +9,7 @@ mod softsensors;
 mod themes;
 
 use iced::keyboard::{self, Key, key::Named};
-use iced::widget::operation;
+use iced::widget::operation::{self, RelativeOffset};
 use iced::widget::{
     Column, Row, button, center, column, container, mouse_area, opaque, pick_list, row, rule,
     scrollable, sensor, space, stack, text,
@@ -20,9 +20,10 @@ use iced::{
 use softsensors::Device;
 use std::time::{Duration, Instant};
 
+const MODE_LIST: &str = "modes";
 const APP_ID: &str = "akvarell-settings-iced";
-const WIDTH: f32 = 980.0;
-const MIN: Size = Size::new(900.0, 320.0);
+const WIDTH: f32 = 900.0;
+const MIN: Size = Size::new(860.0, 320.0);
 /// Like aquasuite, changes apply on their own shortly after the last one.
 const APPLY_DELAY: Duration = Duration::from_secs(2);
 /// On its own the window takes at most this much of the display's height; a longer tab scrolls.
@@ -407,7 +408,11 @@ impl App {
                     return Task::none();
                 };
                 match m {
-                    farbwerk::Msg::PickMode => self.dialog = Some(Dialog::FarbwerkMode(n)),
+                    farbwerk::Msg::PickMode => {
+                        self.dialog = Some(Dialog::FarbwerkMode(n));
+                        let y = fw.chosen(st, n);
+                        return operation::snap_to(MODE_LIST, RelativeOffset { x: 0.0, y });
+                    }
                     farbwerk::Msg::Mode(_) => self.dialog = None,
                     _ => {}
                 }
@@ -544,12 +549,12 @@ impl App {
         match &self.dialog {
             None => page.into(),
             Some(d) => {
-                let width = if matches!(d, Dialog::FarbwerkMode(_)) {
-                    660
-                } else {
-                    460
+                let dialog = match d {
+                    // It scrolls its list itself, under a title that stays.
+                    Dialog::FarbwerkMode(_) => over(self.dialog_view(d), 600),
+                    _ => over(scrollable(self.dialog_view(d)).spacing(12).into(), 440),
                 };
-                stack![page, over(self.dialog_view(d), width)].into()
+                stack![page, dialog].into()
             }
         }
     }
@@ -621,16 +626,18 @@ impl App {
                 };
                 let title = format!("Select LED mode: Farbwerk RGB Output {}", n + 1);
                 column![
-                    row![text(title).size(18), space().width(Fill), cancel("Close")]
+                    row![text(title).size(16), space().width(Fill), cancel("Close")]
                         .align_y(Center),
-                    list.map(move |m| Msg::Farbwerk(n, m)),
+                    scrollable(list.map(move |m| Msg::Farbwerk(n, m)))
+                        .id(MODE_LIST)
+                        .spacing(10),
                 ]
                 .spacing(12)
                 .into()
             }
             Dialog::ResetUsb => {
                 let mut c = column![
-                    text("Reset USB").size(18),
+                    text("Reset USB").size(16),
                     text(
                         "Use this when a device stops responding. It drops off USB for a moment \
                          and comes back; its lighting may flicker."
@@ -656,7 +663,7 @@ impl App {
                 c.push(cancel("Cancel")).into()
             }
             Dialog::ResetDone(msg) => column![
-                text("Reset USB").size(18),
+                text("Reset USB").size(16),
                 text(msg.clone()),
                 text(
                     "If CoolerControl's log then repeats \"some temp sensors cannot be read from \
@@ -669,7 +676,7 @@ impl App {
             .spacing(12)
             .into(),
             Dialog::CloseAnyway => column![
-                text("The last change wasn't saved").size(18),
+                text("The last change wasn't saved").size(16),
                 text(&self.status.text),
                 row![
                     button("Close anyway")
@@ -779,7 +786,7 @@ fn tab_bar<'a, T: Copy + PartialEq + 'a>(
             }
         });
         let b = button(text(label))
-            .padding([8, 14])
+            .padding([7, 12])
             .style(button::text)
             .on_press(on_press(t));
         // As wide as the label, not the window.
@@ -794,7 +801,7 @@ fn tab_bar<'a, T: Copy + PartialEq + 'a>(
 
 /// A dialog in the middle of the window; what's behind it is dimmed and can't be clicked.
 fn over<'a>(dialog: Element<'a, Msg>, width: u32) -> Element<'a, Msg> {
-    let boxed = container(scrollable(dialog).spacing(12))
+    let boxed = container(dialog)
         .style(container::bordered_box)
         .padding(20)
         .max_width(width);
@@ -810,7 +817,7 @@ fn main() -> iced::Result {
         .subscription(App::subscription)
         .default_font(iced::Font::DEFAULT)
         .settings(iced::Settings {
-            default_text_size: 14.into(),
+            default_text_size: 12.into(), // as large as the Qt window's,
             ..Default::default()
         })
         .window(window::Settings {

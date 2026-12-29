@@ -4,10 +4,10 @@ use crate::canvases::{self, CURVE_MAX, WheelMsg, percent, temp_color};
 use crate::color::{self, DARK, Hsv, Rgb};
 use crate::plugin::{Edits, Lighting, Mode, State};
 use iced::widget::{
-    Column, Row, button, column, container, pick_list, row, slider, space, text, text_input,
-    toggler,
+    Column, Row, button, column, container, pick_list, row, slider, space, svg, text, text_input,
+    toggler, tooltip,
 };
-use iced::{Center, Element, Fill, Theme, border};
+use iced::{Center, Element, Fill, Font, Theme, border, font};
 use serde_json::{Value, json};
 use std::fmt;
 
@@ -515,7 +515,7 @@ impl Output {
 // --- The tab
 
 fn note<'a>(s: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
-    text(s).size(13).style(|t: &Theme| text::Style {
+    text(s).style(|t: &Theme| text::Style {
         color: Some(t.palette().text.scale_alpha(0.72)),
     })
 }
@@ -643,16 +643,25 @@ impl Outputs {
         let others: Vec<Name> = (0..4).filter(|i| *i != o.n).map(Name).collect();
         let mut c = column![
             row![
-                text(label).size(20),
-                button("Change mode…").on_press(Msg::PickMode),
+                text(label).size(17),
+                tooltip(
+                    button(icon(MODE_ICON, 20.0))
+                        .padding(4)
+                        .style(icon_style)
+                        .on_press(Msg::PickMode),
+                    container("Select LED mode")
+                        .padding([4, 8])
+                        .style(container::bordered_box),
+                    tooltip::Position::Bottom,
+                ),
                 space().width(Fill),
                 note("Copy settings from"),
                 pick_list(others, Some(o.copy), Msg::CopyFrom),
                 button("Copy").style(button::secondary).on_press(Msg::Copy),
             ]
-            .spacing(12)
+            .spacing(8)
             .align_y(Center),
-            canvases::leds(vec![o.leds(st, t); LEDS], 14.0),
+            canvases::leds(vec![o.leds(st, t); LEDS], 12.0, 3.0),
             toggler(o.own)
                 .label("Set mode and colors here (CoolerControl's lighting setting is ignored)")
                 .on_toggle(Msg::Own),
@@ -880,28 +889,41 @@ impl Outputs {
         let Some(out) = st.output(&o.key()) else {
             return space().into();
         };
-        let (follow, effects): (Vec<&Mode>, Vec<&Mode>) =
-            out.modes.iter().partition(|m| m.kind == "temp");
-        let mut c = Column::new().spacing(10);
-        for (title, modes) in [("Effects", effects), ("Follow a temperature", follow)] {
-            if modes.is_empty() {
-                continue;
+        let mut c = Column::new().spacing(6);
+        let mut section = "";
+        for m in &out.modes {
+            let title = section_of(m);
+            if title != section {
+                c = c.push(text(title).font(BOLD));
+                section = title;
             }
-            c = c.push(text(title));
-            for pair in modes.chunks(2) {
-                let mut r = Row::new().spacing(10);
-                for m in pair {
-                    r = r.push(o.card(st, m, t));
-                }
-                if pair.len() == 1 {
-                    r = r.push(space().width(Fill));
-                }
-                c = c.push(r);
-            }
+            c = c.push(o.card(st, m, t));
         }
         c.into()
     }
+
+    /// chosen is about how far down the mode list output n's mode is (0-1).
+    pub fn chosen(&self, st: &State, n: usize) -> f32 {
+        let o = &self.all[n];
+        let modes = st.output(&o.key()).map_or(&[][..], |out| &out.modes);
+        let i = modes.iter().position(|m| m.name == o.mode).unwrap_or(0);
+        i as f32 / modes.len().saturating_sub(1).max(1) as f32
+    }
 }
+
+/// The modes come from the plugin with the ones that follow a temperature last.
+fn section_of(m: &Mode) -> &'static str {
+    if m.kind == "temp" {
+        "Follow a temperature"
+    } else {
+        "Effects"
+    }
+}
+
+const BOLD: Font = Font {
+    weight: font::Weight::Bold,
+    ..Font::DEFAULT
+};
 
 /// A slider for one of aquasuite's 1-20 settings.
 fn steps<'a>(v: Option<i64>, send: fn(i32) -> Msg) -> Element<'a, Msg> {
@@ -913,6 +935,29 @@ fn steps<'a>(v: Option<i64>, send: fn(i32) -> Msg) -> Element<'a, Msg> {
     .spacing(10)
     .align_y(Center)
     .into()
+}
+
+/// The button that opens the mode list.
+const MODE_ICON: &[u8] = include_bytes!("../icons/gear.svg");
+
+fn icon<'a>(file: &'static [u8], size: f32) -> Element<'a, Msg> {
+    svg(svg::Handle::from_memory(file))
+        .width(size)
+        .height(size)
+        .style(|t: &Theme, _| svg::Style {
+            color: Some(t.palette().text),
+        })
+        .into()
+}
+
+/// An icon without a frame, until the mouse is on it.
+fn icon_style(t: &Theme, status: button::Status) -> button::Style {
+    let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: hover.then(|| t.extended_palette().background.strong.color.into()),
+        border: border::rounded(4),
+        ..button::Style::default()
+    }
 }
 
 fn choice_style(t: &Theme, status: button::Status, chosen: bool) -> button::Style {
@@ -968,14 +1013,21 @@ impl Output {
         } else {
             (vec![preview(m, c, t); N], m.desc.clone())
         };
-        let mut body = column![text(&m.label), canvases::leds(leds, 8.0)].spacing(6);
-        if !desc.is_empty() {
-            body = body.push(note(desc));
-        }
+        let body = column![
+            row![
+                text(&m.label).font(BOLD).width(Fill),
+                canvases::leds(leds, 8.0, 4.0)
+            ]
+            .spacing(12)
+            .align_y(Center),
+            // An empty line where there's nothing to say, so the tiles are alike.
+            note(desc),
+        ]
+        .spacing(4);
         let chosen = m.name == self.mode;
         button(body)
             .width(Fill)
-            .padding(10)
+            .padding([8, 10])
             .style(move |t: &Theme, status| choice_style(t, status, chosen))
             .on_press(Msg::Mode(m.name.clone()))
             .into()
