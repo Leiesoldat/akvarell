@@ -123,12 +123,12 @@ impl Output {
             None => o.show_coolercontrol(st),
         }
         let range = st.setting(&["farbwerk", &o.number()]);
-        for i in 0..2 {
-            o.temps[i] = range
+        o.temps = [0, 1].map(|i| {
+            range
                 .and_then(|r| r.get(i))
                 .and_then(Value::as_f64)
-                .unwrap_or(0.0);
-        }
+                .unwrap_or(0.0)
+        });
         o
     }
 
