@@ -7,7 +7,7 @@ use iced::widget::{
     Column, Row, button, column, container, pick_list, row, slider, space, svg, text, text_input,
     toggler, tooltip,
 };
-use iced::{Center, Element, Fill, Font, Theme, border, font};
+use iced::{Center, Color, Element, Fill, Font, Theme, border, font};
 use serde_json::Value;
 use std::fmt;
 
@@ -130,6 +130,16 @@ pub fn put(edits: &mut Edits, path: &[&str], v: Value) {
 
 pub fn note<'a>(s: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
     text(s).style(faint)
+}
+
+/// Text about something wrong, in a red that can be read on the theme's background.
+pub fn error(t: &Theme) -> text::Style {
+    let red = if t.extended_palette().is_dark {
+        Color::from_rgb8(0xe8, 0x7a, 0x72)
+    } else {
+        Color::from_rgb8(0xb0, 0x2a, 0x24)
+    };
+    text::Style { color: Some(red) }
 }
 
 /// Text that explains, less strong than the rest.

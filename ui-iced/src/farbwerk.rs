@@ -507,7 +507,7 @@ impl Outputs {
                 ))
             } else {
                 text("Color 2's temperature must be above color 1's. It's saved once it is.")
-                    .style(text::danger)
+                    .style(parts::error)
             });
         }
         let load = mode.filter(|m| !m.color_labels.is_empty());

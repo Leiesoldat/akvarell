@@ -326,6 +326,17 @@ pub async fn usb_reset(key: String) -> Result<(), String> {
     .await
 }
 
+/// backup sends one of the Backups tab's requests. The devices are read and written for it.
+pub async fn backup(op: Value) -> Result<Box<crate::backups::Reply>, String> {
+    background(move || {
+        let req = json!({"op": "backup", "backup": op});
+        let mut v = call(&socket_path(), &req, Duration::from_secs(30))?;
+        serde_json::from_value(v["backup"].take())
+            .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -946,7 +946,7 @@ impl Outputs {
                 }
             }
             if let Some(problem) = o.problem(st) {
-                c = c.push(text(problem).style(text::danger));
+                c = c.push(text(problem).style(parts::error));
             }
         }
         // Colors: the background first, as in aquasuite, then the list or the ranges, the

@@ -1,6 +1,6 @@
 //! Akvarell Settings in iced (Release 2.2), growing into the replacement for the Qt window in
-//! ui-qt/. Done so far: the window itself (tabs, theme, status line, Reload, Reset USB), the
-//! D5 Next, the LEAKSHIELD, the Farbwerk and the Software sensors tabs.
+//! ui-qt/: a tab per device, the Backups tab, theme, status line, Reload and Reset USB.
+mod backups;
 mod canvases;
 mod color;
 mod farbwerk;
@@ -95,6 +95,8 @@ enum Dialog {
     /// The data sources for an effect.
     Source(usize),
     ResetUsb,
+    /// Before a backup is restored: when it was taken.
+    Restore(String),
     /// A device came back from its reset: how to help CoolerControl along.
     ResetDone(String),
     /// Closing, but the last change couldn't be saved.
@@ -106,6 +108,7 @@ struct App {
     state: Option<plugin::State>,
     rgbpx: Option<rgbpx::Outputs>,
     farbwerk: Option<farbwerk::Outputs>,
+    backups: backups::Backups,
     start: Instant,
     now: Instant,
     tab: Tab,
@@ -154,6 +157,7 @@ enum Msg {
     Refreshed(Result<plugin::State, String>),
     Pick(Device, usize, String),
     Light(Output, parts::Msg),
+    Backups(backups::Msg),
     /// Of the device output n is on.
     Strips(usize, bool),
     /// None: not set here.
@@ -182,6 +186,7 @@ impl App {
             state: None,
             rgbpx: None,
             farbwerk: None,
+            backups: backups::Backups::default(),
             start: Instant::now(),
             now: Instant::now(),
             tab: Tab::D5Next,
@@ -243,6 +248,26 @@ impl App {
         }
         self.edits.extend(edits);
         self.apply_soon()
+    }
+
+    /// backup does what the Backups tab asks for after a message.
+    fn backup(&mut self, then: backups::Then) -> Task<Msg> {
+        match then {
+            backups::Then::Nothing => Task::none(),
+            backups::Then::Ask(op) => {
+                Task::perform(plugin::backup(op), |r| Msg::Backups(backups::Msg::Reply(r)))
+            }
+            backups::Then::Question => {
+                self.dialog = self.backups.selected().map(Dialog::Restore);
+                Task::none()
+            }
+            backups::Then::Copy(s) => iced::clipboard::write(s.to_string()),
+            backups::Then::Reload => {
+                self.turn += 1;
+                self.edits.clear();
+                self.load()
+            }
+        }
     }
 
     /// check_focus asks whether the box being typed in still has the focus.
@@ -389,7 +414,12 @@ impl App {
             Msg::Show(t) => {
                 let edits = self.typed();
                 self.tab = t;
-                return self.edit(edits);
+                let mut then = Task::none();
+                if t == Tab::Backups {
+                    let ask = self.backups.refresh();
+                    then = self.backup(ask);
+                }
+                return Task::batch([self.edit(edits), then]);
             }
             Msg::ShowD5(i) => {
                 let edits = self.typed();
@@ -411,7 +441,13 @@ impl App {
                 self.turn += 1; // a waiting change is dropped, like in the Qt window
                 self.edits.clear();
                 self.say("Loading…");
-                return self.load();
+                let mut then = Task::none();
+                if self.tab == Tab::Backups {
+                    self.backups.update(backups::Msg::Discard);
+                    let ask = self.backups.refresh();
+                    then = self.backup(ask);
+                }
+                return Task::batch([self.load(), then]);
             }
             Msg::Loaded(turn, r) => {
                 if turn != self.turn {
@@ -485,6 +521,17 @@ impl App {
                     Output::Farbwerk(n) => fw.update(st, n, m),
                 };
                 return Task::batch([self.edit(edits), then]);
+            }
+            Msg::Backups(m) => {
+                if matches!(m, backups::Msg::Restore) {
+                    self.dialog = None;
+                    // A change that's still waiting would come after the restore and undo part
+                    // of it.
+                    self.turn += 1;
+                    self.edits.clear();
+                }
+                let then = self.backups.update(m);
+                return self.backup(then);
             }
             Msg::Strips(n, on) => return self.edit(rgbpx::switch_strips(n, on)),
             Msg::Brightness(n, v) => return self.edit(rgbpx::set_brightness(n, v)),
@@ -644,11 +691,8 @@ impl App {
             Tab::D5Next if self.d5_tab == 2 => soft(Device::D5Next),
             Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
             _ if self.shown().is_some() => self.light_view(st),
-            _ => text(
-                "This tab isn't in the new window yet. Its settings are in the current Akvarell \
-                 Settings window and on the plugin's page in CoolerControl.",
-            )
-            .into(),
+            Tab::Backups => self.backups.view().map(Msg::Backups),
+            _ => space().into(),
         }
     }
 
@@ -692,11 +736,11 @@ impl App {
 
     fn bottom_bar(&self) -> Element<'_, Msg> {
         let error = self.status.error;
-        let status = text(&self.status.text)
-            .width(Fill)
-            .style(move |t: &Theme| text::Style {
-                color: error.then(|| readable_red(t)),
-            });
+        let status = text(&self.status.text).width(Fill).style(if error {
+            parts::error
+        } else {
+            text::default
+        });
         let can_reset =
             !self.resetting && self.state.as_ref().is_some_and(|s| !s.devices.is_empty());
         row![
@@ -769,6 +813,23 @@ impl App {
                 }
                 c.push(cancel("Cancel")).into()
             }
+            Dialog::Restore(taken) => column![
+                text("Restore backup").size(16),
+                text(format!("Restore the backup from {taken}?")),
+                text(
+                    "The plugin takes a backup of how things are now first, so this can be undone. \
+                     Akvarell's settings and the devices' lighting, effects, ranges, brightness \
+                     and Strips go back to the backup. The D5 Next's pump and fan settings stay as \
+                     they are."
+                ),
+                row![
+                    button("Restore").on_press(Msg::Backups(backups::Msg::Restore)),
+                    cancel("Cancel"),
+                ]
+                .spacing(12),
+            ]
+            .spacing(12)
+            .into(),
             Dialog::ResetDone(msg) => column![
                 text("Reset USB").size(16),
                 text(msg.clone()),
@@ -849,15 +910,6 @@ impl Asked {
 /// scaled display (125 %) rounds the height and a scroll bar would show.
 fn fitted(needed: f32, most: f32, floor: f32) -> f32 {
     (needed.ceil() + 1.0).min(most).max(floor).max(MIN.height)
-}
-
-/// The theme's red, made light enough to read as text on a dark window.
-fn readable_red(t: &Theme) -> Color {
-    if t.extended_palette().is_dark {
-        Color::from_rgb8(0xe8, 0x7a, 0x72)
-    } else {
-        Color::from_rgb8(0xb0, 0x2a, 0x24)
-    }
 }
 
 /// input is what the window itself does with clicks and keys.

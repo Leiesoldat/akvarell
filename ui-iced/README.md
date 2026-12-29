@@ -4,10 +4,9 @@ The settings window for Release 2.2, rewritten from Qt6 to Rust with
 [iced](https://github.com/iced-rs/iced) 0.14. The Qt window in `ui-qt/` stays the real one until
 this one can do everything it does.
 
-**In it so far:** the window (tabs, theme, status line, Reload, Reset USB, height that follows the
-tab), the D5 Next and the LEAKSHIELD with all effects, the Farbwerk's four outputs and the
-Software sensors tabs. The other tabs say that they
-aren't there yet.
+Every tab of the Qt window is in it: the D5 Next, the LEAKSHIELD, the Farbwerk, their software
+sensors and Backups. Still to do: one AppImage for it, its menu entry and icon, and the plugin
+page's button opening it.
 
 It talks to the plugin over the same settings socket as the Qt window and **really changes
 settings**. Only what was changed here is saved, into the plugin's current settings, so it can run
@@ -24,6 +23,7 @@ next to the Qt window or the plugin page.
 | `src/canvases.rs` | The drawn controls: color wheel, brightness, LED row, temperature and range bars, fading curve |
 | `src/color.rs` | Colors and how the Farbwerk blends them |
 | `src/softsensors.rs` | The Software sensors tabs |
+| `src/backups.rs` | The Backups tab |
 | `src/themes.rs` | Color themes; the choice is shared with the Qt window |
 
 ## Build (Fedora distrobox)
