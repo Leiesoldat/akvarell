@@ -558,7 +558,7 @@ func MoveBackups(old, dir string) (int, error) {
 	}
 	probe := filepath.Join(dir, ".akvarell-write-test")
 	if err := writeBackupFile(probe, nil); err != nil {
-		return 0, fmt.Errorf("can't write there (%w); if it's outside the plugin's folder, the plugin's systemd service may need to be allowed to write to it (see README)", err)
+		return 0, fmt.Errorf("can't write there (%w); if it's outside the plugin's folder, the plugin's systemd service may need to be allowed to write to it (see Backups in the wiki)", err)
 	}
 	_ = os.Remove(probe)
 	list, err := ListBackups(old)

@@ -41,7 +41,7 @@
   and buzzer, written when you press Apply. An active alarm shows at the top of every tab, and the
   LEAKSHIELD's readings include the fill level.
 - **Alarm Status**, a sensor on the LEAKSHIELD in CoolerControl, for an alert on its alarms: 0 no data,
-  1 no alarm, 5 warning, 10 alarm. The README says how to set the alert up.
+  1 no alarm, 5 warning, 10 alarm. The [wiki](https://github.com/Leiesoldat/akvarell/wiki/LEAKSHIELD-Alarms#an-alert-in-coolercontrol) says how to set the alert up.
 - The plugin log on the page fills the page's height and goes back up to 1000 lines (200 before).
 
 ### Fixed
@@ -75,7 +75,7 @@ A security update: **update from 1.2.0 or 2.0.0.**
 ### Changed
 - **aquapx is now Akvarell** (Norwegian for "watercolor"): the plugin, the CLI (`akvarell`), the
   settings window (Akvarell Settings) and the release files. Installing it over 1.x moves the
-  settings and backups along; see "Upgrading from aquapx" in the README. The 1.x settings window
+  settings and backups along; see [Upgrading from aquapx](https://github.com/Leiesoldat/akvarell/wiki/Installation#upgrading-from-aquapx-1x). The 1.x settings window
   can't talk to the new plugin and doesn't update itself to the new name: download the new one.
 - **Akvarell is a project of its own from 2.0 on** and no longer follows the original aquapx, which
   it began as a fork of.
