@@ -139,7 +139,7 @@ pub fn faint(t: &Theme) -> text::Style {
     }
 }
 
-pub fn boxed<'a>(content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
+pub fn boxed<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     container(content)
         .width(Fill)
         .padding(14)
@@ -218,24 +218,29 @@ pub struct Header<'a> {
     pub label: &'a str,
     pub leds: Vec<Rgb>,
     pub own: bool,
-    pub copy: Name,
+    /// The output to copy from, and the ones there are.
+    pub copy: Option<Name>,
     pub others: Vec<Name>,
     /// CoolerControl's mode for the output, if known, and its colors.
     pub coolercontrol: Option<(String, Vec<Rgb>)>,
 }
 
 pub fn header(h: Header) -> Element<Msg> {
+    let mut top = row![
+        text(h.label).size(17),
+        icon_button(LED_RING, "Select LED mode", Msg::PickMode),
+        space().width(Fill),
+    ]
+    .spacing(8)
+    .align_y(Center);
+    if h.copy.is_some() {
+        top = top
+            .push(note("Copy settings from"))
+            .push(pick_list(h.others, h.copy, Msg::CopyFrom))
+            .push(button("Copy").style(button::secondary).on_press(Msg::Copy));
+    }
     let mut c = column![
-        row![
-            text(h.label).size(17),
-            icon_button(LED_RING, "Select LED mode", Msg::PickMode),
-            space().width(Fill),
-            note("Copy settings from"),
-            pick_list(h.others, Some(h.copy), Msg::CopyFrom),
-            button("Copy").style(button::secondary).on_press(Msg::Copy),
-        ]
-        .spacing(8)
-        .align_y(Center),
+        top,
         canvases::leds(h.leds, 12.0, 3.0),
         toggler(h.own)
             .label("Set mode and colors here (CoolerControl's lighting setting is ignored)")

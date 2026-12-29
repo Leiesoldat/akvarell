@@ -737,7 +737,7 @@ impl<M> Program<M> for ReadingBar {
         let mut f = Frame::new(r, b.size());
         let v = self.reading.unwrap_or(0.0);
         let lo = self.from.min(v).min(0.0);
-        let hi = (self.to * 1.25).max(v).max(lo + 1.0);
+        let hi = (self.to + (self.to - lo) * 0.25).max(v).max(lo + 1.0);
         let x = |v: f64| b.width * ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
         let pal = theme.extended_palette();
         let mut part = |from: f32, to: f32, color: Color| {

@@ -455,7 +455,7 @@ impl Outputs {
             label: o.mode(st).map_or(&o.mode, |m| &m.label),
             leds: vec![o.leds(st, t); LEDS],
             own: o.own,
-            copy: o.copy,
+            copy: Some(o.copy),
             others: (0..4).filter(|i| *i != o.n).map(name).collect(),
             coolercontrol: parts::coolercontrol(st, &o.key()),
         }

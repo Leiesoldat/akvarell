@@ -1,6 +1,6 @@
-//! The D5 Next's two lighting outputs, the pump ring and the RGBpx LED: aquasuite's effects with
-//! their settings. The plugin describes each effect (plugin::Effect), and the tab is built from
-//! that.
+//! The outputs with aquasuite's effects and their settings: the D5 Next's pump ring and RGBpx LED,
+//! and the LEAKSHIELD. The plugin describes each effect (plugin::Effect), and the tab is built
+//! from that.
 use crate::canvases::{self, Ranges, WheelMsg};
 use crate::color::{DARK, Hsv, Rgb, mix};
 use crate::parts::{
@@ -14,8 +14,18 @@ use iced::{Center, Element, Fill, Theme};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-const KEYS: [&str; 2] = ["d5pump", "d5rgbpx"];
-const NAMES: [&str; 2] = ["Pump ring", "RGBpx LED"];
+const KEYS: [&str; 3] = ["d5pump", "d5rgbpx", "leakshield"];
+/// The output number of the LEAKSHIELD; the ones before it are the D5 Next's.
+pub const LEAKSHIELD: usize = 2;
+
+/// sibling is the device's other output, to copy from.
+fn sibling(n: usize) -> Option<Name> {
+    match n {
+        0 => Some(Name(1, "RGBpx LED")),
+        1 => Some(Name(0, "Pump ring")),
+        _ => None,
+    }
+}
 const RED: Rgb = Rgb([255, 0, 0]);
 /// Rotation above this gets a warning: aquasuite's is already quick at 15.
 const FAST_ROTATION: i64 = 20;
@@ -70,7 +80,7 @@ struct Output {
 }
 
 pub struct Outputs {
-    all: [Output; 2],
+    all: [Output; 3],
     /// The box being typed in: whose, which, and what's typed.
     draft: Option<(usize, Field, String)>,
     attenuation: bool,
@@ -523,7 +533,10 @@ impl Outputs {
         match msg {
             Msg::Attenuation => self.attenuation = !self.attenuation,
             Msg::Copy => {
-                let from = self.all[1 - n].clone();
+                let Some(from) = sibling(n) else {
+                    return edits;
+                };
+                let from = self.all[from.0].clone();
                 self.all[n] = Output {
                     key: self.all[n].key,
                     ..from
@@ -840,17 +853,18 @@ impl Output {
 impl Outputs {
     /// moves: the LED row of output n is animated.
     pub fn moves(&self, st: &State, n: usize) -> bool {
-        self.all[n].mode(st).is_some_and(|m| {
-            // The bars only with Rotation.
-            let turns = |e: &Effect| {
-                let r = e.settings.iter().find(|s| s.key == "rotation");
-                r.is_some_and(|r| self.all[n].set.value(r) > 0)
-            };
-            match m.effect.as_ref().filter(|e| e.limits.is_some()) {
-                Some(e) => turns(e),
-                None => !matches!(m.name.as_str(), "static" | "off"),
-            }
-        })
+        STRIPS[device(n)].on(st)
+            && self.all[n].mode(st).is_some_and(|m| {
+                // The bars only with Rotation.
+                let turns = |e: &Effect| {
+                    let r = e.settings.iter().find(|s| s.key == "rotation");
+                    r.is_some_and(|r| self.all[n].set.value(r) > 0)
+                };
+                match m.effect.as_ref().filter(|e| e.limits.is_some()) {
+                    Some(e) => turns(e),
+                    None => !matches!(m.name.as_str(), "static" | "off"),
+                }
+            })
     }
 }
 
@@ -862,15 +876,14 @@ impl Outputs {
         (*of == n).then_some((*f, text.as_str()))
     }
 
-    /// lit: the D5 Next's Strips switch is on.
-    pub fn view<'a>(&'a self, st: &'a State, n: usize, t: f32, lit: bool) -> Element<'a, Msg> {
+    pub fn view<'a>(&'a self, st: &'a State, n: usize, t: f32) -> Element<'a, Msg> {
         let o = &self.all[n];
         let header = Header {
             label: o.mode(st).map_or(&o.mode, |m| &m.label),
-            leds: o.leds(st, t, lit),
+            leds: o.leds(st, t, STRIPS[device(n)].on(st)),
             own: o.own,
-            copy: Name(1 - n, NAMES[1 - n]),
-            others: vec![Name(1 - n, NAMES[1 - n])],
+            copy: sibling(n),
+            others: sibling(n).into_iter().collect(),
             coolercontrol: parts::coolercontrol(st, o.key),
         };
         column![
@@ -1337,55 +1350,112 @@ impl Output {
     }
 }
 
-/// strips is the D5 Next's own switch and brightness, for both outputs.
-pub fn strips(st: &State) -> Element<'_, crate::Msg> {
+/// A device's own Strips switch and brightness, for all its outputs.
+struct Strips {
+    /// Its settings, and whether the switch's is "off" (the D5 Next's) or "on".
+    switch: &'static str,
+    says_off: bool,
+    brightness: &'static str,
+    /// The button that takes the brightness out of the settings.
+    give_back: &'static str,
+    note: &'static str,
+}
+
+const STRIPS: [Strips; 2] = [
+    Strips {
+        switch: "d5_strips_off",
+        says_off: true,
+        brightness: "d5_brightness",
+        give_back: "Let CoolerControl set it",
+        note: "The D5 Next's brightness: it dims the pump ring and the RGBpx LED. Setting it here \
+               overrides CoolerControl's D5 Next Brightness channel. Strips turns both off and \
+               keeps their effects and colors.",
+    },
+    Strips {
+        switch: "ls_strips",
+        says_off: false,
+        brightness: "ls_brightness",
+        give_back: "Leave it unset",
+        note: "The LEAKSHIELD's own switch and brightness, shown as it has them until they're set \
+               here. Its alarms are on the plugin's page in CoolerControl.",
+    },
+];
+
+fn device(n: usize) -> usize {
+    usize::from(n == LEAKSHIELD)
+}
+
+impl Strips {
+    fn on(&self, st: &State) -> bool {
+        let set = st.setting(&[self.switch]).and_then(Value::as_bool);
+        if self.says_off {
+            set != Some(true)
+        } else {
+            set.or(st.ls_strips_now).unwrap_or(true)
+        }
+    }
+    fn brightness_now(&self, st: &State) -> Option<i64> {
+        if self.says_off {
+            st.d5_brightness_now
+        } else {
+            st.ls_brightness_now
+        }
+    }
+}
+
+/// switch_strips is the setting for output n's device after its switch.
+pub fn switch_strips(n: usize, on: bool) -> Edits {
+    let s = &STRIPS[device(n)];
+    let v = match (s.says_off, on) {
+        (true, true) => Value::Null, // only "off" is a setting
+        (true, false) => json!(true),
+        (false, on) => json!(on),
+    };
+    let mut edits = Edits::new();
+    put(&mut edits, &[s.switch], v);
+    edits
+}
+
+/// set_brightness is the same for its brightness (None: not set here).
+pub fn set_brightness(n: usize, v: Option<i32>) -> Edits {
+    let mut edits = Edits::new();
+    let v = v.map_or(Value::Null, Value::from);
+    put(&mut edits, &[STRIPS[device(n)].brightness], v);
+    edits
+}
+
+/// strips is the bar with the switch and brightness of output n's device.
+pub fn strips(st: &State, n: usize) -> Element<'_, crate::Msg> {
     use crate::Msg;
-    let set = st.setting(&["d5_brightness"]).and_then(Value::as_i64);
-    let now = set.or(st.d5_brightness_now);
+    let s = &STRIPS[device(n)];
+    let set = st.setting(&[s.brightness]).and_then(Value::as_i64);
+    let now = set.or(s.brightness_now(st));
     let mut bar = row![
         text("Brightness"),
         text(now.map_or("Unknown".to_string(), |v| format!("{v} %"))).width(56),
-        slider(0..=100, now.unwrap_or(100) as i32, |v| {
-            Msg::D5Brightness(Some(v))
+        slider(0..=100, now.unwrap_or(100) as i32, move |v| {
+            Msg::Brightness(n, Some(v))
         }),
     ]
     .spacing(10)
     .align_y(Center);
     if set.is_some() {
         bar = bar.push(
-            button("Let CoolerControl set it")
+            button(s.give_back)
                 .style(button::secondary)
-                .on_press(Msg::D5Brightness(None)),
+                .on_press(Msg::Brightness(n, None)),
         );
     }
-    let frame = |t: &Theme| iced::widget::container::Style {
-        border: iced::border::rounded(6)
-            .width(1)
-            .color(t.extended_palette().background.strong.color),
-        ..Default::default()
-    };
-    iced::widget::container(
+    boxed(
         column![
-            toggler(lit(st)).label("Strips").on_toggle(Msg::D5Strips),
+            toggler(s.on(st))
+                .label("Strips")
+                .on_toggle(move |on| Msg::Strips(n, on)),
             bar,
-            text(
-                "The D5 Next's brightness: it dims the pump ring and the RGBpx LED. Setting it \
-                 here overrides CoolerControl's D5 Next Brightness channel. Strips turns both off \
-                 and keeps their effects and colors."
-            )
-            .style(parts::faint),
+            note(s.note),
         ]
         .spacing(10),
     )
-    .width(Fill)
-    .padding(14)
-    .style(frame)
-    .into()
-}
-
-/// lit: the Strips switch is on.
-pub fn lit(st: &State) -> bool {
-    st.setting(&["d5_strips_off"]).and_then(Value::as_bool) != Some(true)
 }
 
 #[cfg(test)]
@@ -1419,17 +1489,9 @@ mod tests {
         let all = cases();
         for c in all["cases"].as_array().unwrap() {
             let name = c["output"].as_str().unwrap();
-            let key = if name == "d5pump" { KEYS[0] } else { KEYS[1] };
-            // The LEAKSHIELD's effects too, as if they were the RGBpx LED's.
-            let mut out = all["outputs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|o| o["key"] == name)
-                .unwrap()
-                .clone();
-            out["key"] = json!(key);
-            let st = state(json!([out]), json!({"lighting": {key: c["lighting"]}}));
+            let key = KEYS.into_iter().find(|k| *k == name).unwrap();
+            let set = json!({"lighting": {key: c["lighting"]}});
+            let st = state(all["outputs"].clone(), set);
             assert_eq!(
                 Output::new(&st, key).lighting(&st),
                 c["saved"],
@@ -1540,6 +1602,47 @@ mod tests {
             b.0.setting(&["lighting", "d5rgbpx"]),
             b.0.setting(&["lighting", "d5pump"])
         );
+    }
+
+    #[test]
+    fn leakshield_pressure_below_zero() {
+        let mut b = Bench::new(json!({}));
+        let n = LEAKSHIELD;
+        b.send(n, Msg::Mode("colorswitch".into()));
+        b.send(n, Msg::Typed(Field::BarLow, "-500".into()));
+        b.send(n, Msg::Typed(Field::Limit(0), "-120".into()));
+        b.send(n, Msg::By(0, true));
+        b.send(n, Msg::Typed(Field::From(0), "-400".into()));
+        b.send(n, Msg::Typed(Field::To(0), "-50".into()));
+        let effect = b.0.setting(&["lighting", "leakshield", "effect"]).unwrap();
+        assert_eq!(effect["limit_range"], json!([-500, 100]));
+        assert_eq!(effect["limits"], json!([-120]));
+        assert_eq!(effect["control1_by"], json!([-400, -50]));
+        // It has no other output to copy from.
+        let was = b.0.settings.clone();
+        b.send(n, Msg::Copy);
+        assert_eq!(b.0.settings, was);
+    }
+
+    #[test]
+    fn strips_and_brightness() {
+        let mut st = state(json!([]), json!({}));
+        (st.ls_strips_now, st.ls_brightness_now) = (Some(false), Some(70));
+        let [d5, ls] = &STRIPS;
+        assert!(d5.on(&st) && !ls.on(&st));
+        for (n, on, want) in [
+            (0, false, json!({"d5_strips_off": true})),
+            (1, true, json!({})),
+            (2, true, json!({"ls_strips": true})),
+            (2, false, json!({"ls_strips": false})),
+        ] {
+            plugin::apply(&mut st.settings, &switch_strips(n, on));
+            assert_eq!(Value::Object(st.settings.clone()), want);
+        }
+        plugin::apply(&mut st.settings, &set_brightness(2, Some(30)));
+        assert_eq!(st.settings["ls_brightness"], 30);
+        plugin::apply(&mut st.settings, &set_brightness(2, None));
+        assert!(!st.settings.contains_key("ls_brightness"));
     }
 
     #[test]

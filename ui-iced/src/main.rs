@@ -1,6 +1,6 @@
 //! Akvarell Settings in iced (Release 2.2), growing into the replacement for the Qt window in
 //! ui-qt/. Done so far: the window itself (tabs, theme, status line, Reload, Reset USB), the
-//! D5 Next, the Farbwerk and the Software sensors tabs.
+//! D5 Next, the LEAKSHIELD, the Farbwerk and the Software sensors tabs.
 mod canvases;
 mod color;
 mod farbwerk;
@@ -20,7 +20,6 @@ use iced::widget::{
 use iced::{
     Center, Color, Element, Event, Fill, Size, Subscription, Task, Theme, event, mouse, window,
 };
-use serde_json::Value;
 use softsensors::Device;
 use std::time::{Duration, Instant};
 
@@ -41,18 +40,20 @@ const TITLE_BAR: f32 = 40.0;
 const ECHO: Duration = Duration::from_secs(1);
 /// How often the LED rows are redrawn: the Farbwerk's modes change slowly.
 const FRAME: Duration = Duration::from_millis(100);
-const D5_FRAME: Duration = Duration::from_millis(50);
+const RGBPX_FRAME: Duration = Duration::from_millis(50);
 const SETTLE: Duration = Duration::from_millis(150);
 
 /// A lighting output by its number on the device.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Output {
-    D5(usize),
+    /// The D5 Next's two and the LEAKSHIELD's (rgbpx.rs).
+    Rgbpx(usize),
     Farbwerk(usize),
 }
-const OUTPUT_NAMES: [&str; 6] = [
+const OUTPUT_NAMES: [&str; 7] = [
     "D5 Next pump ring",
     "D5 Next RGBpx LED",
+    "LEAKSHIELD",
     "Farbwerk RGB Output 1",
     "Farbwerk RGB Output 2",
     "Farbwerk RGB Output 3",
@@ -91,7 +92,7 @@ struct Status {
 enum Dialog {
     /// The mode list of a lighting output.
     Mode(Output),
-    /// The data sources for a D5 Next output's effect.
+    /// The data sources for an effect.
     Source(usize),
     ResetUsb,
     /// A device came back from its reset: how to help CoolerControl along.
@@ -103,7 +104,7 @@ enum Dialog {
 struct App {
     id: Option<window::Id>,
     state: Option<plugin::State>,
-    d5: Option<rgbpx::Outputs>,
+    rgbpx: Option<rgbpx::Outputs>,
     farbwerk: Option<farbwerk::Outputs>,
     start: Instant,
     now: Instant,
@@ -153,9 +154,10 @@ enum Msg {
     Refreshed(Result<plugin::State, String>),
     Pick(Device, usize, String),
     Light(Output, parts::Msg),
-    D5Strips(bool),
-    /// None: CoolerControl sets it.
-    D5Brightness(Option<i32>),
+    /// Of the device output n is on.
+    Strips(usize, bool),
+    /// None: not set here.
+    Brightness(usize, Option<i32>),
     /// A frame for the animated LED rows.
     Frame(Instant),
     /// A click or a key that can take the focus off the box being typed in.
@@ -178,7 +180,7 @@ impl App {
         let app = App {
             id: None,
             state: None,
-            d5: None,
+            rgbpx: None,
             farbwerk: None,
             start: Instant::now(),
             now: Instant::now(),
@@ -225,7 +227,7 @@ impl App {
 
     /// loaded takes over everything the plugin sent.
     fn loaded(&mut self, st: plugin::State) {
-        self.d5 = Some(rgbpx::Outputs::new(&st));
+        self.rgbpx = Some(rgbpx::Outputs::new(&st));
         self.farbwerk = Some(farbwerk::Outputs::new(&st));
         self.state = Some(st);
         self.say("Loaded.");
@@ -245,9 +247,9 @@ impl App {
 
     /// check_focus asks whether the box being typed in still has the focus.
     fn check_focus(&self) -> Task<Msg> {
-        let d5 = self.d5.as_ref().and_then(rgbpx::Outputs::typing);
+        let px = self.rgbpx.as_ref().and_then(rgbpx::Outputs::typing);
         let fw = self.farbwerk.as_ref().and_then(farbwerk::Outputs::typing);
-        match d5.or(fw) {
+        match px.or(fw) {
             Some(field) => operation::is_focused(field.id()).map(Msg::Focused),
             None => Task::none(),
         }
@@ -256,8 +258,8 @@ impl App {
     /// typed ends the typing in a box: it shows the value it has now. Some values count only then.
     fn typed(&mut self) -> plugin::Edits {
         let mut edits = plugin::Edits::new();
-        if let (Some(st), Some(d5), Some(fw)) = (&self.state, &mut self.d5, &mut self.farbwerk) {
-            edits.extend(d5.update(st, 0, parts::Msg::Done));
+        if let (Some(st), Some(px), Some(fw)) = (&self.state, &mut self.rgbpx, &mut self.farbwerk) {
+            edits.extend(px.update(st, 0, parts::Msg::Done));
             edits.extend(fw.update(st, 0, parts::Msg::Done));
         }
         edits
@@ -266,7 +268,8 @@ impl App {
     /// shown is the lighting output on the tab that's open.
     fn shown(&self) -> Option<Output> {
         match self.tab {
-            Tab::D5Next if self.d5_tab < 2 => Some(Output::D5(self.d5_tab)),
+            Tab::D5Next if self.d5_tab < 2 => Some(Output::Rgbpx(self.d5_tab)),
+            Tab::Leakshield => Some(Output::Rgbpx(rgbpx::LEAKSHIELD)),
             Tab::Farbwerk if self.fw_tab < 4 => Some(Output::Farbwerk(self.fw_tab)),
             _ => None,
         }
@@ -274,12 +277,12 @@ impl App {
 
     /// frames is how often something on the screen that moves on its own is redrawn.
     fn frames(&self) -> Option<Duration> {
-        let (Some(st), Some(d5), Some(fw)) = (&self.state, &self.d5, &self.farbwerk) else {
+        let (Some(st), Some(px), Some(fw)) = (&self.state, &self.rgbpx, &self.farbwerk) else {
             return None;
         };
         let list = matches!(self.dialog, Some(Dialog::Mode(_)));
         match self.shown()? {
-            Output::D5(n) => (list || rgbpx::lit(st) && d5.moves(st, n)).then_some(D5_FRAME),
+            Output::Rgbpx(n) => (list || px.moves(st, n)).then_some(RGBPX_FRAME),
             Output::Farbwerk(n) => (list || fw.moves(st, n)).then_some(FRAME),
         }
     }
@@ -438,8 +441,8 @@ impl App {
                     Some(st) => {
                         let settings = std::mem::take(&mut st.settings);
                         *st = plugin::State { settings, ..new };
-                        if let (Some(d5), Some(fw)) = (&mut self.d5, &mut self.farbwerk) {
-                            d5.refresh(st);
+                        if let (Some(px), Some(fw)) = (&mut self.rgbpx, &mut self.farbwerk) {
+                            px.refresh(st);
                             fw.refresh(st);
                         }
                     }
@@ -456,8 +459,8 @@ impl App {
                 return self.edit(plugin::Edits::from([(path, v)]));
             }
             Msg::Light(o, m) => {
-                let (Some(st), Some(d5), Some(fw)) =
-                    (&self.state, &mut self.d5, &mut self.farbwerk)
+                let (Some(st), Some(px), Some(fw)) =
+                    (&self.state, &mut self.rgbpx, &mut self.farbwerk)
                 else {
                     return Task::none();
                 };
@@ -466,32 +469,25 @@ impl App {
                     (parts::Msg::PickMode, _) => {
                         self.dialog = Some(Dialog::Mode(o));
                         let y = match o {
-                            Output::D5(n) => d5.chosen(st, n),
+                            Output::Rgbpx(n) => px.chosen(st, n),
                             Output::Farbwerk(n) => fw.chosen(st, n),
                         };
                         then = operation::snap_to(LIST, RelativeOffset { x: 0.0, y });
                     }
-                    (parts::Msg::PickSource, Output::D5(n)) => {
+                    (parts::Msg::PickSource, Output::Rgbpx(n)) => {
                         self.dialog = Some(Dialog::Source(n));
                     }
                     (parts::Msg::Mode(_) | parts::Msg::Source(_), _) => self.dialog = None,
                     _ => {}
                 }
                 let edits = match o {
-                    Output::D5(n) => d5.update(st, n, m),
+                    Output::Rgbpx(n) => px.update(st, n, m),
                     Output::Farbwerk(n) => fw.update(st, n, m),
                 };
                 return Task::batch([self.edit(edits), then]);
             }
-            Msg::D5Strips(on) => {
-                // Only "off" is a setting.
-                let v = if on { Value::Null } else { Value::Bool(true) };
-                return self.edit([(vec!["d5_strips_off".to_string()], v)].into());
-            }
-            Msg::D5Brightness(v) => {
-                let v = v.map_or(Value::Null, Value::from);
-                return self.edit([(vec!["d5_brightness".to_string()], v)].into());
-            }
+            Msg::Strips(n, on) => return self.edit(rgbpx::switch_strips(n, on)),
+            Msg::Brightness(n, v) => return self.edit(rgbpx::set_brightness(n, v)),
             Msg::Frame(now) => self.now = now,
             Msg::Clicked => return self.check_focus(),
             Msg::Tab(back) => {
@@ -657,14 +653,14 @@ impl App {
     }
 
     fn light_view<'a>(&'a self, st: &'a plugin::State) -> Element<'a, Msg> {
-        let (Some(o), Some(d5), Some(fw)) = (self.shown(), &self.d5, &self.farbwerk) else {
+        let (Some(o), Some(px), Some(fw)) = (self.shown(), &self.rgbpx, &self.farbwerk) else {
             return space().into();
         };
         let t = self.seconds();
         match o {
-            Output::D5(n) => {
-                let tab = d5.view(st, n, t, rgbpx::lit(st));
-                column![tab.map(move |m| Msg::Light(o, m)), rgbpx::strips(st)]
+            Output::Rgbpx(n) => {
+                let tab = px.view(st, n, t);
+                column![tab.map(move |m| Msg::Light(o, m)), rgbpx::strips(st, n)]
                     .spacing(12)
                     .into()
             }
@@ -728,22 +724,23 @@ impl App {
         };
         match d {
             Dialog::Mode(o) => {
-                let (Some(st), Some(d5), Some(fw)) = (&self.state, &self.d5, &self.farbwerk) else {
+                let (Some(st), Some(px), Some(fw)) = (&self.state, &self.rgbpx, &self.farbwerk)
+                else {
                     return space().into();
                 };
                 let t = self.seconds();
                 let (list, name) = match *o {
-                    Output::D5(n) => (d5.picker(st, n, t), OUTPUT_NAMES[n]),
-                    Output::Farbwerk(n) => (fw.picker(st, n, t), OUTPUT_NAMES[2 + n]),
+                    Output::Rgbpx(n) => (px.picker(st, n, t), OUTPUT_NAMES[n]),
+                    Output::Farbwerk(n) => (fw.picker(st, n, t), OUTPUT_NAMES[3 + n]),
                 };
                 self.list_view(format!("Select LED mode: {name}"), list, *o)
             }
             Dialog::Source(n) => {
-                let (Some(st), Some(d5)) = (&self.state, &self.d5) else {
+                let (Some(st), Some(px)) = (&self.state, &self.rgbpx) else {
                     return space().into();
                 };
                 let title = format!("Select data source: {}", OUTPUT_NAMES[*n]);
-                self.list_view(title, d5.source_picker(st, *n), Output::D5(*n))
+                self.list_view(title, px.source_picker(st, *n), Output::Rgbpx(*n))
             }
             Dialog::ResetUsb => {
                 let mut c = column![

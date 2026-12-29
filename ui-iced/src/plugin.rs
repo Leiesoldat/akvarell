@@ -33,6 +33,11 @@ pub struct State {
     /// The D5 Next's brightness (%) as the plugin knows it.
     #[serde(default)]
     pub d5_brightness_now: Option<i64>,
+    /// The LEAKSHIELD's Strips switch and brightness as set on it, if it's connected.
+    #[serde(default)]
+    pub ls_strips_now: Option<bool>,
+    #[serde(default)]
+    pub ls_brightness_now: Option<i64>,
 }
 
 /// A lighting output and the modes it has.
