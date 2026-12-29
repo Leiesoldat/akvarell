@@ -938,7 +938,7 @@ fn steps<'a>(v: Option<i64>, send: fn(i32) -> Msg) -> Element<'a, Msg> {
 }
 
 /// The button that opens the mode list.
-const MODE_ICON: &[u8] = include_bytes!("../icons/gear.svg");
+const MODE_ICON: &[u8] = include_bytes!("../icons/led-ring.svg");
 
 fn icon<'a>(file: &'static [u8], size: f32) -> Element<'a, Msg> {
     svg(svg::Handle::from_memory(file))
