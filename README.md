@@ -5,7 +5,7 @@
 <h1 align="center">Akvarell</h1>
 
 <p align="center">
-  <strong>aquasuite's lighting for your Aqua Computer devices, on Linux with CoolerControl.</strong>
+  <strong>Aquasuite's lighting for your AquaComputer devices, on Linux with CoolerControl.</strong>
 </p>
 
 <p align="center">
