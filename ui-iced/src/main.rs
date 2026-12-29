@@ -1,21 +1,28 @@
 //! Akvarell Settings in iced (Release 2.2), growing into the replacement for the Qt window in
-//! ui-qt/. Done so far: the window itself (tabs, theme, status line, Reload, Reset USB) and the
-//! Software sensors tabs.
+//! ui-qt/. Done so far: the window itself (tabs, theme, status line, Reload, Reset USB), the
+//! Farbwerk's outputs and the Software sensors tabs.
+mod canvases;
+mod color;
+mod farbwerk;
 mod plugin;
 mod softsensors;
 mod themes;
 
+use iced::keyboard::{self, Key, key::Named};
+use iced::widget::operation;
 use iced::widget::{
     Column, Row, button, center, column, container, mouse_area, opaque, pick_list, row, rule,
     scrollable, sensor, space, stack, text,
 };
-use iced::{Center, Color, Element, Fill, Size, Subscription, Task, Theme, window};
+use iced::{
+    Center, Color, Element, Event, Fill, Size, Subscription, Task, Theme, event, mouse, window,
+};
 use softsensors::Device;
 use std::time::{Duration, Instant};
 
 const APP_ID: &str = "akvarell-settings-iced";
-const WIDTH: f32 = 900.0;
-const MIN: Size = Size::new(640.0, 320.0);
+const WIDTH: f32 = 980.0;
+const MIN: Size = Size::new(900.0, 320.0);
 /// Like aquasuite, changes apply on their own shortly after the last one.
 const APPLY_DELAY: Duration = Duration::from_secs(2);
 /// On its own the window takes at most this much of the display's height; a longer tab scrolls.
@@ -27,6 +34,8 @@ const TITLE_BAR: f32 = 40.0;
 /// How long the window manager may still answer with a height the window asked for earlier: KDE
 /// on Wayland does, after the window already has a newer one.
 const ECHO: Duration = Duration::from_secs(1);
+/// How often the LED rows are redrawn: the Farbwerk's modes change slowly.
+const FRAME: Duration = Duration::from_millis(100);
 const SETTLE: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,6 +68,8 @@ struct Status {
 
 /// The dialog shown over the window, if any.
 enum Dialog {
+    /// The mode list of a Farbwerk output (0-3).
+    FarbwerkMode(usize),
     ResetUsb,
     /// A device came back from its reset: how to help CoolerControl along.
     ResetDone(String),
@@ -69,6 +80,9 @@ enum Dialog {
 struct App {
     id: Option<window::Id>,
     state: Option<plugin::State>,
+    farbwerk: Option<farbwerk::Outputs>,
+    start: Instant,
+    now: Instant,
     tab: Tab,
     d5_tab: usize,
     fw_tab: usize,
@@ -114,6 +128,14 @@ enum Msg {
     Refresh,
     Refreshed(Result<plugin::State, String>),
     Pick(Device, usize, String),
+    Farbwerk(usize, farbwerk::Msg),
+    /// A frame for the animated LED rows.
+    Frame(Instant),
+    /// A click or a key that can take the focus off the box being typed in.
+    Clicked,
+    Tab(bool),
+    Escape,
+    Focused(bool),
     ApplyDue(u64),
     Saved(Result<serde_json::Map<String, serde_json::Value>, String>),
     AskReset,
@@ -129,9 +151,12 @@ impl App {
         let app = App {
             id: None,
             state: None,
+            farbwerk: None,
+            start: Instant::now(),
+            now: Instant::now(),
             tab: Tab::D5Next,
             d5_tab: 2, // the tab that's done; the pump ring's once it is
-            fw_tab: 4,
+            fw_tab: 0,
             theme: themes::saved(),
             status: Status::default(),
             dialog: None,
@@ -170,14 +195,47 @@ impl App {
         Task::perform(plugin::get(), move |r| Msg::Loaded(turn, r))
     }
 
-    /// edit changes a setting here at once and saves it when the edits pause.
-    fn edit(&mut self, path: &[&str], value: serde_json::Value) -> Task<Msg> {
-        let one = plugin::Edits::from([(path.iter().map(|s| s.to_string()).collect(), value)]);
-        if let Some(st) = &mut self.state {
-            plugin::apply(&mut st.settings, &one);
+    /// loaded takes over everything the plugin sent.
+    fn loaded(&mut self, st: plugin::State) {
+        self.farbwerk = Some(farbwerk::Outputs::new(&st));
+        self.state = Some(st);
+        self.say("Loaded.");
+    }
+
+    /// edit changes settings here at once and saves them when the edits pause.
+    fn edit(&mut self, edits: plugin::Edits) -> Task<Msg> {
+        if edits.is_empty() {
+            return Task::none();
         }
-        self.edits.extend(one);
+        if let Some(st) = &mut self.state {
+            plugin::apply(&mut st.settings, &edits);
+        }
+        self.edits.extend(edits);
         self.apply_soon()
+    }
+
+    /// check_focus asks whether the box being typed in still has the focus.
+    fn check_focus(&self) -> Task<Msg> {
+        match self.farbwerk.as_ref().and_then(farbwerk::Outputs::typing) {
+            Some(field) => operation::is_focused(field.id()).map(Msg::Focused),
+            None => Task::none(),
+        }
+    }
+
+    /// typed ends the typing in a box: it shows the value it has now.
+    fn typed(&mut self) {
+        if let (Some(st), Some(fw)) = (&self.state, &mut self.farbwerk) {
+            fw.update(st, 0, farbwerk::Msg::Done);
+        }
+    }
+
+    /// animated: something on the screen moves on its own.
+    fn animated(&self) -> bool {
+        let (Some(st), Some(fw)) = (&self.state, &self.farbwerk) else {
+            return false;
+        };
+        matches!(self.dialog, Some(Dialog::FarbwerkMode(_)))
+            || self.tab == Tab::Farbwerk && self.fw_tab < 4 && fw.moves(st, self.fw_tab)
     }
 
     fn apply_soon(&mut self) -> Task<Msg> {
@@ -279,9 +337,15 @@ impl App {
                 self.viewport = s.height;
                 return self.fit();
             }
-            Msg::Show(t) => self.tab = t,
+            Msg::Show(t) => {
+                self.tab = t;
+                self.typed();
+            }
             Msg::ShowD5(i) => self.d5_tab = i,
-            Msg::ShowFw(i) => self.fw_tab = i,
+            Msg::ShowFw(i) => {
+                self.fw_tab = i;
+                self.typed();
+            }
             Msg::Theme(t) => {
                 self.theme = t;
                 if let Err(e) = themes::save(t) {
@@ -299,10 +363,7 @@ impl App {
                     return Task::none(); // something was changed since
                 }
                 match r {
-                    Ok(st) => {
-                        self.state = Some(st);
-                        self.say("Loaded.");
-                    }
+                    Ok(st) => self.loaded(st),
                     Err(e) => {
                         self.fail(e);
                         return self.fit();
@@ -325,12 +386,12 @@ impl App {
                     Some(st) => {
                         let settings = std::mem::take(&mut st.settings);
                         *st = plugin::State { settings, ..new };
+                        if let Some(fw) = &mut self.farbwerk {
+                            fw.refresh(st);
+                        }
                     }
                     // The plugin wasn't there when the window opened, and is now.
-                    None => {
-                        self.state = Some(new);
-                        self.say("Loaded.");
-                    }
+                    None => self.loaded(new),
                 }
             }
             Msg::Pick(d, i, id) => {
@@ -338,7 +399,41 @@ impl App {
                     return Task::none();
                 };
                 let v = softsensors::with_choice(&st.settings, d, i, id);
-                return self.edit(&["soft_sensors", d.key()], v);
+                let path = vec!["soft_sensors".to_string(), d.key().to_string()];
+                return self.edit(plugin::Edits::from([(path, v)]));
+            }
+            Msg::Farbwerk(n, m) => {
+                let (Some(st), Some(fw)) = (&self.state, &mut self.farbwerk) else {
+                    return Task::none();
+                };
+                match m {
+                    farbwerk::Msg::PickMode => self.dialog = Some(Dialog::FarbwerkMode(n)),
+                    farbwerk::Msg::Mode(_) => self.dialog = None,
+                    _ => {}
+                }
+                let edits = fw.update(st, n, m);
+                return self.edit(edits);
+            }
+            Msg::Frame(now) => self.now = now,
+            Msg::Clicked => return self.check_focus(),
+            Msg::Tab(back) => {
+                let go = if back {
+                    operation::focus_previous()
+                } else {
+                    operation::focus_next()
+                };
+                return go.chain(self.check_focus());
+            }
+            Msg::Escape => {
+                // Closing needs an answer to its question.
+                if !matches!(self.dialog, Some(Dialog::CloseAnyway)) {
+                    self.dialog = None;
+                }
+            }
+            Msg::Focused(still) => {
+                if !still {
+                    self.typed();
+                }
             }
             Msg::ApplyDue(turn) => {
                 if turn == self.turn {
@@ -415,7 +510,14 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Msg> {
+        let frames = if self.animated() {
+            iced::time::every(FRAME).map(Msg::Frame)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            frames,
+            event::listen_with(input),
             window::open_events().map(Msg::Opened),
             window::resize_events().map(|(_, s)| Msg::Resized(s)),
             window::close_requests().map(|_| Msg::CloseRequested),
@@ -441,8 +543,20 @@ impl App {
         let page = sensor(page).on_resize(Msg::PageSize);
         match &self.dialog {
             None => page.into(),
-            Some(d) => stack![page, over(self.dialog_view(d))].into(),
+            Some(d) => {
+                let width = if matches!(d, Dialog::FarbwerkMode(_)) {
+                    660
+                } else {
+                    460
+                };
+                stack![page, over(self.dialog_view(d), width)].into()
+            }
         }
+    }
+
+    /// seconds is the time for the animated LED rows.
+    fn seconds(&self) -> f32 {
+        self.now.duration_since(self.start).as_secs_f32()
     }
 
     fn tab_view(&self) -> Element<'_, Msg> {
@@ -453,6 +567,11 @@ impl App {
         match self.tab {
             Tab::D5Next if self.d5_tab == 2 => soft(Device::D5Next),
             Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
+            Tab::Farbwerk => {
+                let (n, t) = (self.fw_tab, self.seconds());
+                let tab = self.farbwerk.as_ref().map(|fw| fw.view(st, n, t));
+                tab.map_or(space().into(), |v| v.map(move |m| Msg::Farbwerk(n, m)))
+            }
             _ => text(
                 "This tab isn't in the new window yet. Its settings are in the current Akvarell \
                  Settings window and on the plugin's page in CoolerControl.",
@@ -494,6 +613,21 @@ impl App {
                 .on_press(Msg::CloseDialog)
         };
         match d {
+            Dialog::FarbwerkMode(n) => {
+                let (n, t) = (*n, self.seconds());
+                let list = match (&self.state, &self.farbwerk) {
+                    (Some(st), Some(fw)) => fw.picker(st, n, t),
+                    _ => space().into(),
+                };
+                let title = format!("Select LED mode: Farbwerk RGB Output {}", n + 1);
+                column![
+                    row![text(title).size(18), space().width(Fill), cancel("Close")]
+                        .align_y(Center),
+                    list.map(move |m| Msg::Farbwerk(n, m)),
+                ]
+                .spacing(12)
+                .into()
+            }
             Dialog::ResetUsb => {
                 let mut c = column![
                     text("Reset USB").size(18),
@@ -612,6 +746,23 @@ fn readable_red(t: &Theme) -> Color {
     }
 }
 
+/// input is what the window itself does with clicks and keys.
+fn input(e: Event, _: event::Status, _: window::Id) -> Option<Msg> {
+    match e {
+        Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Msg::Clicked),
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(k),
+            modifiers,
+            ..
+        }) => match k {
+            Named::Tab => Some(Msg::Tab(modifiers.shift())),
+            Named::Escape => Some(Msg::Escape),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// A row of tabs, the shown one underlined (iced has no tab bar of its own).
 fn tab_bar<'a, T: Copy + PartialEq + 'a>(
     tabs: &'a [(T, &'a str)],
@@ -642,12 +793,12 @@ fn tab_bar<'a, T: Copy + PartialEq + 'a>(
 }
 
 /// A dialog in the middle of the window; what's behind it is dimmed and can't be clicked.
-fn over<'a>(dialog: Element<'a, Msg>) -> Element<'a, Msg> {
-    let boxed = container(scrollable(dialog))
+fn over<'a>(dialog: Element<'a, Msg>, width: u32) -> Element<'a, Msg> {
+    let boxed = container(scrollable(dialog).spacing(12))
         .style(container::bordered_box)
         .padding(20)
-        .max_width(460);
-    opaque(mouse_area(center(opaque(boxed)).style(|_| {
+        .max_width(width);
+    opaque(mouse_area(center(opaque(boxed)).padding(16).style(|_| {
         container::background(Color::BLACK.scale_alpha(0.55))
     })))
 }

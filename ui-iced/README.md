@@ -5,7 +5,7 @@ The settings window for Release 2.2, rewritten from Qt6 to Rust with
 this one can do everything it does.
 
 **In it so far:** the window (tabs, theme, status line, Reload, Reset USB, height that follows the
-tab) and the Software sensors tabs of the D5 Next and the Farbwerk. The other tabs say that they
+tab), the Farbwerk's four outputs and the Software sensors tabs. The other tabs say that they
 aren't there yet.
 
 It talks to the plugin over the same settings socket as the Qt window and **really changes
@@ -16,6 +16,9 @@ next to the Qt window or the plugin page.
 |---|---|
 | `src/main.rs` | The window: tabs, bottom bar, dialogs, saving, fitting the height |
 | `src/plugin.rs` | The settings socket |
+| `src/farbwerk.rs` | The Farbwerk's outputs: mode, colors, temperature range, options |
+| `src/canvases.rs` | The drawn controls: color wheel, brightness, LED row, temperature bar, fading curve |
+| `src/color.rs` | Colors and how the Farbwerk blends them |
 | `src/softsensors.rs` | The Software sensors tabs |
 | `src/themes.rs` | Color themes; the choice is shared with the Qt window |
 

@@ -23,6 +23,71 @@ pub struct State {
     /// Farbwerk software sensors a load mode has taken over, by number ("3": "System Load").
     #[serde(default)]
     pub farbwerk_loads: BTreeMap<String, String>,
+    #[serde(default)]
+    pub outputs: Vec<Output>,
+    #[serde(default)]
+    pub readings: BTreeMap<String, Reading>,
+    /// CoolerControl's last lighting per output, which an output not set here follows.
+    #[serde(default)]
+    pub coolercontrol: BTreeMap<String, Lighting>,
+}
+
+/// A lighting output and the modes it has.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Output {
+    pub key: String,
+    #[serde(default)]
+    pub modes: Vec<Mode>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mode {
+    pub name: String,
+    pub label: String,
+    /// How many colors it takes (at least; the Farbwerk's modes take no more).
+    #[serde(default)]
+    pub min: usize,
+    /// "temp": the colors follow a temperature (source: a reading's name).
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub desc: String,
+    /// Colors with a fixed role (idle, busy) and what they are by default.
+    #[serde(default)]
+    pub defaults: Vec<String>,
+    #[serde(default)]
+    pub color_labels: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Reading {
+    pub value: Option<f64>,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Lighting {
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub colors: Vec<String>,
+}
+
+impl State {
+    pub fn output(&self, key: &str) -> Option<&Output> {
+        self.outputs.iter().find(|o| o.key == key)
+    }
+    /// setting is the value at a place in the settings, if it's set.
+    pub fn setting(&self, path: &[&str]) -> Option<&Value> {
+        let (first, rest) = path.split_first()?;
+        rest.iter()
+            .try_fold(self.settings.get(*first)?, |v, k| v.get(k))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -40,7 +105,8 @@ pub struct Source {
     pub value: Option<f64>,
 }
 
-/// Changed settings, by their place in the settings (such as soft_sensors / d5next).
+/// Changed settings, by their place in the settings (such as soft_sensors / d5next). Null takes
+/// a setting out.
 pub type Edits = BTreeMap<Vec<String>, Value>;
 
 fn socket_path() -> String {
@@ -116,7 +182,11 @@ pub fn apply(settings: &mut Map<String, Value>, edits: &Edits) {
             }
             at = next.as_object_mut().expect("made an object above");
         }
-        at.insert(last.clone(), value.clone());
+        if value.is_null() {
+            at.remove(last);
+        } else {
+            at.insert(last.clone(), value.clone());
+        }
     }
 }
 
@@ -166,6 +236,15 @@ mod tests {
             s,
             json!({"d5_brightness": 40, "soft_sensors": {"farbwerk": ["cputemp"], "d5next": ["gputemp"]}, "new_in_a_later_version": 1})
         );
+    }
+
+    #[test]
+    fn apply_takes_out_nulls() {
+        let mut s = json!({"lighting": {"fw1": {"mode": "off"}, "fw2": {"mode": "static"}}});
+        let o = s.as_object_mut().unwrap();
+        apply(o, &edit(&["lighting", "fw1"], Value::Null));
+        apply(o, &edit(&["lighting", "fw3"], Value::Null));
+        assert_eq!(s, json!({"lighting": {"fw2": {"mode": "static"}}}));
     }
 
     #[test]
