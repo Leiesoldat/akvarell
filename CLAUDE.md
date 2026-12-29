@@ -7,7 +7,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - A CoolerControl plugin (plugin id `akvarell`; `aquapx` up to 1.x) for Aqua Computer devices: D5 Next, LEAKSHIELD, Farbwerk.
 - Repo: https://github.com/Leiesoldat/akvarell (renamed 2026-12-22; formerly aquafarbwerk, before that aquafabwerk). It began as a fork of hirparak/aquapx; from 2.0 on it's independent of it (decided 2026-12-22).
 - End goal: in effect, port aquasuite to Linux (Aqua Computer won't make one). CoolerControl's curve controllers drive the lighting, so every device's sensors, brightness and lighting channels stay exposed in CoolerControl.
-- Parts: the plugin, the `akvarell` CLI, and the settings window "Akvarell Settings" (Qt).
+- Parts: the plugin, the `akvarell` CLI, and the settings window "Akvarell Settings" (iced, Rust).
 
 ## Environment
 
@@ -28,7 +28,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2026-12-28)
+## Status (as of 2026-12-29)
 
 - **v2.1.0 released** on 2026-12-28 (PR #19): the plugin page as a full settings screen, the LEAKSHIELD's alarms on it, and the Alarm Status sensor.
 - **v2.0.1 released** on 2026-12-27 (PR #18): security fix, the backup location is only set with sudo and must be a folder only root can change (`internal/aqua/backupdir.go`). v2.0.0 on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
@@ -52,7 +52,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Active LEAKSHIELD alarms in CoolerControl (done): the read-only "Alarm Status" sensor (0 no data, 1 no alarm, 5 warning, 10 alarm), which the user makes one CoolerControl alert on.
 
 ### Release 2.2
-- Settings window rewrite from Qt6 to iced (Rust), in `ui-iced/`. The Qt window in `ui-qt/` is the real one until the iced one can do everything it does.
+- Settings window rewrite from Qt6 to iced (Rust), in `ui-iced/`. Done and passed on my system; the Qt window's code (`ui-qt/`) was removed on 2026-12-29 and stays in the Git history (last in 5124ce0).
 
 ### Release 3.0 (idea)
 - Go backend to Rust, after the iced window has proved out.
@@ -65,5 +65,5 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 ### Backlog / later
 - High Flow Next support (I don't own one yet).
 - Cooling Delta (not blocking): soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water. Needs the aquaero back in CoolerControl; watch for a kernel fix to the d5next driver.
-- Webview settings window (`test/popout-webview`): undecided whether it stays, since the Qt window is working well. Keep it in step with UI changes in case I test it.
+- Webview settings window (`test/popout-webview`): undecided whether it stays, since the settings window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.

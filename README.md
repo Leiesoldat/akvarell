@@ -607,7 +607,8 @@ and the LEAKSHIELD's alarms (CLI and plugin log). See [CHANGELOG.md](CHANGELOG.m
 readings, a tab per device as in the settings window, and the LEAKSHIELD's alarms, with a sensor
 for CoolerControl's alerts. See [CHANGELOG.md](CHANGELOG.md).
 
-**2.2** (planned): the settings window rewritten from Qt6 to iced (Rust).
+**2.2** (in progress): the settings window rewritten from Qt6 to iced (Rust), as one AppImage for
+Wayland and X11.
 
 **Waiting for CoolerControl**: the plugin making the alert on the LEAKSHIELD's alarms by itself. It
 depends on CoolerControl's planned way of granting plugins an access token. Also installing

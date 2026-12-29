@@ -2,7 +2,7 @@
 
 The settings window since Release 2.2, in Rust with [iced](https://github.com/iced-rs/iced) 0.14: a
 tab per output of the D5 Next, LEAKSHIELD and Farbwerk, their software sensors, and Backups. It
-replaces the Qt window in `ui-qt/`.
+replaces the Qt window, whose code is in the Git history (`ui-qt/`, last in 5124ce0).
 
 It talks to the plugin over the settings socket and **really changes settings**. Only what was
 changed here is saved, into the plugin's current settings, so it can run next to the plugin page.
@@ -20,7 +20,7 @@ changed here is saved, into the plugin's current settings, so it can run next to
 | `src/color.rs` | Colors and how the Farbwerk blends them |
 | `src/softsensors.rs` | The Software sensors tabs |
 | `src/backups.rs` | The Backups tab |
-| `src/themes.rs` | Color themes; the choice is shared with the Qt window |
+| `src/themes.rs` | Color themes; the choice is kept where the Qt window had it |
 
 ## Build (Fedora distrobox)
 
