@@ -7,8 +7,8 @@
 #     -x11- and -wayland-, which look for updates under those names: the same AppImage is
 #     published under them too during 2.x, and brings them over to the new name.
 #
-# A tag v* (e.g. v0.2.0) builds them and publishes them as a GitHub release. Pushes to test/*
-# branches (and manual runs) only build, and keep the files as workflow artifacts.
+# A tag v* (e.g. v0.2.0) builds them and publishes them as a GitHub release. Pushes to main
+# and test/* branches (and manual runs) only build, and keep the files as workflow artifacts.
 #
 # Builds run on Ubuntu 22.04: its older glibc means the binaries also run on newer Debian,
 # Fedora and Arch.
@@ -17,7 +17,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: ["test/**"]
+    branches: [main, "test/**"]
   workflow_dispatch:
 
 permissions:
