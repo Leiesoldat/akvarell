@@ -465,6 +465,14 @@ func LastLSStatus() (LSStatus, bool) {
 	return lsLast.s, !lsLast.at.IsZero() && time.Since(lsLast.at) < 2*lsStatusWait
 }
 
+// lsActiveText names the active alarms for the log.
+func lsActiveText(s LSStatus) string {
+	if a := s.Active(); len(a) > 0 {
+		return "active: " + strings.Join(a, ", ")
+	}
+	return "none is active"
+}
+
 // WatchLSAlarms logs each alarm of the LEAKSHIELD when it starts and ends, until stop is closed.
 func WatchLSAlarms(stop <-chan struct{}) {
 	watchLSAlarms(stop, func() (lsStatusSource, error) { return openLSStatus() }, 5*time.Second)
@@ -492,7 +500,10 @@ func watchLSAlarms(stop <-chan struct{}, open func() (lsStatusSource, error), re
 				if s, err = r.next(); err != nil {
 					break
 				}
-				failed = false
+				if failed {
+					log.Printf("LEAKSHIELD: watching its alarms again (%s)", lsActiveText(s))
+					failed = false
+				}
 				lsLast.Lock()
 				lsLast.s, lsLast.at = s, time.Now()
 				lsLast.Unlock()

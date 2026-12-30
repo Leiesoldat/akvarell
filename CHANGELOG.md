@@ -7,6 +7,9 @@
   same settings as the plugin page. Apply lists the changes, and your desktop asks for a password
   before they're made. An active alarm shows at the top of every tab.
 
+### Changed
+- The plugin log says when the LEAKSHIELD's alarms are watched again after it was off the USB bus.
+
 ### Security
 - **Changes to the LEAKSHIELD's alarms from outside CoolerControl need a password.** Any program you
   run can use the settings window's connection to the plugin, so the plugin asks polkit, and each

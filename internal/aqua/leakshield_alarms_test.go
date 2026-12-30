@@ -189,7 +189,8 @@ func TestWatchLSAlarms(t *testing.T) {
 		}
 		return &fakeLSStatus{reports: []LSStatus{{active: 1}, {}, {}}, stop: stop, last: true}, nil
 	}, time.Millisecond)
-	if strings.Count(out.String(), "ALARM: Fill level warning") != 1 || strings.Count(out.String(), "alarm over: Fill level warning") != 1 {
+	if strings.Count(out.String(), "ALARM: Fill level warning") != 1 || strings.Count(out.String(), "alarm over: Fill level warning") != 1 ||
+		strings.Count(out.String(), "watching its alarms again (active: Fill level warning)") != 1 {
 		t.Errorf("log:\n%s", out.String())
 	}
 }
