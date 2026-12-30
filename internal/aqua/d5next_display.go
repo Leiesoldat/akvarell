@@ -22,10 +22,11 @@ const (
 	d5Charts        = 4
 	d5ChartLen      = 3
 
-	// Going by aquasuite's order only: not confirmed on hardware. 0x02 may be the touch interface.
-	d5DispNoPageChange = 0x02
-	d5DispNoKeys       = 0x10
-	d5DispFlags        = dispRotate | d5DispNoPageChange | dispInvert | dispNoAutoInvert | d5DispNoKeys
+	// Going by aquasuite's order only. 0x02 isn't the automatic page change (tested on hardware
+	// 2026-12-30), so it's the touch interface, the only switch left.
+	d5DispTouch  = 0x02
+	d5DispNoKeys = 0x10
+	d5DispFlags  = dispRotate | d5DispTouch | dispInvert | dispNoAutoInvert | d5DispNoKeys
 )
 
 // d5DisplayOwned are the display settings' parts of the config report.
@@ -66,12 +67,12 @@ func d5DisplaySettings() []DisplaySetting {
 	out := []DisplaySetting{
 		dispChoice("brightness", "maximum|medium|low", d5OffDispBright, dispBrightness[:3], 1, false),
 		dispChoice("idle-brightness", "maximum|medium|low|off", d5OffDispIdle, dispBrightness, 1, false),
-		dispSwitch("page-change", d5OffDispFlags, d5DispNoPageChange, true),
 		pageTime(d5OffPageTime, 1, 3, 300),
 		dispSwitch("rotate", d5OffDispFlags, dispRotate, false),
 		dispSwitch("auto-invert", d5OffDispFlags, dispNoAutoInvert, true),
 		dispSwitch("invert", d5OffDispFlags, dispInvert, false),
 		dispSwitch("keys", d5OffDispFlags, d5DispNoKeys, true),
+		dispSwitch("touch", d5OffDispFlags, d5DispTouch, false),
 		dispChoice("temperature-unit", "c|f", d5OffTempUnit, []string{"c", "f"}, 1, false),
 		// UK is 4 and US 2, going by the order in aquasuite's list.
 		dispChoice("flow-unit", "liters|gallons-us|gallons-uk", d5OffFlowUnit, []string{"liters", "gallons-us", "gallons-uk"}, 2, false),
