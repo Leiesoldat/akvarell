@@ -286,7 +286,7 @@ func (l *Leakshield) Config() ([]byte, error) {
 
 // SetAlarms changes alarm settings ("name=value") and returns the config as written.
 func (l *Leakshield) SetAlarms(changes []string) ([]byte, error) {
-	return l.editAlarms(func(cfg []byte) error { return lsSetAlarms(cfg, changes) })
+	return l.editConfig(func(cfg []byte) error { return lsSetAlarms(cfg, changes) })
 }
 
 // RestoreAlarms puts back only the alarm settings of saved, a whole config report from a backup.
@@ -294,13 +294,13 @@ func (l *Leakshield) RestoreAlarms(saved []byte) ([]byte, error) {
 	if len(saved) != lsLen {
 		return nil, fmt.Errorf("the saved config is %d bytes, not %d", len(saved), lsLen)
 	}
-	return l.editAlarms(func(cfg []byte) error {
+	return l.editConfig(func(cfg []byte) error {
 		copyOwned(cfg, saved, lsAlarmOwned)
 		return nil
 	})
 }
 
-func (l *Leakshield) editAlarms(edit func(cfg []byte) error) ([]byte, error) {
+func (l *Leakshield) editConfig(edit func(cfg []byte) error) ([]byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	cfg, err := l.readConfig()

@@ -94,7 +94,7 @@ var (
 		{at: lsOffStrips, n: 1, mask: lsStripsOffB},       // Strips switch (one bit)
 		{at: lsOffEffect, n: lsOffBlockEnd - lsOffEffect}, // effect block
 	}
-	lsOwned = slices.Concat(lsLightOwned, lsAlarmOwned)
+	lsOwned = slices.Concat(lsLightOwned, lsDisplayOwned, lsAlarmOwned)
 	fwOwned = []span{{at: 1, n: fwOffCRC - 1}} // all of it: the Farbwerk is all lighting
 )
 
@@ -192,8 +192,10 @@ func (l *Leakshield) backupConfig() ([]byte, error) {
 }
 func (l *Leakshield) restoreConfig(saved []byte) error { return l.restoreOwned(saved, lsOwned) }
 
-// restoreLighting is restoreConfig without the alarm settings.
-func (l *Leakshield) restoreLighting(saved []byte) error { return l.restoreOwned(saved, lsLightOwned) }
+// restoreNoAlarms is restoreConfig without the alarm settings.
+func (l *Leakshield) restoreNoAlarms(saved []byte) error {
+	return l.restoreOwned(saved, slices.Concat(lsLightOwned, lsDisplayOwned))
+}
 
 func (l *Leakshield) restoreOwned(saved []byte, owned []span) error {
 	l.mu.Lock()
@@ -575,7 +577,7 @@ func (b *Backup) restore(devs BackupDevices, keepAlarms bool) (RestoreResult, er
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: serial %s in the backup, %s connected (a replaced device?); restored anyway", saved.Type, saved.Serial, d.serial))
 		}
 		if ls, ok := d.dev.(*Leakshield); ok && keepAlarms {
-			err = ls.restoreLighting(cfg)
+			err = ls.restoreNoAlarms(cfg)
 		} else {
 			err = d.dev.restoreConfig(cfg)
 		}

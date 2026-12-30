@@ -159,14 +159,56 @@ has 0x01 while the fill level warning is active and 0x02 for the alarm; 772 chan
 it. The leak bits (0x04, 0x08) are assumed from 536. The fill level is at 71-72 (1/100 %). An
 alarm only ends some way past its trigger: at 21.3 % it was still on with the trigger at 20.48 %.
 
-## LEAKSHIELD display (not decoded yet)
+## LEAKSHIELD display (decoded 2026-12-30)
 
-From the alarm captures' config reports, not from captures of the display itself: bytes 73-532 are
-ten records of 46 bytes, which fits aquasuite's ten display pages. In each, +0 differs from page to
-page (probably the template), +1 is 0x03 on nine of them and 0x01 on the last (probably when the page is
-shown: in normal operation, in standby), +2..29 hold four or so values' icons and sources (0xff =
-none), and the last 16 bytes are four u32 of 100 (probably scale factors). The brightness, page
-change, rotation and inversion settings haven't been located.
+Four aquasuite captures, one setting at a time (152 config writes, every CRC valid,
+`internal/aqua/testdata/leakshield_display.txt`), checked against screenshots of the pages. In the
+config report 0x03, numbers big-endian:
+
+| Offset | Field |
+|---|---|
+| 63-64 | time per page, 1/10 s (captured 3 to 30 s) |
+| 65 | brightness: 0 maximum, 1 medium, 2 low |
+| 66 | brightness when idle: the same, 3 off |
+| 67-69 | `09 60 05`, never changed: unknown |
+| 72 | 0x04 automatic inversion **off**, 0x02 inverted (only used with 0x04). 0x01 and 0x08: "Disable automatic page change" and "Rotate display content by 180°", most likely in this order (aquasuite's order on the page); **to be confirmed on hardware** |
+| 73-532 | ten pages of 46 bytes |
+
+"Switch off display after 10 minutes in standby" didn't show up as a change, so it's unknown.
+
+A page:
+
+| | Field |
+|---|---|
+| +0 | template: 0 Logo, 1 Chart, 2 One value, 3 Two values, 4 Four values, 5 / 6 Three values 1 / 2, 7 Date + time, 8 Two bars, 9 / 10 Four bars 1 / 2, 11 Value + bar, 12 Value + time, 13 LEAKSHIELD state |
+| +1 | 0x01 shown in standby, 0x02 shown in normal operation; 0 = never shown |
+| +2..5 | icons 1-4 (0-15, in report 0x08's order), 0xff none |
+| +6..9 | texts 1-4 (0-39, report 0x08), 0xff none |
+| +10..13 | 0xff, unknown |
+| +14..17 | data sources 1-4, index times 4, 0xff none: Pressure, Fill level, Volume change, Pressure change, Pump speed, Flow, Sensor, Sensor, Sensor 1-12 |
+| +18..21 | 0xff (0 on some pages), unknown |
+| +22..25 | decimal places 1-4. aquasuite sets 0 with Volume change and Pump speed |
+| +26..29 | 0, unknown |
+| +30..45 | minimum and maximum 1-4 (u16 each), for the bars |
+
+Changing the template changes only +0; what it doesn't show is kept. Which values a template shows:
+`LSTemplates` in `internal/aqua/leakshield_display.go`.
+
+**Show a page** (output report 0x02, nothing saved): `02 00 00 00 04 00 <page from 0> <u16 time,
+1/10 s> <CRC>`; aquasuite uses 30 s and sends it after every change, then the save report.
+
+**The picture on the display** (GET feature report 0x05, 1028 bytes): the page (from 0) at 1, then
+1024 bytes, 128x64 pixels in eight rows of 128 bytes, each byte a column of 8 pixels, lowest bit on
+top; `00 01` at the end. Brightness, and most likely rotation, aren't in it.
+
+**Texts, logo and icons** (SET feature report 0x08, 3091 bytes, CRC over [1:3089] at 3089): 40 texts
+of 24 bytes from 1 (zero-padded), the logo at 961 (128x64: 128 columns of 8 bytes, lowest bit on
+top), 16 icons at 1985 (23x23: 23 columns of 3 bytes, the same way). aquasuite always writes all of
+it. It never reads it in the captures, so whether the device returns it isn't known. The pictures in
+it are Aqua Computer's: don't ship them.
+
+aquasuite also sends the output report 0x04 (51 bytes, interrupt, once a second): 1-2 and 3-4 hold
+two readings, 5-32 `7f ff` (none); not decoded further.
 
 ## LEAKSHIELD effects (decoded 2026-11-26)
 

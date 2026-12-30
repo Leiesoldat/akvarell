@@ -354,6 +354,9 @@ func runLeakshield(args []string) {
 	case "alarms":
 		runLSAlarms(l, args[1:])
 
+	case "display":
+		runLSDisplay(l, args[1:])
+
 	case "probe":
 		// akvarell ls probe [report-id-hex] [out-file]   (read-only)
 		rid := byte(0x03)
@@ -881,6 +884,11 @@ usage:
   akvarell ls  alarms [backup]           show the alarm settings (or a backup's) and active alarms
   akvarell ls  alarms set <name>=<value> ...  change alarm settings
   akvarell ls  alarms restore <backup>   put back only the alarm settings of a backup
+  akvarell ls  display [backup]          show the display's settings and pages (or a backup's)
+  akvarell ls  display set <name>=<value> ...  change settings of the whole display
+  akvarell ls  display page <1-10> [<name>=<value> ...]  show or change a page
+  akvarell ls  display screen [1-10] [file.png]  show what's on the display (or turn it to a page)
+  akvarell ls  display restore <backup>  put back only the display settings of a backup
   akvarell ls  probe [rid] [file]        READ-ONLY: GET_FEATURE (default 0x03), save + hexdump`)
 	os.Exit(2)
 }

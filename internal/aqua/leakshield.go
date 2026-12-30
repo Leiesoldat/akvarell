@@ -109,7 +109,11 @@ type ProbeResult struct {
 func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	buf := make([]byte, lsProbeLen)
+	size := lsProbeLen
+	if rid == lsScreenReport || rid == lsTextReport {
+		size = lsBigReport // as aquasuite
+	}
+	buf := make([]byte, size)
 	buf[0] = rid
 	n, err := l.dev.GetFeatureReport(buf)
 	if err != nil && rid == lsReport {

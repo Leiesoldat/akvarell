@@ -6,8 +6,12 @@
 - **The LEAKSHIELD's alarms in the settings window:** its tab now has Lighting and Alarms, with the
   same settings as the plugin page. Apply lists the changes, and your desktop asks for a password
   before they're made. An active alarm shows at the top of every tab.
+- **The LEAKSHIELD's display, in the CLI:** `akvarell ls display` shows and changes its settings and
+  its ten pages, and `akvarell ls display screen` shows what's on it.
 
 ### Changed
+- Restoring a backup also puts back the LEAKSHIELD's display settings and pages (not its texts, logo
+  and icons).
 - The plugin log says when the LEAKSHIELD's alarms are watched again after it was off the USB bus.
 
 ### Security
