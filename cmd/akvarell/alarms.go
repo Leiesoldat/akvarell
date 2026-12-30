@@ -63,6 +63,10 @@ func showLSAlarms(cfg []byte) {
 // lsBackupConfig is the LEAKSHIELD's config report in a backup (a file, or a name from
 // "backup list").
 func lsBackupConfig(name string) []byte {
+	return backupConfig(name, "leakshield", "LEAKSHIELD", aqua.CheckLeakshieldConfig)
+}
+
+func backupConfig(name, typ, label string, check func([]byte) error) []byte {
 	if !strings.Contains(name, "/") {
 		name = filepath.Join(aqua.BackupDir(), name)
 	}
@@ -71,18 +75,18 @@ func lsBackupConfig(name string) []byte {
 		fatal(err)
 	}
 	for _, d := range b.Devices {
-		if d.Type != "leakshield" {
+		if d.Type != typ {
 			continue
 		}
 		cfg, err := hex.DecodeString(d.Config)
 		if err == nil {
-			err = aqua.CheckLeakshieldConfig(cfg)
+			err = check(cfg)
 		}
 		if err != nil {
-			fatal(fmt.Errorf("the LEAKSHIELD's config in the backup is damaged: %w", err))
+			fatal(fmt.Errorf("the %s's config in the backup is damaged: %w", label, err))
 		}
 		return cfg
 	}
-	fatal(fmt.Errorf("the backup has no LEAKSHIELD in it"))
+	fatal(fmt.Errorf("the backup has no %s in it", label))
 	return nil
 }

@@ -171,10 +171,14 @@ config report 0x03, numbers big-endian:
 | 65 | brightness: 0 maximum, 1 medium, 2 low |
 | 66 | brightness when idle: the same, 3 off |
 | 67-69 | `09 60 05`, never changed: unknown |
-| 72 | 0x04 automatic inversion **off**, 0x02 inverted (only used with 0x04). 0x01 and 0x08: "Disable automatic page change" and "Rotate display content by 180°", most likely in this order (aquasuite's order on the page); **to be confirmed on hardware** |
+| 72 | switches: 0x01 rotate, 0x08 automatic inversion **off**, 0x04 invert (counts with 0x08 only, kept without it), 0x02 most likely automatic page change **off** |
 | 73-532 | ten pages of 46 bytes |
 
-"Switch off display after 10 minutes in standby" didn't show up as a change, so it's unknown.
+The switches follow from the order of the steps: aquasuite grays out Invert while the automatic is
+on, and both here and on the D5 Next 0x04 was switched on after 0x08 and off before it (or 0x08 was
+set again first to do so). For 0x02 there are two candidates, automatic page change and "Switch off
+display after 10 minutes in standby"; one of the two didn't show up as a change. **All of them are
+to be confirmed on hardware.**
 
 A page:
 
@@ -298,6 +302,22 @@ a **USBDEVFS_RESET + ~25s settle** cleared it. Akvarell serializes whole read-mo
 behind a per-device mutex, and the plugin runs a single status loop for all its devices. The
 mutex only covers one process: the CLI and the plugin don't coordinate, so avoid running CLI
 commands that write to a device in rapid succession while the plugin is also writing to it.
+
+## D5 Next display (decoded 2026-12-30)
+
+Two aquasuite captures, one setting at a time (71 config writes, every CRC valid,
+`internal/aqua/testdata/d5_display.txt`), in the config report 0x03. No page or picture commands were
+sent, so unlike the LEAKSHIELD's display there's no known way to read back what it shows.
+
+| Offset | Field |
+|---|---|
+| 6 | temperature unit: 0 degrees C, 1 degrees F |
+| 7 | flow unit: 0 liters, 4 UK gallons, 2 US gallons (UK / US by the order of aquasuite's list) |
+| 8-9 | time per page, seconds (u16 BE; the LEAKSHIELD has 1/10 s) |
+| 10-13 | pages shown, u32 BE: bits 0-14 the first 15 pages in aquasuite's order, 30 Fan summary, 31 Pump summary |
+| 18 / 19 | brightness / when idle: 0 maximum, 1 medium, 2 low, 3 off (idle only) |
+| 24 | switches as on the LEAKSHIELD (0x01, 0x04, 0x08); 0x10 most likely device keys off. 0x02 is either automatic page change off or the touch interface: one of the two didn't show up as a change. **To be confirmed on hardware** |
+| 26-37 | charts 1-4, 3 bytes each: source (0-15, in aquasuite's order: 0 water temperature, 1 flow, 6 fan speed, 12 pump speed), interval u16 BE in 1/10 s (aquasuite's "0.5 seconds" is stored as 1) |
 
 ## D5 Next effects (decoded 2026-11-27)
 

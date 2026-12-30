@@ -33,7 +33,7 @@ func loadLSDisplayWrites(t *testing.T) (caps []string, cfgs [][]byte) {
 }
 
 // lsDisplayChanges are the settings that differ between a and b, as changes to make to a.
-func lsDisplayChanges(a, b []byte, list []LSDisplaySetting) []string {
+func lsDisplayChanges(a, b []byte, list []DisplaySetting) []string {
 	var out []string
 	for _, s := range list {
 		if v := s.Get(b); s.Get(a) != v {
@@ -55,12 +55,12 @@ func TestLeakshieldDisplayWrites(t *testing.T) {
 			continue
 		}
 		got := slices.Clone(cfgs[i-1])
-		if err := lsSetDisplay(got, LSDisplaySettings, lsDisplayChanges(got, cfgs[i], LSDisplaySettings)); err != nil {
+		if err := setDisplay(got, LSDisplaySettings, lsDisplayChanges(got, cfgs[i], LSDisplaySettings)); err != nil {
 			t.Fatalf("write %d: %v", i, err)
 		}
 		for n := 1; n <= LSPages; n++ {
 			p := LSPage(got, n)
-			if err := lsSetDisplay(p, LSPageSettings, lsDisplayChanges(p, LSPage(cfgs[i], n), LSPageSettings)); err != nil {
+			if err := setDisplay(p, LSPageSettings, lsDisplayChanges(p, LSPage(cfgs[i], n), LSPageSettings)); err != nil {
 				t.Fatalf("write %d, page %d: %v", i, n, err)
 			}
 		}
@@ -100,7 +100,7 @@ func TestLeakshieldDisplaySteps(t *testing.T) {
 func TestLeakshieldPageSettings(t *testing.T) {
 	p := make([]byte, lsPageLen)
 	p[lsPageDecimals] = 1
-	if err := lsSetDisplay(p, LSPageSettings, []string{"template=value-bar", "normal=on", "text1=fill-level", "source1=pump-speed", "max1=3000", "icon2=none"}); err != nil {
+	if err := setDisplay(p, LSPageSettings, []string{"template=value-bar", "normal=on", "text1=fill-level", "source1=pump-speed", "max1=3000", "icon2=none"}); err != nil {
 		t.Fatal(err)
 	}
 	if p[0] != 11 || p[1] != 2 || p[3] != 0xff || p[6] != 1 || p[14] != 16 || p[22] != 0 || be16(p[32:]) != 3000 {
@@ -115,12 +115,12 @@ func TestLeakshieldPageSettings(t *testing.T) {
 	}
 	was := slices.Clone(p)
 	for _, bad := range []string{"template=nope", "source1=fan", "decimals1=3", "min1=-1", "text5=strip", "icon1"} {
-		if err := lsSetDisplay(p, LSPageSettings, []string{"template=logo", bad}); err == nil || !bytes.Equal(was, p) {
+		if err := setDisplay(p, LSPageSettings, []string{"template=logo", bad}); err == nil || !bytes.Equal(was, p) {
 			t.Errorf("%s: %v, changed %v", bad, err, !bytes.Equal(was, p))
 		}
 	}
-	for _, bad := range []string{"page-time=2", "brightness=off", "invert=yes"} {
-		if lsSetDisplay(make([]byte, lsLen), LSDisplaySettings, []string{bad}) == nil {
+	for _, bad := range []string{"page-time=2", "brightness=off", "invert=auto"} {
+		if setDisplay(make([]byte, lsLen), LSDisplaySettings, []string{bad}) == nil {
 			t.Errorf("%s accepted", bad)
 		}
 	}

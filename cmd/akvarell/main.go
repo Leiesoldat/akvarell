@@ -172,6 +172,23 @@ func main() {
 		fmt.Printf("D5 Next: on=%v effect=0x%02x (%s) hue=0x%04x sat=%d brightness=%d\n",
 			s.On, s.Effect, s.EffectName, s.Hue, s.Saturation, s.Brightness)
 
+	case "display":
+		runD5Display(d, args[2:])
+
+	case "probe":
+		cfg, err := d.Config()
+		if err != nil {
+			fatal(err)
+		}
+		out := "d5next_report03.bin"
+		if len(args) >= 3 {
+			out = args[2]
+		}
+		if err := os.WriteFile(out, cfg, 0o644); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("%d bytes saved -> %s\n", len(cfg), out)
+
 	case "rgbpx", "strip":
 		runStrip(d, args[2:])
 
@@ -861,6 +878,10 @@ usage:
   akvarell d5  rgbpx effect <name> [col] RGBpx LED output: onboard effect
   akvarell d5  rgbpx off                 RGBpx LED output: color at brightness 0
   akvarell d5  rgbpx dump                RGBpx LED output: show effect/color
+  akvarell d5  display [backup]          show the display's settings (or a backup's)
+  akvarell d5  display set <name>=<value> ...  change display settings
+  akvarell d5  display restore <backup>  put back only the display settings of a backup
+  akvarell d5  probe [file]              READ-ONLY: save the config report
   akvarell hfn color <RRGGBB|name>       recolor the flow indicator
   akvarell hfn dump                      show the color records (hue, sat, val)
   akvarell ls  color <RRGGBB|name>       LEAKSHIELD color (hue/sat/brightness)

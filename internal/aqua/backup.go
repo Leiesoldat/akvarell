@@ -83,12 +83,12 @@ type span struct {
 
 // Owned parts of each device's config report: what Akvarell writes and a restore puts back.
 var (
-	d5Owned = []span{
+	d5Owned = slices.Concat([]span{
 		{at: offBright, n: 1},               // master brightness
 		{at: offOnOff, n: 1},                // Strips switch
 		{at: offStripEffect, n: d5BlockLen}, // RGBpx LED effect block
 		{at: offEffect, n: d5BlockLen},      // pump ring effect block
-	}
+	}, d5DisplayOwned)
 	lsLightOwned = []span{
 		{at: lsOffMaster, n: 1},                           // brightness
 		{at: lsOffStrips, n: 1, mask: lsStripsOffB},       // Strips switch (one bit)

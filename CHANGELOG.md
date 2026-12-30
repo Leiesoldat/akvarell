@@ -8,10 +8,12 @@
   before they're made. An active alarm shows at the top of every tab.
 - **The LEAKSHIELD's display, in the CLI:** `akvarell ls display` shows and changes its settings and
   its ten pages, and `akvarell ls display screen` shows what's on it.
+- **The D5 Next's display, in the CLI:** `akvarell d5 display` shows and changes its brightness, units,
+  charts and which pages it shows.
 
 ### Changed
-- Restoring a backup also puts back the LEAKSHIELD's display settings and pages (not its texts, logo
-  and icons).
+- Restoring a backup also puts back the display settings of the D5 Next and the LEAKSHIELD (not the
+  LEAKSHIELD's texts, logo and icons).
 - The plugin log says when the LEAKSHIELD's alarms are watched again after it was off the USB bus.
 
 ### Security

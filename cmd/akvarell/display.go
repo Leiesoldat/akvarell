@@ -106,19 +106,52 @@ func showLSDisplay(cfg []byte) {
 	}
 }
 
-// lsSavedConfig is the config report in a backup, or in a file from "ls probe" (.bin).
 func lsSavedConfig(name string) []byte {
+	return savedConfig(name, "leakshield", "LEAKSHIELD", aqua.CheckLeakshieldConfig)
+}
+
+// savedConfig is a device's config report in a backup, or in a file from its "probe" (.bin).
+func savedConfig(name, typ, label string, check func([]byte) error) []byte {
 	if !strings.HasSuffix(name, ".bin") {
-		return lsBackupConfig(name)
+		return backupConfig(name, typ, label, check)
 	}
 	cfg, err := os.ReadFile(name)
 	if err == nil {
-		err = aqua.CheckLeakshieldConfig(cfg)
+		err = check(cfg)
 	}
 	if err != nil {
 		fatal(err)
 	}
 	return cfg
+}
+
+// runD5Display handles "akvarell d5 display ...": the D5 Next's display.
+func runD5Display(d *aqua.D5Next, args []string) {
+	saved := func(name string) []byte { return savedConfig(name, "d5next", "D5 Next", aqua.CheckD5NextConfig) }
+	var cfg []byte
+	var err error
+	switch {
+	case len(args) == 0:
+		cfg, err = d.Config()
+	case args[0] == "set" && len(args) > 1:
+		cfg, err = d.SetDisplay(args[1:])
+	case args[0] == "restore" && len(args) == 2:
+		cfg, err = d.RestoreDisplay(saved(args[1]))
+	case len(args) == 1 && args[0] != "set" && args[0] != "restore" && args[0] != "help":
+		cfg = saved(args[0])
+	default:
+		for _, s := range aqua.D5DisplaySettings {
+			fmt.Printf("  %-28s %s\n", s.Name, s.Values)
+		}
+		fmt.Printf("sources: %s\n", strings.Join(aqua.D5ChartSources, " "))
+		err = fmt.Errorf("usage: akvarell d5 display [<backup> | set <name>=<value> ... | restore <backup>]")
+	}
+	if err != nil {
+		fatal(err)
+	}
+	for _, s := range aqua.D5DisplaySettings {
+		fmt.Printf("%-28s %s\n", s.Name, s.Get(cfg))
+	}
 }
 
 // printScreen draws the picture with half blocks, two rows of pixels a line.
