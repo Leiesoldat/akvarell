@@ -22,8 +22,10 @@ const (
 	d5Charts        = 4
 	d5ChartLen      = 3
 
-	d5DispNoKeys = 0x10 // from aquasuite's order only: not confirmed on hardware
-	d5DispFlags  = dispRotate | dispNoPageChange | dispInvert | dispNoAutoInvert | d5DispNoKeys
+	// Going by aquasuite's order only: not confirmed on hardware. 0x02 may be the touch interface.
+	d5DispNoPageChange = 0x02
+	d5DispNoKeys       = 0x10
+	d5DispFlags        = dispRotate | d5DispNoPageChange | dispInvert | dispNoAutoInvert | d5DispNoKeys
 )
 
 // d5DisplayOwned are the display settings' parts of the config report.
@@ -64,7 +66,7 @@ func d5DisplaySettings() []DisplaySetting {
 	out := []DisplaySetting{
 		dispChoice("brightness", "maximum|medium|low", d5OffDispBright, dispBrightness[:3], 1, false),
 		dispChoice("idle-brightness", "maximum|medium|low|off", d5OffDispIdle, dispBrightness, 1, false),
-		dispSwitch("page-change", d5OffDispFlags, dispNoPageChange, true),
+		dispSwitch("page-change", d5OffDispFlags, d5DispNoPageChange, true),
 		pageTime(d5OffPageTime, 1, 3, 300),
 		dispSwitch("rotate", d5OffDispFlags, dispRotate, false),
 		dispSwitch("auto-invert", d5OffDispFlags, dispNoAutoInvert, true),

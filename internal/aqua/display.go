@@ -10,12 +10,10 @@ import (
 	"strings"
 )
 
-// The display's switches, in one byte on the LEAKSHIELD and the D5 Next. Invert only counts with
-// automatic inversion off. That dispNoPageChange is the automatic page change isn't confirmed on
-// hardware (see re/PROTOCOL.md).
+// The display's switches the LEAKSHIELD and the D5 Next have in common, in one byte. Invert only
+// counts with automatic inversion off.
 const (
 	dispRotate       = 0x01
-	dispNoPageChange = 0x02
 	dispInvert       = 0x04
 	dispNoAutoInvert = 0x08
 

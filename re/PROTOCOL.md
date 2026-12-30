@@ -171,14 +171,14 @@ config report 0x03, numbers big-endian:
 | 65 | brightness: 0 maximum, 1 medium, 2 low |
 | 66 | brightness when idle: the same, 3 off |
 | 67-69 | `09 60 05`, never changed: unknown |
-| 72 | switches: 0x01 rotate, 0x08 automatic inversion **off**, 0x04 invert (counts with 0x08 only, kept without it), 0x02 most likely automatic page change **off** |
+| 72 | switches: 0x01 rotate, 0x08 automatic inversion **off**, 0x04 invert (counts with 0x08 only, kept without it), 0x02 most likely "Switch off display after 10 minutes in standby" **off** |
 | 73-532 | ten pages of 46 bytes |
 
-The switches follow from the order of the steps: aquasuite grays out Invert while the automatic is
-on, and both here and on the D5 Next 0x04 was switched on after 0x08 and off before it (or 0x08 was
-set again first to do so). For 0x02 there are two candidates, automatic page change and "Switch off
-display after 10 minutes in standby"; one of the two didn't show up as a change. **All of them are
-to be confirmed on hardware.**
+Rotate is confirmed on hardware (2026-12-30). 0x04 and 0x08 follow from the order of the steps:
+aquasuite grays out Invert while the automatic is on, and here and on the D5 Next 0x04 was switched on
+after 0x08 and off before it (or 0x08 was set again first to do so). With 0x02 set the pages keep
+changing (hardware, 2026-12-30), so it isn't "Disable automatic page change"; that one isn't in the
+captures and still has to be found.
 
 A page:
 
@@ -208,7 +208,7 @@ top; `00 01` at the end. Brightness, and most likely rotation, aren't in it.
 **Texts, logo and icons** (SET feature report 0x08, 3091 bytes, CRC over [1:3089] at 3089): 40 texts
 of 24 bytes from 1 (zero-padded), the logo at 961 (128x64: 128 columns of 8 bytes, lowest bit on
 top), 16 icons at 1985 (23x23: 23 columns of 3 bytes, the same way). aquasuite always writes all of
-it. It never reads it in the captures, so whether the device returns it isn't known. The pictures in
+it. GET returns the same report with a valid CRC (hardware, 2026-12-30). The pictures in
 it are Aqua Computer's: don't ship them.
 
 aquasuite also sends the output report 0x04 (51 bytes, interrupt, once a second): 1-2 and 3-4 hold

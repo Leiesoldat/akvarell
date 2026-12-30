@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,8 @@ type BackupDevice struct {
 	Type   string `json:"type"` // d5next, leakshield, farbwerk, highflownext
 	Serial string `json:"serial,omitempty"`
 	Config string `json:"config"` // the whole report, hex
+	// Texts is the LEAKSHIELD's report with its display's texts, logo and icons, hex.
+	Texts string `json:"texts,omitempty"`
 }
 
 // BackupFile is a backup on disk.
@@ -302,7 +305,15 @@ func TakeBackup(devs BackupDevices, reason, version string) (*Backup, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", d.dev.backupType(), err))
 			continue
 		}
-		b.Devices = append(b.Devices, BackupDevice{Type: d.dev.backupType(), Serial: d.serial, Config: hex.EncodeToString(cfg)})
+		saved := BackupDevice{Type: d.dev.backupType(), Serial: d.serial, Config: hex.EncodeToString(cfg)}
+		if ls, ok := d.dev.(*Leakshield); ok {
+			if texts, err := ls.Texts(); err == nil {
+				saved.Texts = hex.EncodeToString(texts)
+			} else {
+				log.Printf("backup: without the LEAKSHIELD's display texts and icons: %v", err)
+			}
+		}
+		b.Devices = append(b.Devices, saved)
 	}
 	for name, path := range backupFiles() {
 		raw, err := os.ReadFile(path)
@@ -355,6 +366,7 @@ func (b *Backup) ContentKey() string {
 		}
 		fmt.Fprintf(h, "dev %s %s\n", d.Type, d.Serial)
 		h.Write(ownedBytes(cfg, ownedSpans(d.Type)))
+		h.Write([]byte(d.Texts))
 	}
 	names := make([]string, 0, len(b.Files))
 	for n := range b.Files {
@@ -576,10 +588,20 @@ func (b *Backup) restore(devs BackupDevices, keepAlarms bool) (RestoreResult, er
 		if saved.Serial != "" && d.serial != "" && saved.Serial != d.serial {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: serial %s in the backup, %s connected (a replaced device?); restored anyway", saved.Type, saved.Serial, d.serial))
 		}
-		if ls, ok := d.dev.(*Leakshield); ok && keepAlarms {
+		ls, isLS := d.dev.(*Leakshield)
+		if isLS && keepAlarms {
 			err = ls.restoreNoAlarms(cfg)
 		} else {
 			err = d.dev.restoreConfig(cfg)
+		}
+		if err == nil && isLS && saved.Texts != "" {
+			var texts []byte
+			if texts, err = hex.DecodeString(saved.Texts); err == nil {
+				err = ls.restoreTexts(texts)
+			}
+			if err != nil {
+				err = fmt.Errorf("the display's texts and icons: %w", err)
+			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", saved.Type, err))

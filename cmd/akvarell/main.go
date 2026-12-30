@@ -909,6 +909,7 @@ usage:
   akvarell ls  display set <name>=<value> ...  change settings of the whole display
   akvarell ls  display page <1-10> [<name>=<value> ...]  show or change a page
   akvarell ls  display screen [1-10] [file.png]  show what's on the display (or turn it to a page)
+  akvarell ls  display text [<name> <text>]  show the display's texts, or rename one
   akvarell ls  display restore <backup>  put back only the display settings of a backup
   akvarell ls  probe [rid] [file]        READ-ONLY: GET_FEATURE (default 0x03), save + hexdump`)
 	os.Exit(2)

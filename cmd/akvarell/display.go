@@ -69,12 +69,27 @@ func runLSDisplay(l *aqua.Leakshield, args []string) {
 			fatal(err)
 		}
 		fmt.Printf("page %d\n", on)
+	case cmd == "text" && (len(args) == 1 || len(args) == 3):
+		if len(args) == 3 {
+			if err := l.SetText(args[1], args[2]); err != nil {
+				fatal(err)
+			}
+		}
+		texts, err := l.Texts()
+		if err != nil {
+			fatal(err)
+		}
+		for i, name := range aqua.LSTexts {
+			if len(args) == 1 || args[1] == name {
+				fmt.Printf("%-18s %s\n", name, aqua.LSText(texts, i))
+			}
+		}
 	case cmd == "restore" && len(args) == 2:
 		if cfg, err = l.RestoreDisplay(lsSavedConfig(args[1])); err != nil {
 			fatal(err)
 		}
 		showLSDisplay(cfg)
-	case len(args) == 1 && cmd != "set" && cmd != "page" && cmd != "restore" && cmd != "help":
+	case len(args) == 1 && cmd != "set" && cmd != "page" && cmd != "text" && cmd != "restore" && cmd != "help":
 		showLSDisplay(lsSavedConfig(cmd))
 	default:
 		fmt.Println("settings of the whole display:")
@@ -88,7 +103,7 @@ func runLSDisplay(l *aqua.Leakshield, args []string) {
 		fmt.Println("  and the same for 2 to 4, as far as the template has them")
 		fmt.Printf("sources: %s\nicons:   %s\ntexts:   %s\n", strings.Join(aqua.LSSources, " "),
 			strings.Join(aqua.LSIcons, " "), strings.Join(aqua.LSTexts, " "))
-		fatal(fmt.Errorf("usage: akvarell ls display [<backup> | set <name>=<value> ... | page <1-10> [<name>=<value> ...] | screen [1-10] [file.png] | restore <backup>]"))
+		fatal(fmt.Errorf("usage: akvarell ls display [<backup> | set <name>=<value> ... | page <1-10> [<name>=<value> ...] | screen [1-10] [file.png] | text [<name> <text>] | restore <backup>]"))
 	}
 }
 

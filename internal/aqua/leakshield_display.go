@@ -22,7 +22,9 @@ const (
 	lsOffDispFlags  = 72 // disp* bits
 	lsOffPages      = 73 // LSPages records of lsPageLen bytes
 
-	lsDispFlags = dispRotate | dispNoPageChange | dispInvert | dispNoAutoInvert
+	// Not the automatic page change (tested on hardware 2026-12-30), so the only switch left.
+	lsDispNoStandbyOff = 0x02
+	lsDispFlags        = dispRotate | lsDispNoStandbyOff | dispInvert | dispNoAutoInvert
 
 	// LSPages is the number of display pages.
 	LSPages   = 10
@@ -101,11 +103,11 @@ func lsNumbered(name string, from, to int) []string {
 var LSDisplaySettings = []DisplaySetting{
 	dispChoice("brightness", "maximum|medium|low", lsOffDispBright, dispBrightness[:3], 1, false),
 	dispChoice("idle-brightness", "maximum|medium|low|off", lsOffDispIdle, dispBrightness, 1, false),
-	dispSwitch("page-change", lsOffDispFlags, dispNoPageChange, true),
 	pageTime(lsOffPageTime, 10, 3, 300),
 	dispSwitch("rotate", lsOffDispFlags, dispRotate, false),
 	dispSwitch("auto-invert", lsOffDispFlags, dispNoAutoInvert, true),
 	dispSwitch("invert", lsOffDispFlags, dispInvert, false),
+	dispSwitch("standby-off", lsOffDispFlags, lsDispNoStandbyOff, true), // after 10 minutes in standby
 }
 
 // LSPageSettings are a page's settings. Icons, texts and sources are numbered from the top left;
