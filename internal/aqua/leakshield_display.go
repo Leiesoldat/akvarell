@@ -237,6 +237,7 @@ func lsShowPage(n int, d time.Duration) []byte {
 func (l *Leakshield) Screen(n int) (*image.Gray, int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.quiet()
 	if n != 0 {
 		if err := checkLSPage(n); err != nil {
 			return nil, 0, err

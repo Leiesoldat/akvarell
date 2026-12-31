@@ -10,6 +10,10 @@ use iced::{Center, Element, Fill, FillPortion};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::{Duration, Instant};
+
+/// How often the picture is read, counted loosely: the window asks every 2 s.
+const LOOK_EVERY: Duration = Duration::from_millis(3500);
 
 /// uiDisplay in the plugin.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -125,6 +129,7 @@ pub struct Display {
     page: usize,
     screen: Option<Screen>,
     looking: bool,
+    looked: Option<Instant>,
     renaming: Option<(String, String)>,
 }
 
@@ -225,6 +230,7 @@ impl Display {
             page: 1,
             screen: None,
             looking: false,
+            looked: None,
             renaming: None,
         }
     }
@@ -255,6 +261,11 @@ impl Display {
         if !self.leakshield || self.data.is_none() || (self.looking && page == 0) {
             return vec![];
         }
+        // aquasuite doesn't ask more often than this either.
+        if page == 0 && self.looked.is_some_and(|t| t.elapsed() < LOOK_EVERY) {
+            return vec![];
+        }
+        self.looked = Some(Instant::now());
         self.looking = true;
         vec![Do::Look(page)]
     }

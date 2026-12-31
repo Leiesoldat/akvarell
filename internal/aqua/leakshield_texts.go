@@ -115,6 +115,7 @@ func (l *Leakshield) restoreTexts(saved []byte) error {
 func (l *Leakshield) editTexts(edit func(rep []byte) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.quiet()
 	rep, err := l.readTexts()
 	if err != nil {
 		return err
@@ -130,8 +131,6 @@ func (l *Leakshield) editTexts(edit func(rep []byte) error) error {
 	if _, err := l.dev.SendFeatureReport(rep); err != nil {
 		return fmt.Errorf("set report 0x08: %w", err)
 	}
-	if _, err := l.dev.Write(saveReport); err != nil {
-		return fmt.Errorf("save report 0x02 (output): %w", err)
-	}
-	return nil
+	time.Sleep(lsSettle)
+	return l.save()
 }

@@ -303,6 +303,7 @@ func (l *Leakshield) RestoreAlarms(saved []byte) ([]byte, error) {
 func (l *Leakshield) editConfig(edit func(cfg []byte) error) ([]byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.quiet()
 	cfg, err := l.readConfig()
 	if err != nil {
 		return nil, err
@@ -314,7 +315,11 @@ func (l *Leakshield) editConfig(edit func(cfg []byte) error) ([]byte, error) {
 	if slices.Equal(before, cfg) {
 		return cfg, nil
 	}
-	return cfg, l.writeConfig(cfg)
+	if err := l.writeConfigSave(cfg, false); err != nil {
+		return nil, err
+	}
+	time.Sleep(lsSettle)
+	return cfg, l.save()
 }
 
 // The status report.

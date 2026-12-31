@@ -212,3 +212,56 @@ func TestLeakshieldScreenAndRestore(t *testing.T) {
 		}
 	}
 }
+
+func init() { lsSettle, lsQuiet = 0, 0 } // no waiting in tests
+
+// pacedLS notes when each transfer went out.
+type pacedLS struct {
+	*fakeLSBoth
+	at map[string]time.Time
+}
+
+func (p *pacedLS) GetFeatureReport(b []byte) (int, error) {
+	if b[0] == lsScreenReport {
+		p.at["picture"] = time.Now()
+		b[1] = 0
+		return lsScreenLen, nil
+	}
+	return p.fakeLSBoth.GetFeatureReport(b)
+}
+func (p *pacedLS) SendFeatureReport(b []byte) (int, error) {
+	p.at["write"] = time.Now()
+	return p.fakeLSBoth.SendFeatureReport(b)
+}
+func (p *pacedLS) Write(b []byte) (int, error) {
+	p.at["save"] = time.Now()
+	return p.fakeLSBoth.Write(b)
+}
+
+// A change is saved a moment after it's written, and the next request waits.
+func TestLeakshieldPace(t *testing.T) {
+	lsSettle, lsQuiet = 30*time.Millisecond, 80*time.Millisecond
+	t.Cleanup(func() { lsSettle, lsQuiet = 0, 0 })
+	f, _ := fakeLSTexts()
+	p := &pacedLS{f, map[string]time.Time{}}
+	l := &Leakshield{dev: p}
+	if _, err := l.SetDisplay([]string{"page-time=5"}); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.at["save"].Sub(p.at["write"]); d < lsSettle {
+		t.Errorf("saved after %v", d)
+	}
+	saved := p.at["save"]
+	if _, _, err := l.Screen(0); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.at["picture"].Sub(saved); d < lsQuiet-5*time.Millisecond {
+		t.Errorf("the picture was read %v after the save", d)
+	}
+	if err := l.SetText("flow", "Water"); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.at["save"].Sub(p.at["write"]); d < lsSettle {
+		t.Errorf("text saved after %v", d)
+	}
+}
