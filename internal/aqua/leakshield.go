@@ -188,8 +188,8 @@ func (l *Leakshield) writeConfigSave(cfg []byte, save bool) error {
 
 // The LEAKSHIELD's pace, from aquasuite's captures of its display settings: it saves a change 0.6 s
 // after writing it at the earliest, and asks the LEAKSHIELD for nothing in the 2 s after that.
-// Saving at once and reading the display's picture right behind it, the LEAKSHIELD dropped off the
-// USB bus (2026-12-31).
+// Saving at once and turning the display to the changed page right behind it, the LEAKSHIELD
+// stopped answering until a USB reset (2026-12-31).
 var (
 	lsSettle = 600 * time.Millisecond
 	lsQuiet  = 2 * time.Second

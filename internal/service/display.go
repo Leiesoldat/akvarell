@@ -128,7 +128,29 @@ type lsDisplayDevice interface {
 	Screen(n int) (*image.Gray, int, error)
 }
 
+// display answers a display request and logs what failed; the picture, which is asked for all the
+// time, only when it stops coming.
 func (s *Server) display(req uiRequest) uiResponse {
+	r := s.answerDisplay(req)
+	failed := r.Error != ""
+	if req.Op == "display_screen" {
+		if s.screenFailing.Swap(failed) == failed {
+			return r
+		}
+	}
+	if failed {
+		what := req.Op
+		if len(req.Changes) > 0 {
+			what += " " + strings.Join(req.Changes, ", ")
+		}
+		log.Printf("%s: %s failed: %s", req.Device, what, r.Error)
+	} else if req.Op == "display_screen" {
+		log.Printf("%s: its display's picture can be read again", req.Device)
+	}
+	return r
+}
+
+func (s *Server) answerDisplay(req uiRequest) uiResponse {
 	where := "in the settings window"
 	if req.by == "page" {
 		where = "on the Akvarell page"

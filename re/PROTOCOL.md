@@ -212,9 +212,10 @@ it are Aqua Computer's: don't ship them.
 
 **Pace:** after a config write aquasuite shows the page (+0.06 s), reads the picture (+0.3 s), saves
 (+0.6 s at the earliest, often 1 to 4 s) and then sends no request for at least 2 s. Akvarell saved at
-once and read the picture right behind it, and the LEAKSHIELD dropped off the USB bus while the time
-per page was being changed (2026-12-31; whether that was the cause isn't proven). It keeps
-aquasuite's pace since (`lsSettle`, `lsQuiet`).
+once, and after a page's change sent the show page command right behind the save. The LEAKSHIELD then
+stopped answering until a USB reset, twice (2026-12-31, both after a page's change; it stayed on the
+bus). Changes of the whole display, followed only by a GET of the picture, didn't do that. Akvarell
+keeps aquasuite's pace since (`lsSettle`, `lsQuiet`).
 
 aquasuite also sends the output report 0x04 (51 bytes, interrupt, once a second): 1-2 and 3-4 hold
 two readings, 5-32 `7f ff` (none); not decoded further.

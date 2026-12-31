@@ -17,6 +17,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
@@ -27,6 +28,7 @@ import (
 // Server implements dsv1.DeviceServiceServer for the Aquacomputer RGB devices (D5 Next,
 // High Flow Next, LEAKSHIELD, Farbwerk).
 type Server struct {
+	screenFailing atomic.Bool // the last display_screen failed
 	dsv1.UnimplementedDeviceServiceServer
 	// settingsWake wakes the settings loop when a settings window saves (wakeSettings).
 	settingsWake chan struct{}

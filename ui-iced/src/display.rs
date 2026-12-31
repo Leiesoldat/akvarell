@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 /// How often the picture is read, counted loosely: the window asks every 2 s.
 const LOOK_EVERY: Duration = Duration::from_millis(3500);
+/// The same once it failed: each try can keep a LEAKSHIELD that doesn't answer busy for seconds.
+const LOOK_FAILED: Duration = Duration::from_secs(30);
 
 /// uiDisplay in the plugin.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -262,7 +264,12 @@ impl Display {
             return vec![];
         }
         // aquasuite doesn't ask more often than this either.
-        if page == 0 && self.looked.is_some_and(|t| t.elapsed() < LOOK_EVERY) {
+        let every = if self.screen.is_some() {
+            LOOK_EVERY
+        } else {
+            LOOK_FAILED
+        };
+        if page == 0 && self.looked.is_some_and(|t| t.elapsed() < every) {
             return vec![];
         }
         self.looked = Some(Instant::now());

@@ -1,9 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"errors"
 	"image"
 	"image/color"
+	"log"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -95,5 +98,16 @@ func TestD5DisplayRequests(t *testing.T) {
 	}
 	if s := (&Server{}); s.display(uiRequest{Op: "display", Device: "farbwerk"}).OK || s.display(uiRequest{Op: "display", Device: "d5next"}).OK {
 		t.Error("a device without a display, or not connected")
+	}
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	s := &Server{} // nothing connected: everything fails
+	for range 3 {
+		s.display(uiRequest{Op: "display_screen", Device: "leakshield"})
+	}
+	s.display(uiRequest{Op: "display", Device: "leakshield", Changes: []string{"page-time=5"}})
+	if n := strings.Count(out.String(), "\n"); n != 2 || !strings.Contains(out.String(), "page-time=5 failed") {
+		t.Errorf("logged:\n%s", out.String())
 	}
 }
