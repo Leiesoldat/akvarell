@@ -79,16 +79,32 @@ func dispNumber(name string, lo, hi int, get func(b []byte) int, set func(b []by
 		}}
 }
 
+// Seconds per page. aquasuite has no switch in the report for "Disable automatic page change": it
+// stores the time as 30 s, one more than can be chosen.
+const (
+	pageTimeMin = 3
+	pageTimeMax = 29
+	pageTimeOff = 30
+)
+
 // pageTime is the time per page, stored as u16 BE in 1/scale seconds.
-func pageTime(off, scale, lo, hi int) DisplaySetting {
-	return DisplaySetting{Name: "page-time", Values: fmt.Sprintf("%d-%d s", lo, hi),
+func pageTime(off, scale int) DisplaySetting {
+	return DisplaySetting{Name: "page-time", Values: fmt.Sprintf("%d-%d s, or off", pageTimeMin, pageTimeMax),
 		get: func(cfg []byte) string {
-			return strconv.FormatFloat(float64(be16(cfg[off:]))/float64(scale), 'f', -1, 64) + " s"
+			v := int(be16(cfg[off:]))
+			if v >= pageTimeOff*scale {
+				return "off"
+			}
+			return strconv.FormatFloat(float64(v)/float64(scale), 'f', -1, 64) + " s"
 		},
 		set: func(cfg []byte, v string) error {
+			if v == "off" {
+				putBE16(cfg[off:], uint16(pageTimeOff*scale))
+				return nil
+			}
 			n, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(v, "s")), 64)
-			if err != nil || !(n >= float64(lo) && n <= float64(hi)) {
-				return fmt.Errorf("page-time: want %d to %d s, not %q", lo, hi, v)
+			if err != nil || !(n >= pageTimeMin && n <= pageTimeMax) {
+				return fmt.Errorf("page-time: want %d to %d s or off, not %q", pageTimeMin, pageTimeMax, v)
 			}
 			putBE16(cfg[off:], uint16(math.Round(n*float64(scale))))
 			return nil

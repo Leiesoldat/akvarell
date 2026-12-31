@@ -47,7 +47,7 @@ func lsDisplayChanges(a, b []byte, list []DisplaySetting) []string {
 // same bytes: nothing it changed is unknown.
 func TestLeakshieldDisplayWrites(t *testing.T) {
 	caps, cfgs := loadLSDisplayWrites(t)
-	if len(cfgs) != 152 {
+	if len(cfgs) != 166 {
 		t.Fatalf("%d writes", len(cfgs))
 	}
 	for i := 1; i < len(cfgs); i++ {
@@ -84,12 +84,23 @@ func TestLeakshieldDisplaySteps(t *testing.T) {
 	}
 	for i, want := range []string{"brightness=maximum", "brightness=low", "idle-brightness=medium", "idle-brightness=maximum",
 		"idle-brightness=low", "idle-brightness=off", "idle-brightness=low", "page-time=3 s", "page-time=17 s", "page-time=10 s",
-		"page-time=30 s", "page-time=29 s"} {
+		"page-time=off", "page-time=29 s"} {
 		if got := lsDisplayChanges(cfgs[i], cfgs[i+1], LSDisplaySettings); len(got) != 1 || got[0] != want {
 			t.Errorf("capture 1, step %d: %v, want %s", i+1, got, want)
 		}
 	}
 	at := first["2"]
+	for i, want := range []string{"page-time=29 s", "standby-off=on", "standby-off=off"} {
+		if got := lsDisplayChanges(cfgs[first["5"]+i], cfgs[first["5"]+i+1], LSDisplaySettings); len(got) != 1 || got[0] != want {
+			t.Errorf("capture 5, step %d: %v, want %s", i+1, got, want)
+		}
+	}
+	for i, want := range []string{"max1=50", "source1=none", "source1=pressure", "min1=20", "max1=60", "source1=none",
+		"source1=pump-speed", "min1=100", "max1=3000"} {
+		if got := lsDisplayChanges(LSPage(cfgs[first["6"]+i], 7), LSPage(cfgs[first["6"]+i+1], 7), LSPageSettings); len(got) != 1 || got[0] != want {
+			t.Errorf("capture 6, step %d: %v, want %s", i+1, got, want)
+		}
+	}
 	for i, tpl := range LSTemplates {
 		if got := LSPageSettings[0].Get(LSPage(cfgs[at+i], 1)); got != tpl.Name {
 			t.Errorf("capture 2, template %d: %s, want %s", i, got, tpl.Name)
@@ -119,7 +130,7 @@ func TestLeakshieldPageSettings(t *testing.T) {
 			t.Errorf("%s: %v, changed %v", bad, err, !bytes.Equal(was, p))
 		}
 	}
-	for _, bad := range []string{"page-time=2", "brightness=off", "invert=auto"} {
+	for _, bad := range []string{"page-time=2", "page-time=30", "brightness=off", "invert=auto"} {
 		if setDisplay(make([]byte, lsLen), LSDisplaySettings, []string{bad}) == nil {
 			t.Errorf("%s accepted", bad)
 		}

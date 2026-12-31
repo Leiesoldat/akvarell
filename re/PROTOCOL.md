@@ -161,24 +161,23 @@ alarm only ends some way past its trigger: at 21.3 % it was still on with the tr
 
 ## LEAKSHIELD display (decoded 2026-12-30)
 
-Four aquasuite captures, one setting at a time (152 config writes, every CRC valid,
+Four aquasuite captures, one setting at a time (152 config writes, and 14 more on 2026-12-31, every CRC valid,
 `internal/aqua/testdata/leakshield_display.txt`), checked against screenshots of the pages. In the
 config report 0x03, numbers big-endian:
 
 | Offset | Field |
 |---|---|
-| 63-64 | time per page, 1/10 s (captured 3 to 30 s) |
+| 63-64 | time per page, 1/10 s, 3 to 29 s. **30 s is "Disable automatic page change"**: aquasuite stores no switch for it, and 29 s when it's turned back on (captured 2026-12-31 on both devices) |
 | 65 | brightness: 0 maximum, 1 medium, 2 low |
 | 66 | brightness when idle: the same, 3 off |
 | 67-69 | `09 60 05`, never changed: unknown |
-| 72 | switches: 0x01 rotate, 0x08 automatic inversion **off**, 0x04 invert (counts with 0x08 only, kept without it), 0x02 most likely "Switch off display after 10 minutes in standby" **off** |
+| 72 | switches: 0x01 rotate, 0x08 automatic inversion **off**, 0x04 invert (counts with 0x08 only, kept without it), 0x02 "Switch off display after 10 minutes in standby" **off** |
 | 73-532 | ten pages of 46 bytes |
 
 Rotate is confirmed on hardware (2026-12-30). 0x04 and 0x08 follow from the order of the steps:
 aquasuite grays out Invert while the automatic is on, and here and on the D5 Next 0x04 was switched on
-after 0x08 and off before it (or 0x08 was set again first to do so). With 0x02 set the pages keep
-changing (hardware, 2026-12-30), so it isn't "Disable automatic page change"; that one isn't in the
-captures and still has to be found.
+after 0x08 and off before it (or 0x08 was set again first to do so). 0x02 was captured
+alone on 2026-12-31.
 
 A page:
 
@@ -193,7 +192,7 @@ A page:
 | +18..21 | 0xff (0 on some pages), unknown |
 | +22..25 | decimal places 1-4. aquasuite sets 0 with Volume change and Pump speed |
 | +26..29 | 0, unknown |
-| +30..45 | minimum and maximum 1-4 (u16 each), for the bars |
+| +30..45 | minimum and maximum 1-4 (u16 each), for the bars, in the unit shown: 10 to 50 % is 10 and 50, 100 to 3000 rpm 100 and 3000. Kept when the source changes. Below zero not captured |
 
 Changing the template changes only +0; what it doesn't show is kept. Which values a template shows:
 `LSTemplates` in `internal/aqua/leakshield_display.go`.
@@ -305,18 +304,18 @@ commands that write to a device in rapid succession while the plugin is also wri
 
 ## D5 Next display (decoded 2026-12-30)
 
-Two aquasuite captures, one setting at a time (71 config writes, every CRC valid,
+Two aquasuite captures, one setting at a time (71 config writes, and 9 more on 2026-12-31, every CRC valid,
 `internal/aqua/testdata/d5_display.txt`), in the config report 0x03. No page or picture commands were
 sent, so unlike the LEAKSHIELD's display there's no known way to read back what it shows.
 
 | Offset | Field |
 |---|---|
 | 6 | temperature unit: 0 degrees C, 1 degrees F |
-| 7 | flow unit: 0 liters, 4 UK gallons, 2 US gallons (UK / US by the order of aquasuite's list) |
-| 8-9 | time per page, seconds (u16 BE; the LEAKSHIELD has 1/10 s) |
+| 7 | flow unit: 0 liters, 4 UK gallons, 2 US gallons |
+| 8-9 | time per page, seconds (u16 BE; the LEAKSHIELD has 1/10 s), 30 = no automatic page change |
 | 10-13 | pages shown, u32 BE: bits 0-14 the first 15 pages in aquasuite's order, 30 Fan summary, 31 Pump summary |
 | 18 / 19 | brightness / when idle: 0 maximum, 1 medium, 2 low, 3 off (idle only) |
-| 24 | switches as on the LEAKSHIELD (0x01, 0x04, 0x08); 0x10 most likely device keys off, 0x02 most likely "Use touch interface". Rotate is confirmed on hardware (2026-12-30). With 0x02 set the pages keep changing, so it isn't "Disable automatic page change"; that one isn't in the captures and still has to be found |
+| 24 | switches as on the LEAKSHIELD (0x01, 0x04, 0x08); 0x10 device keys off, 0x02 "Use touch interface" (both captured alone 2026-12-31). Rotate is confirmed on hardware (2026-12-30). |
 | 26-40 | charts 1-4, 4 bytes apart (26, 30, 34, 38; the byte between them is 0): +0 source (0-15, in aquasuite's order: 0 water temperature, 1 flow, 6 fan speed, 12 pump speed), +1..2 interval u16 BE in 1/10 s (aquasuite's "0.5 seconds" is stored as 1) |
 
 ## D5 Next effects (decoded 2026-11-27)

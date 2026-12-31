@@ -54,13 +54,15 @@ func TestD5DisplayWrites(t *testing.T) {
 		}
 		prev, last = cfg, k
 	}
-	if n != 71 {
+	if n != 80 {
 		t.Errorf("%d writes", n)
 	}
-	for i, want := range map[int]string{0: "brightness=maximum", 7: "page-time=30 s", 11: "rotate=on", 13: "auto-invert=off",
+	for i, want := range map[int]string{0: "brightness=maximum", 7: "page-time=off", 11: "rotate=on", 13: "auto-invert=off",
 		14: "invert=on", 21: "temperature-unit=f", 23: "flow-unit=gallons-uk", 24: "flow-unit=gallons-us",
 		26: "page-info=off", 41: "page-fan-summary=off", 42: "page-pump-summary=off",
-		46: "chart1-source=fan-output", 61: "chart1-interval=0.5s", 67: "chart1-interval=10min"} {
+		46: "chart1-source=fan-output", 61: "chart1-interval=0.5s", 67: "chart1-interval=10min",
+		69: "page-time=29 s", 70: "keys=off", 71: "keys=on", 72: "touch=on", 73: "touch=off",
+		74: "flow-unit=gallons-us", 75: "flow-unit=liters"} {
 		if steps[i] != want {
 			t.Errorf("step %d: %q, want %q", i, steps[i], want)
 		}

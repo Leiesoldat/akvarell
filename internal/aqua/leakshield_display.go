@@ -22,7 +22,6 @@ const (
 	lsOffDispFlags  = 72 // disp* bits
 	lsOffPages      = 73 // LSPages records of lsPageLen bytes
 
-	// Not the automatic page change (tested on hardware 2026-12-30), so the only switch left.
 	lsDispNoStandbyOff = 0x02
 	lsDispFlags        = dispRotate | lsDispNoStandbyOff | dispInvert | dispNoAutoInvert
 
@@ -37,7 +36,7 @@ const (
 	lsPageTexts    = 6  // 4 bytes
 	lsPageSources  = 14 // 4 bytes, the source's index times 4
 	lsPageDecimals = 22 // 4 bytes
-	lsPageLimits   = 30 // 4 pairs of u16 BE: a bar's ends
+	lsPageLimits   = 30 // 4 pairs of u16 BE: a bar's ends, in the unit shown
 
 	lsPageStandby = 0x01 // shown in standby
 	lsPageNormal  = 0x02 // shown in normal operation
@@ -103,7 +102,7 @@ func lsNumbered(name string, from, to int) []string {
 var LSDisplaySettings = []DisplaySetting{
 	dispChoice("brightness", "maximum|medium|low", lsOffDispBright, dispBrightness[:3], 1, false),
 	dispChoice("idle-brightness", "maximum|medium|low|off", lsOffDispIdle, dispBrightness, 1, false),
-	pageTime(lsOffPageTime, 10, 3, 300),
+	pageTime(lsOffPageTime, 10),
 	dispSwitch("rotate", lsOffDispFlags, dispRotate, false),
 	dispSwitch("auto-invert", lsOffDispFlags, dispNoAutoInvert, true),
 	dispSwitch("invert", lsOffDispFlags, dispInvert, false),

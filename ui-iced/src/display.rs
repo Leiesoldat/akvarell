@@ -193,9 +193,23 @@ fn spoken(v: &str) -> String {
         .unwrap_or_default()
 }
 
-/// number is a "10 s" setting's number, if it's one the plugin takes.
-fn seconds(v: &str) -> Option<f64> {
-    parts::number(v.trim_end().trim_end_matches('s')).filter(|n| (3.0..=300.0).contains(n))
+/// typed is a typed number as the plugin takes it, to compare with the device's; None: it doesn't
+/// take it. Every other setting is as it is.
+fn typed(name: &str, v: &str) -> Option<String> {
+    if name == "page-time" && v != "off" {
+        let n = parts::number(v.trim_end().trim_end_matches('s'));
+        return n
+            .filter(|n| (3.0..=29.0).contains(n))
+            .map(|n| n.to_string());
+    }
+    if name.starts_with("min") || name.starts_with("max") {
+        return v.trim().parse::<u16>().ok().map(|n| n.to_string());
+    }
+    Some(v.to_string())
+}
+
+fn is_typed(name: &str) -> bool {
+    name == "page-time" || name.starts_with("min") || name.starts_with("max")
 }
 
 impl Display {
@@ -267,8 +281,8 @@ impl Display {
     }
 
     fn sendable(&self, (page, name): &(usize, String), v: &str) -> bool {
-        name != "page-time"
-            || (seconds(v).is_some() && seconds(v) != seconds(self.on_device(*page, name)))
+        let new = typed(name, v);
+        new.is_some() && (!is_typed(name) || new != typed(name, self.on_device(*page, name)))
     }
 
     /// waiting: there are changes the device doesn't have yet.
@@ -449,18 +463,55 @@ impl Display {
         (lists, switches)
     }
 
+    /// page_time also has aquasuite's "Disable automatic page change", which is a time to the device.
     fn page_time(&self) -> Element<'_, Msg> {
         let v = self.value(0, "page-time");
-        let shown = v.strip_suffix(" s").unwrap_or(v);
+        let set = |v: String| Msg::Set(0, "page-time".into(), v);
+        let auto = v != "off";
+        let shown = if auto {
+            v.strip_suffix(" s").unwrap_or(v)
+        } else {
+            ""
+        };
         let input = text_input("", shown)
             .width(64)
-            .on_input(|s| Msg::Set(0, "page-time".into(), s));
-        let hint = if seconds(v).is_some() {
+            .on_input_maybe(auto.then_some(set));
+        let hint = if typed("page-time", v).is_some() {
             note("seconds")
         } else {
-            text("3 to 300 seconds").style(parts::error)
+            text("3 to 29 seconds").style(parts::error)
         };
-        row![input, hint].spacing(8).align_y(Center).into()
+        let auto =
+            toggler(auto).on_toggle(move |on| set(if on { "10".into() } else { "off".into() }));
+        row![input, hint, space().width(8), auto, text("Automatically")]
+            .spacing(8)
+            .align_y(Center)
+            .into()
+    }
+
+    /// limits are the ends of a value's bar.
+    fn limits(&self, page: usize, i: usize) -> Element<'_, Msg> {
+        let end = |what: &'static str| {
+            let name = format!("{what}{i}");
+            let v = self.value(page, &name);
+            let bad = typed(&name, v).is_none();
+            let mut r = row![
+                text(if what == "min" { "Min" } else { "Max" }),
+                text_input("", v)
+                    .width(72)
+                    .on_input(move |s| Msg::Set(page, name.clone(), s)),
+            ]
+            .spacing(8)
+            .align_y(Center);
+            if bad {
+                r = r.push(text("0 to 65535").style(parts::error));
+            }
+            r
+        };
+        row![end("min"), end("max")]
+            .spacing(16)
+            .align_y(Center)
+            .into()
     }
 
     fn switch<'a>(
@@ -705,17 +756,14 @@ impl Display {
                 ]
                 .spacing(8),
             ));
+            if t.limits {
+                right = right.push(line("", self.limits(n, i)));
+            }
         }
         if t.texts + t.icons + t.sources == 0 {
             c = c.push(note("This template has nothing to set."));
         } else {
             c = c.push(row![left.width(Fill), right.width(Fill)].spacing(24));
-        }
-        if t.limits {
-            c = c.push(note(
-                "The ends of the bars can't be set here yet: how the LEAKSHIELD stores them isn't \
-                 known for certain.",
-            ));
         }
         c.into()
     }
@@ -875,7 +923,7 @@ mod tests {
     #[test]
     fn a_bad_time_is_not_sent() {
         let mut d = ls();
-        for bad in ["", "2", "301", "x"] {
+        for bad in ["", "2", "30", "x"] {
             let t = set(&mut d, 0, "page-time", bad);
             assert_eq!(d.update(Msg::Due(t)), [Do::Say(String::new())], "{bad}");
             assert!(!d.waiting());
@@ -887,6 +935,18 @@ mod tests {
             d.update(Msg::Due(t)),
             [Do::Send(0, vec!["page-time=12.5".into()])]
         );
+    }
+
+    #[test]
+    fn no_automatic_page_change_and_the_ends_of_a_bar() {
+        let mut d = ls();
+        set(&mut d, 0, "page-time", "off");
+        assert_eq!(d.send(), [Do::Send(0, vec!["page-time=off".into()])]);
+        let mut d = ls();
+        set(&mut d, 1, "max1", "-5");
+        assert!(d.send().is_empty());
+        set(&mut d, 1, "max1", "3000");
+        assert_eq!(d.send(), [Do::Send(1, vec!["max1=3000".into()])]);
     }
 
     #[test]
