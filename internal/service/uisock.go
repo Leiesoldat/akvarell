@@ -39,9 +39,12 @@ const UISocketPath = "/run/akvarell-ui.sock"
 type uiRequest struct {
 	Op       string         `json:"op"`
 	Settings *aqua.Settings `json:"settings,omitempty"`
-	Device   string         `json:"device,omitempty"`  // "usb_reset": an aqua.USBDevices key
+	Device   string         `json:"device,omitempty"`  // "usb_reset", "display...": an aqua.USBDevices key
 	Backup   *aqua.BackupOp `json:"backup,omitempty"`  // "backup"
-	Changes  []string       `json:"changes,omitempty"` // "alarms_set"
+	Changes  []string       `json:"changes,omitempty"` // "alarms_set", "display"
+	Page     int            `json:"page,omitempty"`    // "display": 0 is the whole display; "display_screen": 0 leaves it on its page
+	Name     string         `json:"name,omitempty"`    // "display_text"
+	Text     string         `json:"text,omitempty"`    // "display_text"
 
 	by   string  // who sent it, for the plugin log: "page", or "" for a settings window
 	peer *uiPeer // the program that sent it over the settings socket
@@ -105,6 +108,9 @@ type uiResponse struct {
 	// Alarms answers "alarms" and "alarms_set"; LSStatus comes with "get" and "readings".
 	Alarms   []pageAlarm `json:"alarms,omitempty"`
 	LSStatus *pageStatus `json:"ls_status,omitempty"`
+	// Display answers "display" and "display_text", Screen "display_screen".
+	Display *uiDisplay `json:"display,omitempty"`
+	Screen  *uiScreen  `json:"screen,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the
@@ -257,6 +263,8 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		}
 		s.wakeSettings() // apply it now, not at the next poll
 		return uiResponse{OK: true}
+	case "display", "display_text", "display_screen":
+		return s.display(req)
 	default:
 		return uiResponse{Error: fmt.Sprintf("unknown op %q", req.Op)}
 	}

@@ -18,9 +18,9 @@ const (
 	d5OffDispBright = 18
 	d5OffDispIdle   = 19
 	d5OffDispFlags  = 24 // disp* bits
-	d5OffCharts     = 26 // four records: source, u16 BE interval in 1/10 s
+	d5OffCharts     = 26 // four records, 4 bytes apart: source, u16 BE interval in 1/10 s
 	d5Charts        = 4
-	d5ChartLen      = 3
+	d5ChartLen      = 4
 
 	// Going by aquasuite's order only. 0x02 isn't the automatic page change (tested on hardware
 	// 2026-12-30), so it's the touch interface, the only switch left.
@@ -34,7 +34,7 @@ var d5DisplayOwned = []span{
 	{at: d5OffTempUnit, n: d5OffPages + 4 - d5OffTempUnit},
 	{at: d5OffDispBright, n: 2},
 	{at: d5OffDispFlags, n: 1, mask: d5DispFlags},
-	{at: d5OffCharts, n: d5Charts * d5ChartLen},
+	{at: d5OffCharts, n: d5Charts*d5ChartLen - 1},
 }
 
 // d5Pages are the D5 Next's pages and their bits, in aquasuite's order.

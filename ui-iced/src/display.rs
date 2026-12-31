@@ -1,0 +1,917 @@
+//! The Display tabs of the LEAKSHIELD and the D5 Next. The settings live on the device, not in the
+//! plugin's settings: they're read when the tab opens and, like aquasuite's, a change is written
+//! shortly after the last one.
+use crate::canvases::{self, Picture};
+use crate::parts::{self, boxed, note};
+use iced::widget::{
+    Column, Row, button, column, container, pick_list, row, space, text, text_input, toggler,
+};
+use iced::{Center, Element, Fill, FillPortion};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// uiDisplay in the plugin.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Data {
+    settings: Vec<Setting>,
+    /// The LEAKSHIELD's, each with all settings by name.
+    #[serde(default)]
+    pages: Vec<BTreeMap<String, String>>,
+    #[serde(default)]
+    templates: Vec<Template>,
+    #[serde(default)]
+    sources: Vec<String>,
+    /// Empty in the answer to a change.
+    #[serde(default)]
+    texts: Vec<Label>,
+    #[serde(default)]
+    icons: Vec<Icon>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Setting {
+    name: String,
+    value: String,
+    /// None: a number.
+    #[serde(default)]
+    choices: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Template {
+    name: String,
+    label: String,
+    texts: usize,
+    icons: usize,
+    sources: usize,
+    limits: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Label {
+    name: String,
+    text: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Icon {
+    name: String,
+    #[serde(flatten)]
+    picture: Picture,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Screen {
+    page: usize,
+    #[serde(flatten)]
+    picture: Picture,
+}
+
+/// An entry in a list: what's sent, and how it's shown.
+#[derive(Debug, Clone, PartialEq)]
+struct Choice {
+    value: String,
+    label: String,
+}
+impl fmt::Display for Choice {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Read(Result<Data, String>),
+    /// A page's setting (page 0: the whole display's).
+    Set(usize, String, String),
+    Due(u64),
+    Sent(Result<Data, String>),
+    Page(usize),
+    Screen(Result<Screen, String>),
+    /// Renaming a text: opens it, what's typed, and saving it or not.
+    Rename(Option<String>),
+    Typed(String),
+    SaveName,
+    Renamed(Result<Data, String>),
+}
+
+/// What the window does after a message.
+#[derive(Debug, PartialEq)]
+pub enum Do {
+    Read,
+    /// Msg::Due with this number, once the changes had time to settle.
+    Wait(u64),
+    Send(usize, Vec<String>),
+    /// Reads the picture, after turning the display to a page unless it's 0.
+    Look(usize),
+    Name(String, String),
+    Say(String),
+    Fail(String),
+}
+
+type Edits = BTreeMap<(usize, String), String>;
+
+pub struct Display {
+    leakshield: bool,
+    data: Option<Data>,
+    failed: Option<String>,
+    reading: bool,
+    /// Changed here: not sent yet, and on the way.
+    edits: Edits,
+    sending: Option<Edits>,
+    turn: u64,
+    /// The page chosen here, from 1.
+    page: usize,
+    screen: Option<Screen>,
+    looking: bool,
+    renaming: Option<(String, String)>,
+}
+
+const LABELS: [(&str, &str); 11] = [
+    ("brightness", "Brightness"),
+    ("idle-brightness", "Brightness when idle"),
+    ("page-time", "Next page after"),
+    ("temperature-unit", "Temperature unit"),
+    ("flow-unit", "Flow unit"),
+    ("rotate", "Rotate by 180°"),
+    ("auto-invert", "Invert automatically"),
+    ("invert", "Invert"),
+    ("standby-off", "Switch off after 10 minutes in standby"),
+    ("keys", "Keys on the device"),
+    ("touch", "Touch interface"),
+];
+
+/// The D5 Next's pages, as aquasuite calls them.
+const D5_PAGES: [(&str, &str); 17] = [
+    ("info", "Device info"),
+    ("pump-speed-flow", "Pump speed / flow"),
+    ("pump-power", "Pump power"),
+    ("pump-speed-water-temp", "Pump speed / water temp."),
+    ("fan-power-speed", "Fan power / speed"),
+    ("fan-voltage-power", "Fan voltage / power"),
+    ("fan-speed-water-temp", "Fan speed / water temp."),
+    ("pump-fan-speed", "Pump speed / fan speed"),
+    ("pump-fan-power", "Pump power / fan power"),
+    ("pump-fan-output", "Pump output / fan output"),
+    ("water-temp-flow", "Water temp. / flow"),
+    ("chart1", "Chart 1"),
+    ("chart2", "Chart 2"),
+    ("chart3", "Chart 3"),
+    ("chart4", "Chart 4"),
+    ("fan-summary", "Fan summary"),
+    ("pump-summary", "Pump summary"),
+];
+
+/// spoken is a value's name as the lists show it.
+fn spoken(v: &str) -> String {
+    let fixed = [
+        ("c", "Celsius (°C)"),
+        ("f", "Fahrenheit (°F)"),
+        ("gallons-us", "Gallons (US)"),
+        ("gallons-uk", "Gallons (UK)"),
+        ("cpu", "CPU"),
+        ("plus-minus", "Plus / minus"),
+        ("voltage-12v", "Voltage (12 V)"),
+        ("voltage-5v", "Voltage (5 V)"),
+        ("0.5s", "Every 0.5 seconds"),
+        ("1s", "Every second"),
+        ("5s", "Every 5 seconds"),
+        ("10s", "Every 10 seconds"),
+        ("30s", "Every 30 seconds"),
+        ("1min", "Every minute"),
+        ("5min", "Every 5 minutes"),
+        ("10min", "Every 10 minutes"),
+    ];
+    if let Some(f) = fixed.iter().find(|f| f.0 == v) {
+        return f.1.to_string();
+    }
+    let words = v.replace('-', " ").replace("temp", "temperature");
+    let mut c = words.chars();
+    c.next()
+        .map(|first| first.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// number is a "10 s" setting's number, if it's one the plugin takes.
+fn seconds(v: &str) -> Option<f64> {
+    parts::number(v.trim_end().trim_end_matches('s')).filter(|n| (3.0..=300.0).contains(n))
+}
+
+impl Display {
+    pub fn new(leakshield: bool) -> Self {
+        Display {
+            leakshield,
+            data: None,
+            failed: None,
+            reading: false,
+            edits: Edits::new(),
+            sending: None,
+            turn: 0,
+            page: 1,
+            screen: None,
+            looking: false,
+            renaming: None,
+        }
+    }
+
+    pub fn device(&self) -> &'static str {
+        if self.leakshield {
+            "leakshield"
+        } else {
+            "d5next"
+        }
+    }
+
+    /// open reads the device again; discard drops what isn't sent yet.
+    pub fn open(&mut self, discard: bool) -> Vec<Do> {
+        if discard {
+            self.edits.clear();
+            self.renaming = None;
+        }
+        if self.reading {
+            return vec![];
+        }
+        self.reading = true;
+        vec![Do::Read]
+    }
+
+    /// look keeps the picture up to date while the tab is open.
+    pub fn look(&mut self, page: usize) -> Vec<Do> {
+        if !self.leakshield || self.data.is_none() || (self.looking && page == 0) {
+            return vec![];
+        }
+        self.looking = true;
+        vec![Do::Look(page)]
+    }
+
+    fn on_device(&self, page: usize, name: &str) -> &str {
+        let Some(d) = &self.data else { return "" };
+        if page == 0 {
+            let s = d.settings.iter().find(|s| s.name == name);
+            return s.map_or("", |s| &s.value);
+        }
+        d.pages
+            .get(page - 1)
+            .and_then(|p| p.get(name))
+            .map_or("", String::as_str)
+    }
+
+    /// value is a setting as it's shown: changed here, or as the device has it.
+    fn value(&self, page: usize, name: &str) -> &str {
+        let key = (page, name.to_string());
+        self.edits
+            .get(&key)
+            .or_else(|| self.sending.as_ref()?.get(&key))
+            .map_or_else(|| self.on_device(page, name), String::as_str)
+    }
+
+    fn sendable(&self, (page, name): &(usize, String), v: &str) -> bool {
+        name != "page-time"
+            || (seconds(v).is_some() && seconds(v) != seconds(self.on_device(*page, name)))
+    }
+
+    /// waiting: there are changes the device doesn't have yet.
+    pub fn waiting(&self) -> bool {
+        self.sending.is_some() || self.edits.iter().any(|(k, v)| self.sendable(k, v))
+    }
+
+    /// send sends the changes a page at a time.
+    pub fn send(&mut self) -> Vec<Do> {
+        if self.sending.is_some() {
+            return vec![];
+        }
+        let first = self.edits.iter().find(|(k, v)| self.sendable(k, v));
+        let Some(page) = first.map(|(k, _)| k.0) else {
+            return vec![];
+        };
+        let now: Edits = self
+            .edits
+            .iter()
+            .filter(|(k, v)| k.0 == page && self.sendable(k, v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.edits.retain(|k, _| !now.contains_key(k));
+        // Sources first: some take the decimals away, which a change of those has to survive.
+        let mut list: Vec<_> = now.iter().map(|(k, v)| (&k.1, v)).collect();
+        list.sort_by_key(|(n, _)| !n.starts_with("source"));
+        let changes = list.iter().map(|(n, v)| format!("{n}={v}")).collect();
+        self.sending = Some(now);
+        vec![Do::Send(page, changes)]
+    }
+
+    fn took(&mut self, mut d: Data) {
+        if let Some(old) = self.data.take()
+            && d.texts.is_empty()
+        {
+            d.texts = old.texts;
+            d.icons = old.icons;
+        }
+        self.data = Some(d);
+        self.failed = None;
+    }
+
+    pub fn update(&mut self, m: Msg) -> Vec<Do> {
+        match m {
+            Msg::Read(r) => {
+                self.reading = false;
+                match r {
+                    Ok(d) => {
+                        self.took(d);
+                        return self.look(0);
+                    }
+                    Err(e) => {
+                        self.data = None;
+                        self.failed = Some(e);
+                    }
+                }
+            }
+            Msg::Set(page, name, v) => {
+                self.edits.insert((page, name), v);
+                self.turn += 1;
+                return vec![Do::Say("Applying in a moment…".into()), Do::Wait(self.turn)];
+            }
+            Msg::Due(turn) => {
+                if turn == self.turn {
+                    let out = self.send();
+                    if out.is_empty() && self.sending.is_none() && !self.edits.is_empty() {
+                        return vec![Do::Say(String::new())]; // only a value that can't be sent
+                    }
+                    return out;
+                }
+            }
+            Msg::Sent(r) => {
+                let sent = self.sending.take().unwrap_or_default();
+                match r {
+                    Ok(d) => {
+                        self.took(d);
+                        let mut out = self.send();
+                        if out.is_empty() {
+                            let at = chrono::Local::now().format("%H:%M:%S");
+                            out.push(Do::Say(format!("Applied {at}.")));
+                            let page = sent.keys().next().map_or(0, |k| k.0);
+                            out.extend(self.look(page));
+                        }
+                        return out;
+                    }
+                    Err(e) => {
+                        // Kept, so the next change (or closing) tries them again.
+                        for (k, v) in sent {
+                            self.edits.entry(k).or_insert(v);
+                        }
+                        return vec![Do::Fail(format!("Not applied to the display: {e}"))];
+                    }
+                }
+            }
+            Msg::Page(n) => {
+                self.page = n;
+                self.renaming = None;
+                return self.look(n);
+            }
+            Msg::Screen(r) => {
+                self.looking = false;
+                self.screen = r.ok();
+            }
+            Msg::Rename(name) => {
+                self.renaming = name.map(|n| {
+                    let now = self.text_of(&n);
+                    (n, now)
+                });
+            }
+            Msg::Typed(s) => {
+                if let Some((_, t)) = &mut self.renaming {
+                    *t = s;
+                }
+            }
+            Msg::SaveName => {
+                if let Some((n, t)) = self.renaming.take()
+                    && name_problem(&t).is_none()
+                    && t != self.text_of(&n)
+                {
+                    return vec![Do::Name(n, t)];
+                }
+            }
+            Msg::Renamed(r) => match r {
+                Ok(d) => {
+                    self.took(d);
+                    let mut out = vec![Do::Say("Text renamed.".into())];
+                    out.extend(self.look(self.page));
+                    return out;
+                }
+                Err(e) => return vec![Do::Fail(format!("Text not renamed: {e}"))],
+            },
+        }
+        vec![]
+    }
+
+    fn text_of(&self, name: &str) -> String {
+        let texts = self.data.iter().flat_map(|d| &d.texts);
+        texts
+            .filter(|t| t.name == name)
+            .map(|t| t.text.clone())
+            .next()
+            .unwrap_or_else(|| spoken(name))
+    }
+
+    // --- The view
+
+    pub fn view(&self) -> Element<'_, Msg> {
+        let Some(d) = &self.data else {
+            return boxed(match &self.failed {
+                Some(e) => text(e).style(parts::error),
+                None => note("Reading the display's settings…"),
+            });
+        };
+        if self.leakshield {
+            self.leakshield(d)
+        } else {
+            self.d5next(d)
+        }
+    }
+
+    /// whole is the settings of the whole display: the lists and the switches.
+    fn whole<'a>(&'a self, d: &'a Data) -> (Vec<Element<'a, Msg>>, Vec<Element<'a, Msg>>) {
+        let (mut lists, mut switches) = (vec![], vec![]);
+        for s in &d.settings {
+            let Some((_, label)) = LABELS.iter().find(|l| l.0 == s.name) else {
+                continue;
+            };
+            if s.name == "page-time" {
+                lists.push(line(*label, self.page_time()));
+            } else if s.choices.iter().any(|c| c == "on") {
+                // As in aquasuite, inverting by hand needs the automatic off.
+                let free = s.name != "invert" || self.value(0, "auto-invert") == "off";
+                switches.push(self.switch(0, &s.name, label, free));
+            } else {
+                lists.push(line(*label, self.list(0, &s.name, &s.choices)));
+            }
+        }
+        (lists, switches)
+    }
+
+    fn page_time(&self) -> Element<'_, Msg> {
+        let v = self.value(0, "page-time");
+        let shown = v.strip_suffix(" s").unwrap_or(v);
+        let input = text_input("", shown)
+            .width(64)
+            .on_input(|s| Msg::Set(0, "page-time".into(), s));
+        let hint = if seconds(v).is_some() {
+            note("seconds")
+        } else {
+            text("3 to 300 seconds").style(parts::error)
+        };
+        row![input, hint].spacing(8).align_y(Center).into()
+    }
+
+    fn switch<'a>(
+        &'a self,
+        page: usize,
+        name: &str,
+        label: &'a str,
+        free: bool,
+    ) -> Element<'a, Msg> {
+        let name = name.to_string();
+        let on = self.value(page, &name) == "on";
+        let to = move |on: bool| {
+            let v = if on { "on" } else { "off" };
+            Msg::Set(page, name.clone(), v.into())
+        };
+        let label = if free { text(label) } else { note(label) };
+        row![toggler(on).on_toggle_maybe(free.then_some(to)), label]
+            .spacing(8)
+            .align_y(Center)
+            .into()
+    }
+
+    fn list<'a>(&'a self, page: usize, name: &str, values: &[String]) -> Element<'a, Msg> {
+        let all = values.iter().map(|v| Choice {
+            value: v.clone(),
+            label: spoken(v),
+        });
+        self.choose(page, name, all.collect())
+    }
+
+    fn choose<'a>(&'a self, page: usize, name: &str, all: Vec<Choice>) -> Element<'a, Msg> {
+        let now = self.value(page, name);
+        let chosen = all.iter().find(|c| c.value == now).cloned();
+        let name = name.to_string();
+        // One this version doesn't know shows as the plugin calls it.
+        pick_list(all, chosen, move |c: Choice| {
+            Msg::Set(page, name.clone(), c.value)
+        })
+        .placeholder(now)
+        .width(Fill)
+        .into()
+    }
+
+    fn d5next<'a>(&'a self, d: &'a Data) -> Element<'a, Msg> {
+        let (lists, switches) = self.whole(d);
+        let settings = column![
+            text("Display settings").size(14),
+            row![
+                Column::with_children(lists).spacing(10).width(Fill),
+                Column::with_children(switches).spacing(12).width(Fill),
+            ]
+            .spacing(32),
+        ]
+        .spacing(12);
+
+        let interval: &[String] = d
+            .settings
+            .iter()
+            .find(|s| s.name == "chart1-interval")
+            .map_or(&[], |s| &s.choices);
+        let charts = (1..=4).map(|n| {
+            column![
+                text(format!("Chart {n}")),
+                self.list(0, &format!("chart{n}-source"), &d.sources),
+                self.list(0, &format!("chart{n}-interval"), interval),
+            ]
+            .spacing(8)
+            .width(Fill)
+            .into()
+        });
+        let charts = column![
+            text("Charts").size(14),
+            Row::with_children(charts).spacing(16)
+        ]
+        .spacing(12);
+
+        let mut pages = Row::new().spacing(16);
+        for part in D5_PAGES.chunks(6) {
+            let switches = part
+                .iter()
+                .map(|(name, label)| self.switch(0, &format!("page-{name}"), label, true));
+            pages = pages.push(Column::with_children(switches).spacing(10).width(Fill));
+        }
+        let mut pages = column![text("Pages shown").size(14), pages].spacing(12);
+        if D5_PAGES
+            .iter()
+            .all(|(n, _)| self.value(0, &format!("page-{n}")) != "on")
+        {
+            pages = pages.push(text("No page is shown.").style(parts::error));
+        }
+        column![boxed(settings), boxed(charts), boxed(pages)]
+            .spacing(12)
+            .into()
+    }
+
+    fn leakshield<'a>(&'a self, d: &'a Data) -> Element<'a, Msg> {
+        let (lists, switches) = self.whole(d);
+        let settings = column![text("Display settings").size(14)]
+            .push(Column::with_children(lists).spacing(10))
+            .push(Column::with_children(switches).spacing(12))
+            .spacing(14);
+        let live: Element<Msg> = match &self.screen {
+            Some(s) => column![
+                canvases::picture(&s.picture, 3.0, true),
+                note(format!("Page {} is on the display now.", s.page)),
+            ]
+            .spacing(8)
+            .into(),
+            None => container(note("The picture on the display isn't known right now."))
+                .center_x(384)
+                .center_y(192)
+                .into(),
+        };
+        let live = column![text("On the display").size(14), live].spacing(12);
+
+        let tiles = (1..=d.pages.len()).map(|n| self.tile(d, n));
+        let tiles: Vec<Element<Msg>> = tiles.collect();
+        let mut rows = Column::new().spacing(8);
+        let mut line = Row::new().spacing(8);
+        for (i, t) in tiles.into_iter().enumerate() {
+            line = line.push(t);
+            if i % 5 == 4 {
+                rows = rows.push(line);
+                line = Row::new().spacing(8);
+            }
+        }
+        let pages = column![text("Display pages").size(14), rows].spacing(12);
+        column![
+            row![
+                container(boxed(settings)).width(FillPortion(1)),
+                container(boxed(live)).width(iced::Shrink),
+            ]
+            .spacing(12),
+            boxed(pages),
+            boxed(self.page(d)),
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    fn template<'a>(&self, d: &'a Data, page: usize) -> Option<&'a Template> {
+        let now = self.value(page, "template");
+        d.templates.iter().find(|t| t.name == now)
+    }
+
+    fn tile<'a>(&'a self, d: &'a Data, n: usize) -> Element<'a, Msg> {
+        let label = self.template(d, n).map_or("Unknown", |t| &t.label);
+        let when = match (self.value(n, "normal"), self.value(n, "standby")) {
+            ("on", "on") => "Always shown",
+            ("on", _) => "Not in standby",
+            (_, "on") => "Only in standby",
+            _ => "Not shown",
+        };
+        let chosen = n == self.page;
+        button(column![text(format!("{n}  {label}")), note(when)].spacing(4))
+            .width(Fill)
+            .padding([8, 10])
+            .style(move |t, s| parts::choice_style(t, s, chosen))
+            .on_press(Msg::Page(n))
+            .into()
+    }
+
+    /// page is the chosen page's settings, as far as its template shows them.
+    fn page<'a>(&'a self, d: &'a Data) -> Element<'a, Msg> {
+        let n = self.page;
+        let templates = d.templates.iter().map(|t| Choice {
+            value: t.name.clone(),
+            label: t.label.clone(),
+        });
+        let head = row![
+            text(format!("Page {n}")).size(14).width(80),
+            container(line(
+                "Template",
+                self.choose(n, "template", templates.collect())
+            ))
+            .width(Fill),
+            self.switch(n, "normal", "In normal operation", true),
+            self.switch(n, "standby", "In standby", true),
+        ]
+        .spacing(20)
+        .align_y(Center);
+        let mut c = column![head].spacing(14);
+        let Some(t) = self.template(d, n) else {
+            return c.into();
+        };
+
+        let (mut left, mut right) = (Column::new().spacing(10), Column::new().spacing(10));
+        let numbered = |what: &str, i: usize, of: usize| {
+            if of > 1 {
+                format!("{what} {i}")
+            } else {
+                what.to_string()
+            }
+        };
+        let none = || Choice {
+            value: "none".into(),
+            label: "None".into(),
+        };
+        for i in 1..=t.texts {
+            left = left.push(line(
+                numbered("Text", i, t.texts),
+                self.text_row(d, n, i, none()),
+            ));
+        }
+        for i in 1..=t.icons {
+            let name = format!("icon{i}");
+            let icons = d.icons.iter().map(|c| Choice {
+                value: c.name.clone(),
+                label: spoken(&c.name),
+            });
+            let list = self.choose(n, &name, icons.chain([none()]).collect());
+            let now = self.value(n, &name);
+            let shown: Element<Msg> = match d.icons.iter().find(|c| c.name == now) {
+                Some(c) => canvases::picture(&c.picture, 1.0, false),
+                None => space().width(23).into(),
+            };
+            left = left.push(line(
+                numbered("Icon", i, t.icons),
+                row![list, shown].spacing(10).align_y(Center),
+            ));
+        }
+        for i in 1..=t.sources {
+            let sources = d.sources.iter().map(|s| Choice {
+                value: s.clone(),
+                label: spoken(s),
+            });
+            let list = self.choose(n, &format!("source{i}"), sources.chain([none()]).collect());
+            let places = ["0", "1", "2"].map(|p| Choice {
+                value: p.into(),
+                label: match p {
+                    "0" => "Whole numbers".into(),
+                    "1" => "1 decimal".into(),
+                    _ => format!("{p} decimals"),
+                },
+            });
+            let decimals = self.choose(n, &format!("decimals{i}"), places.to_vec());
+            right = right.push(line(
+                numbered("Data source", i, t.sources),
+                row![
+                    container(list).width(FillPortion(3)),
+                    container(decimals).width(FillPortion(2))
+                ]
+                .spacing(8),
+            ));
+        }
+        if t.texts + t.icons + t.sources == 0 {
+            c = c.push(note("This template has nothing to set."));
+        } else {
+            c = c.push(row![left.width(Fill), right.width(Fill)].spacing(24));
+        }
+        if t.limits {
+            c = c.push(note(
+                "The ends of the bars can't be set here yet: how the LEAKSHIELD stores them isn't \
+                 known for certain.",
+            ));
+        }
+        c.into()
+    }
+
+    /// text_row chooses a text and renames it: the LEAKSHIELD has 40, shared by all pages.
+    fn text_row<'a>(
+        &'a self,
+        d: &'a Data,
+        page: usize,
+        i: usize,
+        none: Choice,
+    ) -> Element<'a, Msg> {
+        let name = format!("text{i}");
+        let now = self.value(page, &name);
+        if let Some((_, typed)) = self.renaming.as_ref().filter(|r| r.0 == now) {
+            let problem = name_problem(typed);
+            let ready = problem.is_none().then_some(Msg::SaveName);
+            let input = text_input("", typed)
+                .on_input(Msg::Typed)
+                .on_submit_maybe(ready.clone());
+            let mut c = column![
+                row![
+                    input,
+                    button("Save").on_press_maybe(ready),
+                    button("Cancel")
+                        .style(button::secondary)
+                        .on_press(Msg::Rename(None)),
+                ]
+                .spacing(8)
+                .align_y(Center),
+            ]
+            .spacing(6);
+            c = c.push(match problem {
+                Some(p) => text(p).style(parts::error),
+                None => note("Changes this text on every page that shows it."),
+            });
+            return c.into();
+        }
+        let texts = d.texts.iter().map(|t| {
+            let usual = spoken(&t.name);
+            // Two of them read "Sensor" and a renamed one can read like another.
+            let same = d.texts.iter().filter(|o| o.text == t.text).count() > 1;
+            Choice {
+                value: t.name.clone(),
+                label: if same {
+                    format!("{} ({usual})", t.text)
+                } else {
+                    t.text.clone()
+                },
+            }
+        });
+        let list = self.choose(page, &name, texts.chain([none]).collect());
+        let known = d.texts.iter().any(|t| t.name == now);
+        let rename = button("Rename")
+            .style(button::secondary)
+            .on_press_maybe(known.then(|| Msg::Rename(Some(now.to_string()))));
+        row![list, rename].spacing(8).align_y(Center).into()
+    }
+}
+
+/// name_problem says why a text can't be renamed to this (LSTextMax and lsPutText in the plugin).
+fn name_problem(t: &str) -> Option<&'static str> {
+    if t.is_empty() || t.len() > 23 {
+        Some("1 to 23 characters")
+    } else if !t.bytes().all(|c| (b' '..=b'~').contains(&c)) {
+        Some("Only plain English letters, digits and signs")
+    } else {
+        None
+    }
+}
+
+/// line is a setting's name with its control, the controls in line below each other.
+fn line<'a>(
+    name: impl text::IntoFragment<'a>,
+    control: impl Into<Element<'a, Msg>>,
+) -> Element<'a, Msg> {
+    row![text(name).width(140), container(control).width(Fill)]
+        .spacing(8)
+        .align_y(Center)
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data(json: &str) -> Data {
+        serde_json::from_str(json).unwrap()
+    }
+    fn answer(rotate: &str, time: &str) -> Data {
+        data(&format!(
+            r#"{{"settings":[{{"name":"rotate","value":"{rotate}","choices":["on","off"]}},{{"name":"page-time","value":"{time}"}}],
+            "pages":[{{"template":"chart","source1":"flow"}},{{"template":"logo"}}],"sources":["flow"]}}"#
+        ))
+    }
+    fn ls() -> Display {
+        let mut d = Display::new(true);
+        assert_eq!(d.open(false), [Do::Read]);
+        assert!(d.open(false).is_empty(), "read twice at once");
+        let mut first = answer("off", "10 s");
+        first.texts.push(Label {
+            name: "flow".into(),
+            text: "Water".into(),
+        });
+        assert_eq!(d.update(Msg::Read(Ok(first))), [Do::Look(0)]);
+        d
+    }
+    fn set(d: &mut Display, page: usize, name: &str, v: &str) -> u64 {
+        d.update(Msg::Set(page, name.into(), v.into()));
+        d.turn
+    }
+
+    #[test]
+    fn sends_after_the_last_change_a_page_at_a_time() {
+        let mut d = ls();
+        let early = set(&mut d, 0, "rotate", "on");
+        set(&mut d, 1, "decimals1", "2");
+        let last = set(&mut d, 1, "source1", "pressure");
+        assert!(d.update(Msg::Due(early)).is_empty());
+        assert_eq!(
+            d.update(Msg::Due(last)),
+            [Do::Send(0, vec!["rotate=on".into()])]
+        );
+        assert_eq!(d.value(0, "rotate"), "on", "shown while it's sent");
+        let then = d.update(Msg::Sent(Ok(answer("on", "10 s"))));
+        assert_eq!(
+            then,
+            [Do::Send(
+                1,
+                vec!["source1=pressure".into(), "decimals1=2".into()]
+            )]
+        );
+        d.update(Msg::Screen(Err("busy".into())));
+        let done = d.update(Msg::Sent(Ok(answer("on", "10 s"))));
+        assert_eq!(done[1], Do::Look(1));
+        assert!(!d.waiting());
+        assert_eq!(
+            d.text_of("flow"),
+            "Water",
+            "an answer without texts keeps them"
+        );
+    }
+
+    #[test]
+    fn a_failed_change_is_tried_again() {
+        let mut d = ls();
+        let t = set(&mut d, 0, "rotate", "on");
+        d.update(Msg::Due(t));
+        assert!(matches!(
+            d.update(Msg::Sent(Err("off the bus".into())))[..],
+            [Do::Fail(_)]
+        ));
+        assert!(d.waiting());
+        assert_eq!(d.send(), [Do::Send(0, vec!["rotate=on".into()])]);
+    }
+
+    #[test]
+    fn a_bad_time_is_not_sent() {
+        let mut d = ls();
+        for bad in ["", "2", "301", "x"] {
+            let t = set(&mut d, 0, "page-time", bad);
+            assert_eq!(d.update(Msg::Due(t)), [Do::Say(String::new())], "{bad}");
+            assert!(!d.waiting());
+        }
+        let t = set(&mut d, 0, "page-time", "10");
+        assert_eq!(d.update(Msg::Due(t)), [Do::Say(String::new())], "as it was");
+        let t = set(&mut d, 0, "page-time", "12.5");
+        assert_eq!(
+            d.update(Msg::Due(t)),
+            [Do::Send(0, vec!["page-time=12.5".into()])]
+        );
+    }
+
+    #[test]
+    fn renames_a_text() {
+        let mut d = ls();
+        let mut to = |name: &str| {
+            d.update(Msg::Rename(Some("flow".into())));
+            d.update(Msg::Typed(name.into()));
+            d.update(Msg::SaveName)
+        };
+        for bad in ["", "Durchfluß", "123456789012345678901234", "Water"] {
+            assert!(to(bad).is_empty(), "{bad}");
+        }
+        assert_eq!(to("Flow 1"), [Do::Name("flow".into(), "Flow 1".into())]);
+    }
+
+    #[test]
+    fn values_read_well() {
+        for (v, want) in [
+            ("fill-level", "Fill level"),
+            ("water-temp", "Water temperature"),
+            ("sensor-12", "Sensor 12"),
+            ("cpu", "CPU"),
+        ] {
+            assert_eq!(spoken(v), want);
+        }
+    }
+}

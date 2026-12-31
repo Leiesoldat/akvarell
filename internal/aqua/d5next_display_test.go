@@ -26,12 +26,24 @@ func TestD5DisplayWrites(t *testing.T) {
 		}
 		k, h, _ := strings.Cut(line, " ")
 		b, err := hex.DecodeString(h)
-		if err != nil || len(b) != 38 {
+		if err != nil || len(b) != 41 {
 			t.Fatalf("bad line %q", line)
 		}
 		cfg := make([]byte, d5nLen)
 		copy(cfg, b)
 		n++
+		if n == 1 {
+			// As in aquasuite's screenshots of the same day.
+			for name, want := range map[string]string{"page-time": "10 s", "temperature-unit": "c", "flow-unit": "liters",
+				"chart1-source": "water-temp", "chart2-source": "flow", "chart3-source": "fan-speed", "chart4-source": "pump-speed",
+				"chart1-interval": "1s", "chart2-interval": "1s", "chart3-interval": "1s", "chart4-interval": "1s"} {
+				for _, s := range D5DisplaySettings {
+					if s.Name == name && s.Get(cfg) != want {
+						t.Errorf("%s is %s, want %s", name, s.Get(cfg), want)
+					}
+				}
+			}
+		}
 		if k == last {
 			ch := lsDisplayChanges(prev, cfg, D5DisplaySettings)
 			steps = append(steps, strings.Join(ch, " "))
@@ -75,7 +87,7 @@ func TestD5DisplayLeavesThePump(t *testing.T) {
 	}
 	was[0x97] = 0x99
 	for i := 1; i < offCRC; i++ {
-		if f.cfg[i] != was[i] && i != d5OffDispBright && i != d5OffCharts+9 && i != d5OffPages+2 {
+		if f.cfg[i] != was[i] && i != d5OffDispBright && i != d5OffCharts+12 && i != d5OffPages+2 {
 			t.Errorf("byte %d: %02x, was %02x", i, f.cfg[i], was[i])
 		}
 	}
@@ -91,7 +103,7 @@ func TestD5DisplayLeavesThePump(t *testing.T) {
 	if _, err := d.RestoreDisplay(saved); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(f.cfg[38:offCRC], now[38:offCRC]) || f.cfg[d5OffDispBright] != saved[d5OffDispBright] {
+	if !bytes.Equal(f.cfg[41:offCRC], now[41:offCRC]) || f.cfg[d5OffDispBright] != saved[d5OffDispBright] {
 		t.Error("the restore changed more or less than the display")
 	}
 }

@@ -358,6 +358,19 @@ pub async fn alarms(changes: Vec<String>) -> Result<Vec<crate::alarms::Item>, St
     .await
 }
 
+/// display sends one of the Display tabs' requests; `part` is what's wanted of the answer.
+pub async fn display<T: serde::de::DeserializeOwned + Send + 'static>(
+    req: Value,
+    part: &'static str,
+) -> Result<T, String> {
+    background(move || {
+        let mut v = call(&socket_path(), &req, Duration::from_secs(10))?;
+        serde_json::from_value(v[part].take())
+            .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
+    })
+    .await
+}
+
 /// backup sends one of the Backups tab's requests. The devices are read and written for it.
 pub async fn backup(op: Value) -> Result<Box<crate::backups::Reply>, String> {
     background(move || {

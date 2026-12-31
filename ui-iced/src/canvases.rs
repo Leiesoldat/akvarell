@@ -924,3 +924,99 @@ pub fn curve<'a, M: 'a>(points: [i64; 6], send: fn(usize, i64) -> M) -> Element<
         .height(170)
         .into()
 }
+
+// --- Pictures from the LEAKSHIELD's display
+
+/// A black and white picture (uiPicture in the plugin): rows from the top, each starting on a new
+/// byte, the leftmost pixel in the highest bit.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    /// Hex.
+    pub pixels: String,
+}
+
+impl Picture {
+    /// runs are the lit pixels, side by side ones together: x, y and how many.
+    fn runs(&self) -> Vec<(usize, usize, usize)> {
+        let nibble = |i: usize| {
+            let c = self.pixels.as_bytes().get(i).copied().unwrap_or(b'0');
+            (c as char).to_digit(16).unwrap_or(0)
+        };
+        let row = self.w.div_ceil(8) * 2;
+        let mut out: Vec<(usize, usize, usize)> = vec![];
+        for y in 0..self.h {
+            for x in (0..self.w).filter(|x| nibble(y * row + x / 4) & (8 >> (x % 4)) != 0) {
+                match out.last_mut() {
+                    Some((from, at, n)) if *at == y && *from + *n == x => *n += 1,
+                    _ => out.push((x, y, 1)),
+                }
+            }
+        }
+        out
+    }
+}
+
+struct Bitmap {
+    runs: Vec<(usize, usize, usize)>,
+    scale: f32,
+    /// White on black, as on the display; otherwise in the text's color on nothing.
+    screen: bool,
+}
+
+impl<M> Program<M> for Bitmap {
+    type State = ();
+    fn draw(&self, _: &(), r: &Renderer, t: &Theme, b: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(r, b.size());
+        let color = if self.screen {
+            f.fill_rectangle(Point::ORIGIN, b.size(), Color::BLACK);
+            Color::WHITE
+        } else {
+            t.palette().text
+        };
+        let s = self.scale;
+        for &(x, y, n) in &self.runs {
+            f.fill_rectangle(
+                Point::new(x as f32 * s, y as f32 * s),
+                Size::new(n as f32 * s, s),
+                color,
+            );
+        }
+        vec![f.into_geometry()]
+    }
+}
+
+pub fn picture<'a, M: 'a>(p: &Picture, scale: f32, screen: bool) -> Element<'a, M> {
+    let size = (p.w as f32 * scale, p.h as f32 * scale);
+    let runs = p.runs();
+    Canvas::new(Bitmap {
+        runs,
+        scale,
+        screen,
+    })
+    .width(size.0)
+    .height(size.1)
+    .into()
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn runs_of_lit_pixels() {
+        let p = Picture {
+            w: 10,
+            h: 2,
+            pixels: "01c08040".into(),
+        };
+        assert_eq!(p.runs(), [(7, 0, 3), (0, 1, 1), (9, 1, 1)]);
+        let short = Picture {
+            w: 128,
+            h: 64,
+            pixels: "f".into(),
+        };
+        assert_eq!(short.runs(), [(0, 0, 4)]);
+    }
+}

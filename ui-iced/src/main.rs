@@ -5,6 +5,7 @@ mod backups;
 mod canvases;
 mod color;
 mod desktop;
+mod display;
 mod farbwerk;
 mod parts;
 mod plugin;
@@ -22,6 +23,7 @@ use iced::widget::{
 use iced::{
     Center, Color, Element, Event, Fill, Size, Subscription, Task, Theme, event, mouse, window,
 };
+use serde_json::json;
 use softsensors::Device;
 use std::time::{Duration, Instant};
 
@@ -74,9 +76,20 @@ const TABS: [(Tab, &str); 4] = [
     (Tab::Farbwerk, "Farbwerk"),
     (Tab::Backups, "Backups"),
 ];
-const D5_TABS: [(usize, &str); 3] = [(0, "Pump ring"), (1, "RGBpx LED"), (2, "Software sensors")];
-const LS_TABS: [(usize, &str); 2] = [(0, "Lighting"), (LS_ALARMS, "Alarms")];
+const D5_TABS: [(usize, &str); 4] = [
+    (0, "Pump ring"),
+    (1, "RGBpx LED"),
+    (D5_DISPLAY, "Display"),
+    (2, "Software sensors"),
+];
+const D5_DISPLAY: usize = 3;
+const LS_TABS: [(usize, &str); 3] = [
+    (0, "Lighting"),
+    (LS_DISPLAY, "Display"),
+    (LS_ALARMS, "Alarms"),
+];
 const LS_ALARMS: usize = 1;
+const LS_DISPLAY: usize = 2;
 const FW_TABS: [(usize, &str); 5] = [
     (0, "RGB Output 1"),
     (1, "RGB Output 2"),
@@ -113,6 +126,8 @@ struct App {
     farbwerk: Option<farbwerk::Outputs>,
     backups: backups::Backups,
     alarms: alarms::Alarms,
+    /// The D5 Next's and the LEAKSHIELD's.
+    displays: [display::Display; 2],
     start: Instant,
     now: Instant,
     tab: Tab,
@@ -165,6 +180,7 @@ enum Msg {
     Light(Output, parts::Msg),
     Backups(backups::Msg),
     Alarms(alarms::Msg),
+    Screen(usize, display::Msg),
     /// Of the device output n is on.
     Strips(usize, bool),
     /// None: not set here.
@@ -195,6 +211,7 @@ impl App {
             farbwerk: None,
             backups: backups::Backups::default(),
             alarms: alarms::Alarms::default(),
+            displays: [false, true].map(display::Display::new),
             start: Instant::now(),
             now: Instant::now(),
             tab: Tab::D5Next,
@@ -289,6 +306,75 @@ impl App {
                 Msg::Alarms(alarms::Msg::Applied(r))
             }),
         }
+    }
+
+    /// display does what a display's tab asks for: 0 the D5 Next's, 1 the LEAKSHIELD's.
+    fn display_do(&mut self, i: usize, all: Vec<display::Do>) -> Task<Msg> {
+        use display::{Do, Msg as M};
+        let device = self.displays[i].device();
+        let ask = |extra: serde_json::Value| {
+            let mut req = json!({"op": "display", "device": device});
+            if let (Some(r), serde_json::Value::Object(e)) = (req.as_object_mut(), extra) {
+                r.extend(e);
+            }
+            req
+        };
+        let mut then = vec![];
+        for d in all {
+            then.push(match d {
+                Do::Say(s) => {
+                    self.say(s);
+                    continue;
+                }
+                Do::Fail(s) => {
+                    self.fail(s);
+                    continue;
+                }
+                Do::Read => Task::perform(plugin::display(ask(json!({})), "display"), move |r| {
+                    Msg::Screen(i, M::Read(r))
+                }),
+                Do::Wait(turn) => Task::perform(tokio::time::sleep(APPLY_DELAY), move |_| {
+                    Msg::Screen(i, M::Due(turn))
+                }),
+                Do::Send(page, changes) => {
+                    let req = ask(json!({"page": page, "changes": changes}));
+                    Task::perform(plugin::display(req, "display"), move |r| {
+                        Msg::Screen(i, M::Sent(r))
+                    })
+                }
+                Do::Look(page) => {
+                    let req = ask(json!({"op": "display_screen", "page": page}));
+                    Task::perform(plugin::display(req, "screen"), move |r| {
+                        Msg::Screen(i, M::Screen(r))
+                    })
+                }
+                Do::Name(name, text) => {
+                    let req = ask(json!({"op": "display_text", "name": name, "text": text}));
+                    Task::perform(plugin::display(req, "display"), move |r| {
+                        Msg::Screen(i, M::Renamed(r))
+                    })
+                }
+            });
+        }
+        Task::batch(then)
+    }
+
+    /// display_shown is the display whose tab is open.
+    fn display_shown(&self) -> Option<usize> {
+        match self.tab {
+            Tab::D5Next if self.d5_tab == D5_DISPLAY => Some(0),
+            Tab::Leakshield if self.ls_tab == LS_DISPLAY => Some(1),
+            _ => None,
+        }
+    }
+
+    /// read_device reads what isn't in the refreshed state again, for the tab that's open.
+    fn read_device(&mut self, discard: bool) -> Task<Msg> {
+        if let Some(i) = self.display_shown() {
+            let ask = self.displays[i].open(discard);
+            return self.display_do(i, ask);
+        }
+        self.read_alarms()
     }
 
     fn alarms_shown(&self) -> bool {
@@ -455,18 +541,33 @@ impl App {
                     let ask = self.backups.refresh();
                     then = self.backup(ask);
                 }
-                return Task::batch([self.edit(edits), then, self.read_alarms()]);
+                return Task::batch([self.edit(edits), then, self.read_device(false)]);
             }
             Msg::ShowLs(i) => {
                 let edits = self.typed();
                 self.ls_tab = i;
-                return Task::batch([self.edit(edits), self.read_alarms()]);
+                return Task::batch([self.edit(edits), self.read_device(false)]);
             }
             Msg::Alarms(m) => return self.alarms(m),
+            Msg::Screen(i, m) => {
+                let sent = matches!(m, display::Msg::Sent(_));
+                let ask = self.displays[i].update(m);
+                let failed = ask.iter().any(|d| matches!(d, display::Do::Fail(_)));
+                let then = self.display_do(i, ask);
+                if self.closing && sent {
+                    if failed {
+                        self.closing = false;
+                        self.dialog = Some(Dialog::CloseAnyway);
+                    } else {
+                        return Task::batch([then, Task::done(Msg::CloseRequested)]);
+                    }
+                }
+                return then;
+            }
             Msg::ShowD5(i) => {
                 let edits = self.typed();
                 self.d5_tab = i;
-                return self.edit(edits);
+                return Task::batch([self.edit(edits), self.read_device(false)]);
             }
             Msg::ShowFw(i) => {
                 let edits = self.typed();
@@ -490,7 +591,7 @@ impl App {
                     then = self.backup(ask);
                 }
                 let _ = self.alarms.update(alarms::Msg::Discard);
-                return Task::batch([self.load(), then, self.read_alarms()]);
+                return Task::batch([self.load(), then, self.read_device(true)]);
             }
             Msg::Loaded(turn, r) => {
                 if turn != self.turn {
@@ -505,10 +606,17 @@ impl App {
                 }
             }
             Msg::Refresh => {
+                let mut then = Task::none();
+                if let Some(i) = self.display_shown() {
+                    let ask = self.displays[i].look(0);
+                    then = self.display_do(i, ask);
+                }
                 if !self.refreshing {
                     self.refreshing = true;
-                    return Task::perform(plugin::get(), Msg::Refreshed);
+                    let get = Task::perform(plugin::get(), Msg::Refreshed);
+                    return Task::batch([then, get]);
                 }
+                return then;
             }
             Msg::Refreshed(r) => {
                 self.refreshing = false;
@@ -665,6 +773,12 @@ impl App {
                 // A change made just before closing is saved first.
                 let edits = self.typed();
                 let _ = self.edit(edits); // saved below, not when its timer is due
+                // The displays' are sent first; each answer comes back here while closing.
+                if let Some(i) = self.displays.iter().position(display::Display::waiting) {
+                    self.closing = true;
+                    let ask = self.displays[i].send();
+                    return self.display_do(i, ask);
+                }
                 if self.edits.is_empty() && self.saving.is_none() {
                     return self.close();
                 }
@@ -753,6 +867,10 @@ impl App {
             Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
             Tab::Leakshield if self.ls_tab == LS_ALARMS => {
                 self.alarms.view(st.ls_status.as_ref()).map(Msg::Alarms)
+            }
+            _ if self.display_shown().is_some() => {
+                let i = self.display_shown().unwrap_or_default();
+                self.displays[i].view().map(move |m| Msg::Screen(i, m))
             }
             _ if self.shown().is_some() => self.light_view(st),
             Tab::Backups => self.backups.view().map(Msg::Backups),

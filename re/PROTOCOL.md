@@ -317,7 +317,7 @@ sent, so unlike the LEAKSHIELD's display there's no known way to read back what 
 | 10-13 | pages shown, u32 BE: bits 0-14 the first 15 pages in aquasuite's order, 30 Fan summary, 31 Pump summary |
 | 18 / 19 | brightness / when idle: 0 maximum, 1 medium, 2 low, 3 off (idle only) |
 | 24 | switches as on the LEAKSHIELD (0x01, 0x04, 0x08); 0x10 most likely device keys off, 0x02 most likely "Use touch interface". Rotate is confirmed on hardware (2026-12-30). With 0x02 set the pages keep changing, so it isn't "Disable automatic page change"; that one isn't in the captures and still has to be found |
-| 26-37 | charts 1-4, 3 bytes each: source (0-15, in aquasuite's order: 0 water temperature, 1 flow, 6 fan speed, 12 pump speed), interval u16 BE in 1/10 s (aquasuite's "0.5 seconds" is stored as 1) |
+| 26-40 | charts 1-4, 4 bytes apart (26, 30, 34, 38; the byte between them is 0): +0 source (0-15, in aquasuite's order: 0 water temperature, 1 flow, 6 fan speed, 12 pump speed), +1..2 interval u16 BE in 1/10 s (aquasuite's "0.5 seconds" is stored as 1) |
 
 ## D5 Next effects (decoded 2026-11-27)
 

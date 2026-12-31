@@ -6,6 +6,8 @@ package aqua
 import (
 	"bytes"
 	"fmt"
+	"image"
+	"image/color"
 	"slices"
 	"time"
 )
@@ -14,6 +16,13 @@ const (
 	lsTextLen = 24 // a text's field, zero-padded
 	// LSTextMax is the longest text: one byte is left for the end.
 	LSTextMax = lsTextLen - 1
+)
+
+const (
+	lsOffIcons = 1985
+	// LSIconSize is an icon's width and height: 23 columns of 3 bytes, the lowest bit on top.
+	LSIconSize = 23
+	lsIconLen  = LSIconSize * 3
 )
 
 var lsTexts = configReport{lsTextReport, lsBigReport, lsBigReport - 2}
@@ -54,6 +63,20 @@ func lsTextField(rep []byte, i int) []byte { return rep[1+i*lsTextLen : 1+(i+1)*
 func LSText(rep []byte, i int) string {
 	t, _, _ := bytes.Cut(lsTextField(rep, i), []byte{0})
 	return string(t)
+}
+
+// LSIcon is icon i (by LSIcons) in the report.
+func LSIcon(rep []byte, i int) *image.Gray {
+	b := rep[lsOffIcons+i*lsIconLen:]
+	im := image.NewGray(image.Rect(0, 0, LSIconSize, LSIconSize))
+	for x := range LSIconSize {
+		for y := range LSIconSize {
+			if b[3*x+y/8]>>(y%8)&1 != 0 {
+				im.SetGray(x, y, color.Gray{Y: 255})
+			}
+		}
+	}
+	return im
 }
 
 func lsPutText(rep []byte, i int, text string) error {
