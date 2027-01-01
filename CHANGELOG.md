@@ -6,7 +6,8 @@
 - **The LEAKSHIELD's alarms in the settings window:** its tab now has Lighting and Alarms, with the
   same settings as the plugin page. Apply lists the changes, and your desktop asks for a password
   before they're made. An active alarm shows at the top of every tab.
-- **The displays of the LEAKSHIELD and the D5 Next**, in the settings window: a Display tab for each.
+- **The displays of the LEAKSHIELD and the D5 Next**, in the settings window and on the plugin page: a
+  Display tab for each.
   - LEAKSHIELD: brightness, time per page, rotation and inversion, and its ten pages with their
     templates, texts, icons and data sources. The tab shows the picture that's on the display, and
     texts can be renamed.

@@ -875,7 +875,9 @@ impl App {
             }
             _ if self.display_shown().is_some() => {
                 let i = self.display_shown().unwrap_or_default();
-                self.displays[i].view().map(move |m| Msg::Screen(i, m))
+                self.displays[i]
+                    .view(&st.readings)
+                    .map(move |m| Msg::Screen(i, m))
             }
             _ if self.shown().is_some() => self.light_view(st),
             Tab::Backups => self.backups.view().map(Msg::Backups),

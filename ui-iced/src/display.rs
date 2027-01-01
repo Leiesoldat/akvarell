@@ -1,7 +1,7 @@
 //! The Display tabs of the LEAKSHIELD and the D5 Next. The settings live on the device, not in the
 //! plugin's settings: they're read when the tab opens and, like aquasuite's, a change is written
 //! shortly after the last one.
-use crate::canvases::{self, Picture};
+use crate::canvases::{self, Picture, Sketch};
 use crate::parts::{self, boxed, note};
 use iced::widget::{
     Column, Row, button, column, container, pick_list, row, rule, space, text, text_input, toggler,
@@ -121,6 +121,7 @@ pub enum Do {
     Fail(String),
 }
 
+type Readings = BTreeMap<String, crate::plugin::Reading>;
 type Edits = BTreeMap<(usize, String), String>;
 
 pub struct Display {
@@ -494,7 +495,8 @@ impl Display {
 
     // --- The view
 
-    pub fn view(&self) -> Element<'_, Msg> {
+    /// view needs the live readings for the D5 Next's pages.
+    pub fn view<'a>(&'a self, readings: &'a Readings) -> Element<'a, Msg> {
         let Some(d) = &self.data else {
             return boxed(match &self.failed {
                 Some(e) => text(e).style(parts::error),
@@ -504,7 +506,7 @@ impl Display {
         if self.leakshield {
             self.leakshield(d)
         } else {
-            self.d5next(d)
+            self.d5next(d, readings)
         }
     }
 
@@ -620,7 +622,8 @@ impl Display {
         .into()
     }
 
-    fn d5next<'a>(&'a self, d: &'a Data) -> Element<'a, Msg> {
+    /// As aquasuite's: the whole display, the charts, then a picture of every page.
+    fn d5next<'a>(&'a self, d: &'a Data, readings: &'a Readings) -> Element<'a, Msg> {
         let (lists, switches) = self.whole(d);
         let settings = column![
             text("Display settings").size(14),
@@ -640,10 +643,12 @@ impl Display {
         let charts = (1..=4).map(|n| {
             column![
                 text(format!("Chart {n}")),
+                canvases::sketch(self.sketch(&format!("chart{n}"), readings), false),
                 self.list(0, &format!("chart{n}-source"), &d.sources),
                 self.list(0, &format!("chart{n}-interval"), interval),
             ]
             .spacing(8)
+            .align_x(Center)
             .width(Fill)
             .into()
         });
@@ -653,23 +658,103 @@ impl Display {
         ]
         .spacing(12);
 
-        let mut pages = Row::new().spacing(16);
-        for part in D5_PAGES.chunks(6) {
-            let switches = part
-                .iter()
-                .map(|(name, label)| self.switch(0, &format!("page-{name}"), label, true));
-            pages = pages.push(Column::with_children(switches).spacing(10).width(Fill));
-        }
-        let mut pages = column![text("Pages shown").size(14), pages].spacing(12);
-        if D5_PAGES
-            .iter()
-            .all(|(n, _)| self.value(0, &format!("page-{n}")) != "on")
-        {
-            pages = pages.push(text("No page is shown.").style(parts::error));
+        let shown = |n: &str| self.value(0, &format!("page-{n}")) == "on";
+        let none = D5_PAGES.iter().all(|(n, _)| !shown(n));
+        let hint = if none {
+            text("No page is shown.").style(parts::error)
+        } else {
+            note("Click a page to show or hide it on the D5 Next.")
+        };
+        let mut pages = column![
+            row![text("Pages").size(14), hint]
+                .spacing(16)
+                .align_y(Center)
+        ]
+        .spacing(10);
+        for part in D5_PAGES.chunks(7) {
+            let tiles = part.iter().map(|(name, label)| {
+                let on = shown(name);
+                let to = if on { "off" } else { "on" };
+                let label = if on { text(*label) } else { note(*label) };
+                column![
+                    button(canvases::sketch(self.sketch(name, readings), !on))
+                        .padding(3)
+                        .style(move |t, s| parts::choice_style(t, s, on))
+                        .on_press(Msg::Set(0, format!("page-{name}"), to.into())),
+                    label.size(11),
+                ]
+                .spacing(4)
+                .align_x(Center)
+                .width(134)
+                .into()
+            });
+            pages = pages.push(Row::with_children(tiles).spacing(8));
         }
         column![boxed(settings), boxed(charts), boxed(pages)]
             .spacing(12)
             .into()
+    }
+
+    /// reading is a live value in the units the display is set to. Without a name, or a reading,
+    /// it's the unit alone: the page shows it, but it isn't known here.
+    fn reading(&self, readings: &Readings, name: &str, unit: &str) -> String {
+        let Some(v) = readings.get(name).and_then(|r| r.value) else {
+            return format!("– {unit}");
+        };
+        match name {
+            "water" if self.value(0, "temperature-unit") == "f" => {
+                format!("{:.1} °F", v * 1.8 + 32.0)
+            }
+            "water" => format!("{v:.1} °C"),
+            "flow" => match self.value(0, "flow-unit") {
+                "gallons-us" => format!("{:.1} gal/h", v / 3.785),
+                "gallons-uk" => format!("{:.1} gal/h", v / 4.546),
+                _ => format!("{v:.0} l/h"),
+            },
+            _ => format!("{v:.0} {unit}"),
+        }
+    }
+
+    fn sketch(&self, page: &str, readings: &Readings) -> Sketch {
+        let value = |name, unit| self.reading(readings, name, unit);
+        let (flow, water) = (value("flow", "l/h"), value("water", "°C"));
+        let (rpm, duty) = (value("pumpspeed", "rpm"), value("pumpduty", "%"));
+        let (fan_rpm, fan_duty) = (value("fanspeed", "rpm"), value("fanduty", "%"));
+        let (watts, volts) = (value("", "W"), value("", "V"));
+        let two = |a: &str, x: String, b: &str, y: String| {
+            Sketch::Values([a.to_string(), b.to_string()], [x, y])
+        };
+        let rows = |rows: [(&str, String); 5]| {
+            Sketch::Rows(rows.map(|(n, v)| (n.to_string(), v)).to_vec())
+        };
+        match page {
+            "info" => Sketch::Name("D5 Next".into(), "Firmware".into()),
+            "pump-speed-flow" => two("Pump", rpm, "Flow", flow),
+            "pump-power" => two("Pump", duty, "", watts),
+            "pump-speed-water-temp" => two("Pump", rpm, "Water", water),
+            "fan-power-speed" => two("Fan", fan_duty, "", fan_rpm),
+            "fan-voltage-power" => two("Fan", volts, "", watts),
+            "fan-speed-water-temp" => two("Fan", fan_rpm, "Water", water),
+            "pump-fan-speed" => two("Pump", rpm, "Fan", fan_rpm),
+            "pump-fan-power" => two("Pump", watts.clone(), "Fan", watts),
+            "pump-fan-output" => two("Pump", duty, "Fan", fan_duty),
+            "water-temp-flow" => two("Water", water, "Flow", flow),
+            "fan-summary" => rows([
+                ("Fan", fan_duty),
+                ("Voltage", volts),
+                ("Current", value("", "mA")),
+                ("Power", watts),
+                ("Speed", fan_rpm),
+            ]),
+            "pump-summary" => rows([
+                ("Pump", duty),
+                ("Current", value("", "mA")),
+                ("Speed", rpm),
+                ("Power", watts),
+                ("Flow", flow),
+            ]),
+            chart => Sketch::Chart(spoken(self.value(0, &format!("{chart}-source")))),
+        }
     }
 
     /// As aquasuite's: the pages in a row, the chosen one below, then the whole display.
@@ -1080,6 +1165,35 @@ mod tests {
             assert!(to(bad).is_empty(), "{bad}");
         }
         assert_eq!(to("Flow 1"), [Do::Name("flow".into(), "Flow 1".into())]);
+    }
+
+    #[test]
+    fn a_page_shows_the_readings_in_its_units() {
+        let mut d = Display::new(false);
+        d.data = Some(data(
+            r#"{"settings":[{"name":"flow-unit","value":"liters"},{"name":"temperature-unit","value":"f"},
+            {"name":"chart2-source","value":"water-temp"}]}"#,
+        ));
+        let readings: Readings =
+            serde_json::from_str(r#"{"flow":{"value":39},"water":{"value":25}}"#).unwrap();
+        let of = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        assert_eq!(
+            d.sketch("water-temp-flow", &readings),
+            Sketch::Values(of("Water", "Flow"), of("77.0 °F", "39 l/h"))
+        );
+        set(&mut d, 0, "flow-unit", "gallons-us");
+        assert_eq!(
+            d.sketch("pump-speed-flow", &readings),
+            Sketch::Values(of("Pump", "Flow"), of("– rpm", "10.3 gal/h"))
+        );
+        assert_eq!(
+            d.sketch("chart2", &readings),
+            Sketch::Chart("Water temperature".into())
+        );
+        for (page, _) in D5_PAGES {
+            let chart = matches!(d.sketch(page, &readings), Sketch::Chart(_));
+            assert_eq!(chart, page.starts_with("chart"), "{page}");
+        }
     }
 
     #[test]

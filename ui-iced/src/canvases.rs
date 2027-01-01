@@ -1039,6 +1039,124 @@ pub fn picture<'a, M: 'a>(p: &Picture, scale: f32, screen: bool) -> Element<'a, 
     .into()
 }
 
+/// What a drawing of one of the D5 Next's pages shows. The pump doesn't send its pictures.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Sketch {
+    /// A name and a smaller line below it.
+    Name(String, String),
+    /// Two values with what they're of: the first white on black, the second the other way round.
+    Values([String; 2], [String; 2]),
+    /// A chart of this.
+    Chart(String),
+    /// A table.
+    Rows(Vec<(String, String)>),
+}
+
+struct Page {
+    sketch: Sketch,
+    /// Pages that aren't shown are dim.
+    dim: bool,
+}
+
+impl<M> Program<M> for Page {
+    type State = ();
+    fn draw(&self, _: &(), r: &Renderer, _: &Theme, b: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(r, b.size());
+        let (w, h) = (b.width, b.height);
+        f.fill_rectangle(Point::ORIGIN, b.size(), Color::BLACK);
+        let write = |f: &mut Frame, s: &str, x: f32, y: f32, size: f32, side, color| {
+            f.fill_text(Text {
+                content: s.to_string(),
+                position: Point::new(x, y),
+                color,
+                size: Pixels(size),
+                align_x: side,
+                align_y: Vertical::Center,
+                ..Text::default()
+            });
+        };
+        let (left, mid, right) = (Alignment::Left, Alignment::Center, Alignment::Right);
+        match &self.sketch {
+            Sketch::Name(name, below) => {
+                write(&mut f, name, w / 2.0, h * 0.4, h * 0.3, mid, Color::WHITE);
+                write(
+                    &mut f,
+                    below,
+                    w / 2.0,
+                    h * 0.76,
+                    h * 0.17,
+                    mid,
+                    Color::WHITE,
+                );
+            }
+            Sketch::Values(of, values) => {
+                let top = h * 0.5;
+                f.fill_rectangle(Point::new(0.0, top), Size::new(w, h - top), Color::WHITE);
+                for (i, color) in [Color::WHITE, Color::BLACK].into_iter().enumerate() {
+                    let y = top * (i as f32 + 0.5);
+                    write(&mut f, &of[i], 5.0, y, h * 0.16, left, color);
+                    write(&mut f, &values[i], w - 5.0, y, h * 0.27, right, color);
+                }
+            }
+            Sketch::Chart(of) => {
+                // The same made-up line on every chart: its readings over time aren't known here.
+                let line = [0.35, 0.4, 0.55, 0.5, 0.62, 0.8, 0.74, 0.68, 0.72];
+                let (x0, y0, high) = (8.0, h - 8.0, h * 0.58);
+                let step = (w - 14.0) / (line.len() - 1) as f32;
+                let area = Path::new(|p| {
+                    p.move_to(Point::new(x0, y0));
+                    for (i, v) in line.iter().enumerate() {
+                        p.line_to(Point::new(x0 + step * i as f32, y0 - v * high));
+                    }
+                    p.line_to(Point::new(x0 + step * (line.len() - 1) as f32, y0));
+                    p.close();
+                });
+                f.fill(
+                    &area,
+                    Color {
+                        a: 0.85,
+                        ..Color::WHITE
+                    },
+                );
+                f.fill_rectangle(
+                    Point::new(x0 - 2.0, 18.0),
+                    Size::new(1.0, y0 - 16.0),
+                    Color::WHITE,
+                );
+                write(&mut f, of, w / 2.0, 9.0, h * 0.16, mid, Color::WHITE);
+            }
+            Sketch::Rows(rows) => {
+                let each = (h - 6.0) / rows.len() as f32;
+                for (i, (name, value)) in rows.iter().enumerate() {
+                    let y = 3.0 + each * (i as f32 + 0.5);
+                    write(&mut f, name, 5.0, y, h * 0.15, left, Color::WHITE);
+                    write(&mut f, value, w - 5.0, y, h * 0.15, right, Color::WHITE);
+                }
+            }
+        }
+        // In a frame of its own, so it lies over the text too.
+        let mut over = Frame::new(r, b.size());
+        if self.dim {
+            over.fill_rectangle(
+                Point::ORIGIN,
+                b.size(),
+                Color {
+                    a: 0.65,
+                    ..Color::BLACK
+                },
+            );
+        }
+        vec![f.into_geometry(), over.into_geometry()]
+    }
+}
+
+pub fn sketch<'a, M: 'a>(sketch: Sketch, dim: bool) -> Element<'a, M> {
+    Canvas::new(Page { sketch, dim })
+        .width(128)
+        .height(64)
+        .into()
+}
+
 #[cfg(test)]
 mod picture_tests {
     use super::*;
