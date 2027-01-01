@@ -4,7 +4,7 @@
 use crate::canvases::{self, Picture};
 use crate::parts::{self, boxed, note};
 use iced::widget::{
-    Column, Row, button, column, container, pick_list, row, space, text, text_input, toggler,
+    Column, Row, button, column, container, pick_list, row, rule, space, text, text_input, toggler,
 };
 use iced::{Center, Element, Fill, FillPortion};
 use serde::Deserialize;
@@ -95,6 +95,9 @@ pub enum Msg {
     Sent(Result<Data, String>),
     Page(usize),
     Screen(Result<Screen, String>),
+    /// Reads every page's picture, or stops doing so; and the next one of them.
+    Pictures,
+    NextPicture,
     /// Renaming a text: opens it, what's typed, and saving it or not.
     Rename(Option<String>),
     Typed(String),
@@ -111,6 +114,8 @@ pub enum Do {
     Send(usize, Vec<String>),
     /// Reads the picture, after turning the display to a page unless it's 0.
     Look(usize),
+    /// Msg::NextPicture after a pause.
+    Pause,
     Name(String, String),
     Say(String),
     Fail(String),
@@ -132,6 +137,10 @@ pub struct Display {
     screen: Option<Screen>,
     looking: bool,
     looked: Option<Instant>,
+    /// Each page's picture as it was last seen, by page.
+    pictures: BTreeMap<usize, Picture>,
+    /// The pages whose pictures are still to be read, the next one last.
+    queue: Vec<usize>,
     renaming: Option<(String, String)>,
 }
 
@@ -233,6 +242,8 @@ impl Display {
             screen: None,
             looking: false,
             looked: None,
+            pictures: BTreeMap::new(),
+            queue: vec![],
             renaming: None,
         }
     }
@@ -260,7 +271,8 @@ impl Display {
 
     /// look keeps the picture up to date while the tab is open.
     pub fn look(&mut self, page: usize) -> Vec<Do> {
-        if !self.leakshield || self.data.is_none() || (self.looking && page == 0) {
+        let busy = self.looking || !self.queue.is_empty();
+        if !self.leakshield || self.data.is_none() || (busy && page == 0) {
             return vec![];
         }
         // aquasuite doesn't ask more often than this either.
@@ -275,6 +287,16 @@ impl Display {
         self.looked = Some(Instant::now());
         self.looking = true;
         vec![Do::Look(page)]
+    }
+
+    fn next_picture(&mut self) -> Vec<Do> {
+        if self.looking {
+            return vec![]; // its answer goes on with the next one
+        }
+        match self.queue.pop() {
+            Some(n) => self.look(n),
+            None => vec![],
+        }
     }
 
     fn on_device(&self, page: usize, name: &str) -> &str {
@@ -359,6 +381,7 @@ impl Display {
                 }
             }
             Msg::Set(page, name, v) => {
+                self.queue.clear();
                 self.edits.insert((page, name), v);
                 self.turn += 1;
                 return vec![Do::Say("Applying in a moment…".into()), Do::Wait(self.turn)];
@@ -398,12 +421,36 @@ impl Display {
             Msg::Page(n) => {
                 self.page = n;
                 self.renaming = None;
+                self.queue.clear();
                 return self.look(n);
             }
             Msg::Screen(r) => {
                 self.looking = false;
                 self.screen = r.ok();
+                match &self.screen {
+                    Some(s) => {
+                        self.pictures.insert(s.page, s.picture.clone());
+                    }
+                    None => self.queue.clear(),
+                }
+                if !self.queue.is_empty() {
+                    return vec![Do::Pause];
+                }
             }
+            Msg::Pictures => {
+                if !self.queue.is_empty() {
+                    self.queue.clear();
+                    return vec![];
+                }
+                // The chosen page comes last, so the display ends on it.
+                let all = 1..=self.data.as_ref().map_or(0, |d| d.pages.len());
+                self.queue = [self.page]
+                    .into_iter()
+                    .chain(all.rev().filter(|n| *n != self.page))
+                    .collect();
+                return self.next_picture();
+            }
+            Msg::NextPicture => return self.next_picture(),
             Msg::Rename(name) => {
                 self.renaming = name.map(|n| {
                     let now = self.text_of(&n);
@@ -625,49 +672,44 @@ impl Display {
             .into()
     }
 
+    /// As aquasuite's: the pages in a row, the chosen one below, then the whole display.
     fn leakshield<'a>(&'a self, d: &'a Data) -> Element<'a, Msg> {
-        let (lists, switches) = self.whole(d);
-        let settings = column![text("Display settings").size(14)]
-            .push(Column::with_children(lists).spacing(10))
-            .push(Column::with_children(switches).spacing(12))
-            .spacing(14);
-        let live: Element<Msg> = match &self.screen {
-            Some(s) => column![
-                canvases::picture(&s.picture, 3.0, true),
-                note(format!("Page {} is on the display now.", s.page)),
-            ]
-            .spacing(8)
-            .into(),
-            None => container(note("The picture on the display isn't known right now."))
-                .center_x(384)
-                .center_y(192)
-                .into(),
-        };
-        let live = column![text("On the display").size(14), live].spacing(12);
-
         let tiles = (1..=d.pages.len()).map(|n| self.tile(d, n));
-        let tiles: Vec<Element<Msg>> = tiles.collect();
-        let mut rows = Column::new().spacing(8);
-        let mut line = Row::new().spacing(8);
-        for (i, t) in tiles.into_iter().enumerate() {
-            line = line.push(t);
-            if i % 5 == 4 {
-                rows = rows.push(line);
-                line = Row::new().spacing(8);
-            }
-        }
-        let pages = column![text("Display pages").size(14), rows].spacing(12);
-        column![
+        let reading = !self.queue.is_empty();
+        let pictures = button(if reading { "Stop" } else { "Refresh pictures" })
+            .style(button::secondary)
+            .on_press(Msg::Pictures);
+        let now = match &self.screen {
+            _ if reading => "Turning the display to each page…".to_string(),
+            Some(s) => format!("The display shows page {} now.", s.page),
+            None => "What the display shows isn't known right now.".to_string(),
+        };
+        let pages = column![
             row![
-                container(boxed(settings)).width(FillPortion(1)),
-                container(boxed(live)).width(iced::Shrink),
+                text("Pages").size(14),
+                note(now),
+                space::horizontal(),
+                pictures
             ]
-            .spacing(12),
-            boxed(pages),
-            boxed(self.page(d)),
+            .spacing(16)
+            .align_y(Center),
+            Row::with_children(tiles).spacing(6),
+            rule::horizontal(1),
+            self.page(d),
         ]
-        .spacing(12)
-        .into()
+        .spacing(12);
+
+        let (lists, switches) = self.whole(d);
+        let settings = column![
+            text("Display settings").size(14),
+            row![
+                Column::with_children(lists).spacing(10).width(Fill),
+                Column::with_children(switches).spacing(12).width(Fill),
+            ]
+            .spacing(32),
+        ]
+        .spacing(12);
+        column![boxed(pages), boxed(settings)].spacing(12).into()
     }
 
     fn template<'a>(&self, d: &'a Data, page: usize) -> Option<&'a Template> {
@@ -675,66 +717,102 @@ impl Display {
         d.templates.iter().find(|t| t.name == now)
     }
 
+    /// shown is a page's picture, or its template's name while there's none.
+    fn shown<'a>(&'a self, d: &'a Data, n: usize, scale: f32) -> Element<'a, Msg> {
+        match self.pictures.get(&n) {
+            Some(p) => canvases::picture(p, scale, true),
+            None => {
+                let label = self.template(d, n).map_or("Unknown", |t| &t.label);
+                container(text(label).size(if scale < 1.0 { 11 } else { 14 }).center())
+                    .center_x(128.0 * scale)
+                    .center_y(64.0 * scale)
+                    .style(|_| container::Style {
+                        background: Some(iced::Color::BLACK.into()),
+                        text_color: Some(iced::Color::WHITE),
+                        ..container::Style::default()
+                    })
+                    .into()
+            }
+        }
+    }
+
     fn tile<'a>(&'a self, d: &'a Data, n: usize) -> Element<'a, Msg> {
-        let label = self.template(d, n).map_or("Unknown", |t| &t.label);
         let when = match (self.value(n, "normal"), self.value(n, "standby")) {
-            ("on", "on") => "Always shown",
-            ("on", _) => "Not in standby",
-            (_, "on") => "Only in standby",
-            _ => "Not shown",
+            ("on", "on") => "",
+            ("on", _) => "operation",
+            (_, "on") => "standby",
+            _ => "hidden",
         };
         let chosen = n == self.page;
-        button(column![text(format!("{n}  {label}")), note(when)].spacing(4))
-            .width(Fill)
-            .padding([8, 10])
+        let picture = self.shown(d, n, 0.625);
+        let under = row![
+            text(n.to_string()),
+            space::horizontal(),
+            note(when).size(11)
+        ]
+        .align_y(Center)
+        .width(80);
+        button(column![picture, under].spacing(4))
+            .padding(6)
             .style(move |t, s| parts::choice_style(t, s, chosen))
             .on_press(Msg::Page(n))
             .into()
     }
 
-    /// page is the chosen page's settings, as far as its template shows them.
+    /// page is the chosen page: its picture and template, and what the template shows.
     fn page<'a>(&'a self, d: &'a Data) -> Element<'a, Msg> {
         let n = self.page;
         let templates = d.templates.iter().map(|t| Choice {
             value: t.name.clone(),
             label: t.label.clone(),
         });
-        let head = row![
-            text(format!("Page {n}")).size(14).width(80),
-            container(line(
-                "Template",
-                self.choose(n, "template", templates.collect())
-            ))
-            .width(Fill),
-            self.switch(n, "normal", "In normal operation", true),
-            self.switch(n, "standby", "In standby", true),
+        let left = column![
+            text(format!("Page {n}")).size(14),
+            self.shown(d, n, 2.0),
+            self.choose(n, "template", templates.collect()),
+            self.switch(n, "normal", "Show in normal operation", true),
+            self.switch(n, "standby", "Show in standby", true),
         ]
-        .spacing(20)
-        .align_y(Center);
-        let mut c = column![head].spacing(14);
-        let Some(t) = self.template(d, n) else {
-            return c.into();
-        };
+        .spacing(12)
+        .width(256);
 
-        let (mut left, mut right) = (Column::new().spacing(10), Column::new().spacing(10));
-        let numbered = |what: &str, i: usize, of: usize| {
-            if of > 1 {
-                format!("{what} {i}")
-            } else {
-                what.to_string()
-            }
+        let Some(t) = self.template(d, n) else {
+            return left.into();
         };
+        let values = t.texts.max(t.icons).max(t.sources);
+        if values == 0 {
+            return row![left, note("This template has nothing to set.")]
+                .spacing(24)
+                .into();
+        }
+        let mut right = Column::new().spacing(12).width(Fill);
+        for i in 1..=values {
+            if i > 1 {
+                right = right.push(rule::horizontal(1));
+            }
+            right = right.push(self.one_value(d, t, n, i, values));
+        }
+        row![left, right].spacing(24).into()
+    }
+
+    /// one_value is the text, icon and data source with one number, as far as the template has them.
+    fn one_value<'a>(
+        &'a self,
+        d: &'a Data,
+        t: &'a Template,
+        n: usize,
+        i: usize,
+        of: usize,
+    ) -> Element<'a, Msg> {
         let none = || Choice {
             value: "none".into(),
             label: "None".into(),
         };
-        for i in 1..=t.texts {
-            left = left.push(line(
-                numbered("Text", i, t.texts),
-                self.text_row(d, n, i, none()),
-            ));
+        let mut c = Column::new().spacing(8).width(Fill);
+        if i <= t.texts {
+            c = c.push(line("Text", self.text_row(d, n, i, none())));
         }
-        for i in 1..=t.icons {
+        if i <= t.icons {
             let name = format!("icon{i}");
             let icons = d.icons.iter().map(|c| Choice {
                 value: c.name.clone(),
@@ -746,28 +824,26 @@ impl Display {
                 Some(c) => canvases::picture(&c.picture, 1.0, false),
                 None => space().width(23).into(),
             };
-            left = left.push(line(
-                numbered("Icon", i, t.icons),
-                row![list, shown].spacing(10).align_y(Center),
-            ));
+            c = c.push(line("Icon", row![list, shown].spacing(10).align_y(Center)));
         }
-        for i in 1..=t.sources {
+        if i <= t.sources {
             let sources = d.sources.iter().map(|s| Choice {
                 value: s.clone(),
                 label: spoken(s),
             });
             let list = self.choose(n, &format!("source{i}"), sources.chain([none()]).collect());
-            let places = ["0", "1", "2"].map(|p| Choice {
-                value: p.into(),
-                label: match p {
-                    "0" => "Whole numbers".into(),
-                    "1" => "1 decimal".into(),
-                    _ => format!("{p} decimals"),
-                },
+            let places = [
+                ("0", "Whole numbers"),
+                ("1", "1 decimal"),
+                ("2", "2 decimals"),
+            ];
+            let places = places.map(|(value, label)| Choice {
+                value: value.into(),
+                label: label.into(),
             });
             let decimals = self.choose(n, &format!("decimals{i}"), places.to_vec());
-            right = right.push(line(
-                numbered("Data source", i, t.sources),
+            c = c.push(line(
+                "Data source",
                 row![
                     container(list).width(FillPortion(3)),
                     container(decimals).width(FillPortion(2))
@@ -775,15 +851,15 @@ impl Display {
                 .spacing(8),
             ));
             if t.limits {
-                right = right.push(line("", self.limits(n, i)));
+                c = c.push(line("", self.limits(n, i)));
             }
         }
-        if t.texts + t.icons + t.sources == 0 {
-            c = c.push(note("This template has nothing to set."));
-        } else {
-            c = c.push(row![left.width(Fill), right.width(Fill)].spacing(24));
+        if of == 1 {
+            return c.into();
         }
-        c.into()
+        row![text(i.to_string()).size(14).width(16), c]
+            .spacing(8)
+            .into()
     }
 
     /// text_row chooses a text and renames it: the LEAKSHIELD has 40, shared by all pages.
@@ -965,6 +1041,31 @@ mod tests {
         assert!(d.send().is_empty());
         set(&mut d, 1, "max1", "3000");
         assert_eq!(d.send(), [Do::Send(1, vec!["max1=3000".into()])]);
+    }
+
+    #[test]
+    fn reads_every_picture_and_ends_on_the_chosen_page() {
+        let seen = |page| {
+            Msg::Screen(Ok(Screen {
+                page,
+                picture: Picture::default(),
+            }))
+        };
+        let mut d = ls();
+        d.update(seen(2));
+        d.update(Msg::Page(1));
+        d.update(seen(1));
+        assert_eq!(d.update(Msg::Pictures), [Do::Look(2)]);
+        assert!(d.look(0).is_empty(), "not in between");
+        assert_eq!(d.update(seen(2)), [Do::Pause]);
+        assert!(d.look(0).is_empty(), "nor in the pause");
+        assert_eq!(d.update(Msg::NextPicture), [Do::Look(1)]);
+        assert!(d.update(seen(1)).is_empty());
+        assert_eq!(d.pictures.len(), 2);
+        // A LEAKSHIELD that doesn't answer isn't asked for the rest.
+        d.update(Msg::Pictures);
+        assert!(d.update(Msg::Screen(Err("busy".into()))).is_empty());
+        assert!(d.update(Msg::NextPicture).is_empty());
     }
 
     #[test]

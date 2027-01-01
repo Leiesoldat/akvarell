@@ -958,7 +958,32 @@ impl Picture {
     }
 }
 
+impl Picture {
+    /// small is the picture scaled down: how much of each pixel's area is lit, row by row.
+    fn small(&self, scale: f32) -> (usize, Vec<f32>) {
+        let (w, h) = (
+            (self.w as f32 * scale) as usize,
+            (self.h as f32 * scale) as usize,
+        );
+        let mut out = vec![0.0; w * h];
+        for (x, y, n) in self.runs() {
+            let (top, bottom) = (y as f32 * scale, (y + 1) as f32 * scale);
+            let (left, right) = (x as f32 * scale, (x + n) as f32 * scale);
+            for py in top as usize..(bottom.ceil() as usize).min(h) {
+                let high = bottom.min(py as f32 + 1.0) - top.max(py as f32);
+                for px in left as usize..(right.ceil() as usize).min(w) {
+                    let wide = right.min(px as f32 + 1.0) - left.max(px as f32);
+                    out[py * w + px] += high * wide;
+                }
+            }
+        }
+        (w, out)
+    }
+}
+
 struct Bitmap {
+    /// Instead of the runs, for a picture that's scaled down.
+    small: Option<(usize, Vec<f32>)>,
     runs: Vec<(usize, usize, usize)>,
     scale: f32,
     /// White on black, as on the display; otherwise in the text's color on nothing.
@@ -975,6 +1000,18 @@ impl<M> Program<M> for Bitmap {
         } else {
             t.palette().text
         };
+        if let Some((w, lit)) = &self.small {
+            for (i, lit) in lit.iter().enumerate().filter(|(_, lit)| **lit > 0.02) {
+                f.fill_rectangle(
+                    Point::new((i % w) as f32, (i / w) as f32),
+                    Size::new(1.0, 1.0),
+                    Color {
+                        a: lit.min(1.0),
+                        ..color
+                    },
+                );
+            }
+        }
         let s = self.scale;
         for &(x, y, n) in &self.runs {
             f.fill_rectangle(
@@ -989,8 +1026,10 @@ impl<M> Program<M> for Bitmap {
 
 pub fn picture<'a, M: 'a>(p: &Picture, scale: f32, screen: bool) -> Element<'a, M> {
     let size = (p.w as f32 * scale, p.h as f32 * scale);
-    let runs = p.runs();
+    let small = (scale < 1.0).then(|| p.small(scale));
+    let runs = if small.is_some() { vec![] } else { p.runs() };
     Canvas::new(Bitmap {
+        small,
         runs,
         scale,
         screen,
@@ -1018,5 +1057,10 @@ mod picture_tests {
             pixels: "f".into(),
         };
         assert_eq!(short.runs(), [(0, 0, 4)]);
+        let (w, lit) = short.small(0.5);
+        assert_eq!(
+            (w, lit.len(), &lit[..3]),
+            (64, 64 * 32, &[0.5, 0.5, 0.0][..])
+        );
     }
 }

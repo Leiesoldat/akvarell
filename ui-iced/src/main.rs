@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 const LIST: &str = "list";
 const WIDTH: f32 = 1052.0; // the Qt window's
+const PICTURE_PAUSE: Duration = Duration::from_millis(1300);
 const MIN: Size = Size::new(960.0, 320.0);
 /// Like aquasuite, changes apply on their own shortly after the last one.
 const APPLY_DELAY: Duration = Duration::from_secs(2);
@@ -348,6 +349,10 @@ impl App {
                         Msg::Screen(i, M::Screen(r))
                     })
                 }
+                // aquasuite leaves as long between two pictures.
+                Do::Pause => Task::perform(tokio::time::sleep(PICTURE_PAUSE), move |_| {
+                    Msg::Screen(i, M::NextPicture)
+                }),
                 Do::Name(name, text) => {
                     let req = ask(json!({"op": "display_text", "name": name, "text": text}));
                     Task::perform(plugin::display(req, "display"), move |r| {
