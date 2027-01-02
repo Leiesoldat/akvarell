@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0 (in progress)
+## 2.3.0
 
 ### New
 - **The LEAKSHIELD's alarms in the settings window:** its tab now has Lighting and Alarms, with the

@@ -33,14 +33,15 @@ window or on the plugin's page in CoolerControl.
 - **aquasuite's effects** with their own settings, following water temperature, flow, pump speed or pressure
 - **CPU, GPU and other temperatures** sent to the devices, as aquasuite does on Windows
 - **System Load and Gaming Load** modes that show when the PC is busy
+- **Displays** of the LEAKSHIELD and the D5 Next: pages, charts, texts, and your own icons and logo
 - **LEAKSHIELD alarms**: limits, actions and buzzer, and a sensor for alerts in CoolerControl
 - **Backups** of the settings and the devices, by hand or on a schedule
 - **Works remotely**: the plugin page runs in a browser, on a phone too
 
 | Device | What you can control |
 |---|---|
-| **D5 Next** | Pump ring, RGBpx LED output, brightness |
-| **LEAKSHIELD** | Lighting, brightness, leak and fill level alarms |
+| **D5 Next** | Pump ring, RGBpx LED output, brightness, display |
+| **LEAKSHIELD** | Lighting, brightness, display, leak and fill level alarms |
 | **Farbwerk** (original, 4 outputs) | Each RGB output, with its temperature range and strip options |
 | **High Flow Next** | Flow indicator color. Not tested on hardware: [reports are welcome](https://github.com/Leiesoldat/akvarell/issues) |
 
