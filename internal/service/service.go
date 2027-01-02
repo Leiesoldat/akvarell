@@ -17,6 +17,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	dsv1 "akvarell/gen/coolercontrol/device_service/v1"
@@ -27,6 +28,7 @@ import (
 // Server implements dsv1.DeviceServiceServer for the Aquacomputer RGB devices (D5 Next,
 // High Flow Next, LEAKSHIELD, Farbwerk).
 type Server struct {
+	screenFailing atomic.Bool // the last display_screen failed
 	dsv1.UnimplementedDeviceServiceServer
 	// settingsWake wakes the settings loop when a settings window saves (wakeSettings).
 	settingsWake chan struct{}
@@ -87,7 +89,7 @@ type Server struct {
 
 // pluginVersion is reported to CoolerControl; keep it in step with manifest.toml. Release
 // builds set it from the tag: -ldflags "-X akvarell/internal/service.pluginVersion=1.2.3".
-var pluginVersion = "2.2.0"
+var pluginVersion = "2.3.0"
 
 // deviceWait is how long the first ListDevices waits for a D5 Next that is connected but not
 // open yet (the plugin starts listening before the device is ready). CoolerControl gives each

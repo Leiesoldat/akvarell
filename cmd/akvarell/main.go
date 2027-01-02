@@ -172,6 +172,23 @@ func main() {
 		fmt.Printf("D5 Next: on=%v effect=0x%02x (%s) hue=0x%04x sat=%d brightness=%d\n",
 			s.On, s.Effect, s.EffectName, s.Hue, s.Saturation, s.Brightness)
 
+	case "display":
+		runD5Display(d, args[2:])
+
+	case "probe":
+		cfg, err := d.Config()
+		if err != nil {
+			fatal(err)
+		}
+		out := "d5next_report03.bin"
+		if len(args) >= 3 {
+			out = args[2]
+		}
+		if err := os.WriteFile(out, cfg, 0o644); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("%d bytes saved -> %s\n", len(cfg), out)
+
 	case "rgbpx", "strip":
 		runStrip(d, args[2:])
 
@@ -353,6 +370,9 @@ func runLeakshield(args []string) {
 
 	case "alarms":
 		runLSAlarms(l, args[1:])
+
+	case "display":
+		runLSDisplay(l, args[1:])
 
 	case "probe":
 		// akvarell ls probe [report-id-hex] [out-file]   (read-only)
@@ -858,6 +878,10 @@ usage:
   akvarell d5  rgbpx effect <name> [col] RGBpx LED output: onboard effect
   akvarell d5  rgbpx off                 RGBpx LED output: color at brightness 0
   akvarell d5  rgbpx dump                RGBpx LED output: show effect/color
+  akvarell d5  display [backup]          show the display's settings (or a backup's)
+  akvarell d5  display set <name>=<value> ...  change display settings
+  akvarell d5  display restore <backup>  put back only the display settings of a backup
+  akvarell d5  probe [file]              READ-ONLY: save the config report
   akvarell hfn color <RRGGBB|name>       recolor the flow indicator
   akvarell hfn dump                      show the color records (hue, sat, val)
   akvarell ls  color <RRGGBB|name>       LEAKSHIELD color (hue/sat/brightness)
@@ -881,6 +905,15 @@ usage:
   akvarell ls  alarms [backup]           show the alarm settings (or a backup's) and active alarms
   akvarell ls  alarms set <name>=<value> ...  change alarm settings
   akvarell ls  alarms restore <backup>   put back only the alarm settings of a backup
+  akvarell ls  display [backup]          show the display's settings and pages (or a backup's)
+  akvarell ls  display set <name>=<value> ...  change settings of the whole display
+  akvarell ls  display page <1-10> [<name>=<value> ...]  show or change a page
+  akvarell ls  display screen [1-10] [file.png]  show what's on the display (or turn it to a page)
+  akvarell ls  display text [<name> <text>]  show the display's texts, or rename one
+  akvarell ls  display picture <icon|logo>  show an icon or the logo; add an image file to change it
+                                         ([from=<1-100>] [invert]), "original" to put it back, or
+                                         "save <file.png>"
+  akvarell ls  display restore <backup>  put back only the display settings of a backup
   akvarell ls  probe [rid] [file]        READ-ONLY: GET_FEATURE (default 0x03), save + hexdump`)
 	os.Exit(2)
 }

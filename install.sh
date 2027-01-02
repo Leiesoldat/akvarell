@@ -31,17 +31,11 @@ for b in akvarell-plugin akvarell; do
 	}
 done
 
-# The CLI goes to the invoking user's ~/.local/bin (on PATH on most desktops, and writable on
-# image-based distros like Bazzite / Fedora Atomic), installed alongside the plugin so the two
-# never drift apart. Under sudo, ~ would be root's home, so use SUDO_USER's.
-cli_user="${SUDO_USER:-}"
-if [ -n "$cli_user" ] && [ "$cli_user" != root ]; then
-	cli_home="$(getent passwd "$cli_user" | cut -d: -f6)"
-	cli_dest="$cli_home/.local/bin"
-else
-	cli_user=root
-	cli_dest=/usr/local/bin
-fi
+# The CLI goes where only root can change it: it's run with sudo, so a program of the user's that
+# could replace it would become root. Up to 2.2 it was in the invoking user's ~/.local/bin.
+cli_dest=/usr/local/bin
+cli_user="${SUDO_USER:-root}"
+user_bin="$(getent passwd "$cli_user" | cut -d: -f6)/.local/bin"
 
 migrated=
 if [ -d "$old" ]; then
@@ -63,7 +57,8 @@ if [ -d "$old" ]; then
 	migrated=1
 
 	# What 1.x leaves behind. CoolerControl doesn't remove the service of a plugin that's gone.
-	rm -f /etc/systemd/system/cc-plugin-aquapx.service "$cli_dest/aquapx" /run/aquapx.sock /run/aquapx-ui.sock
+	rm -f /etc/systemd/system/cc-plugin-aquapx.service /usr/local/bin/aquapx /run/aquapx.sock /run/aquapx-ui.sock
+	sudo -u "$cli_user" rm -f "$user_bin/aquapx"
 	systemctl daemon-reload
 	if command -v semanage >/dev/null 2>&1; then
 		semanage fcontext -d "$old/aquapx-plugin" 2>/dev/null || true
@@ -79,20 +74,36 @@ if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
 	id -u "$SUDO_USER" >"$dest/ui-owner"
 fi
 
+# The password dialog for changing the LEAKSHIELD's alarms in the settings window (polkit). Every
+# polkit reads /usr/share, which is read-only on image-based distros (Bazzite, Fedora Atomic);
+# those have polkit 126 or newer, which reads /etc too.
+policy=io.github.leiesoldat.akvarell.policy
+policy_ok=
+if command -v pkcheck >/dev/null 2>&1; then
+	for d in /usr/share/polkit-1/actions /etc/polkit-1/actions; do
+		if install -D -m 0644 "$src/polkit/$policy" "$d/$policy" 2>/dev/null; then
+			if command -v restorecon >/dev/null 2>&1; then restorecon "$d/$policy" || true; fi
+			policy_ok=1
+			break
+		fi
+	done
+fi
+
 # The settings page CoolerControl shows for the plugin (Blend, sensor and Farbwerk ranges).
 install -d -m 0755 "$dest/ui"
 # The page gets the outputs and their lighting modes (from the code) filled in by the CLI.
 "$src/bin/akvarell" ui-page "$src/ui/index.html" >"$dest/ui/index.html"
 chmod 0644 "$dest/ui/index.html"
-if [ "$cli_user" = root ]; then
-	install -d -m 0755 "$cli_dest"
-	install -m 0755 "$src/bin/akvarell" "$cli_dest/akvarell"
-else
-	cli_group="$(id -gn "$cli_user")"
-	# Create ~/.local and ~/.local/bin as the user: install -d -o only sets the owner of the
-	# last directory, which would leave a new ~/.local owned by root.
-	sudo -u "$cli_user" mkdir -p "$cli_dest"
-	install -m 0755 -o "$cli_user" -g "$cli_group" "$src/bin/akvarell" "$cli_dest/akvarell"
+install -d -m 0755 "$cli_dest"
+install -m 0755 -o root -g root "$src/bin/akvarell" "$cli_dest/akvarell"
+# The copy from 2.2 and earlier would be found first. Removed as the user, whose folder it is.
+cli_moved=
+if [ -e "$user_bin/akvarell" ] || [ -L "$user_bin/akvarell" ]; then
+	if sudo -u "$cli_user" rm -f "$user_bin/akvarell"; then
+		cli_moved=1
+	else
+		echo "couldn't remove the old $user_bin/akvarell; please delete it" >&2
+	fi
 fi
 if command -v restorecon >/dev/null 2>&1; then
 	restorecon "$cli_dest/akvarell" || true
@@ -123,6 +134,17 @@ fi
 systemctl restart coolercontrold
 trap - EXIT
 echo "installed plugin to $dest and CLI to $cli_dest/akvarell"
+if [ -n "$cli_moved" ]; then
+	echo "The CLI has moved: the copy in $user_bin was removed. If a script of yours uses that path,"
+	echo "change it to $cli_dest/akvarell. In a terminal that's already open, run 'hash -r' once."
+fi
+if [ -z "$policy_ok" ]; then
+	echo "polkit's password dialog couldn't be set up, so the settings window can't change the"
+	echo "LEAKSHIELD's alarms. The plugin page in CoolerControl still can."
+elif ! pkaction --action-id io.github.leiesoldat.akvarell.leakshield-alarms >/dev/null 2>&1; then
+	echo "To change the LEAKSHIELD's alarms in the settings window, restart the computer once first:"
+	echo "polkit (the password dialog) hasn't noticed its new file yet."
+fi
 if [ -n "$migrated" ]; then
 	echo "The settings window from 1.x can't talk to this plugin: get the Akvarell Settings AppImage"
 	echo "from the releases (or build ui-iced), and remove the old Aquapx Settings."

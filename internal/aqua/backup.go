@@ -15,8 +15,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,6 +53,8 @@ type BackupDevice struct {
 	Type   string `json:"type"` // d5next, leakshield, farbwerk, highflownext
 	Serial string `json:"serial,omitempty"`
 	Config string `json:"config"` // the whole report, hex
+	// Texts is the LEAKSHIELD's report with its display's texts, logo and icons, hex.
+	Texts string `json:"texts,omitempty"`
 }
 
 // BackupFile is a backup on disk.
@@ -82,17 +86,18 @@ type span struct {
 
 // Owned parts of each device's config report: what Akvarell writes and a restore puts back.
 var (
-	d5Owned = []span{
+	d5Owned = slices.Concat([]span{
 		{at: offBright, n: 1},               // master brightness
 		{at: offOnOff, n: 1},                // Strips switch
 		{at: offStripEffect, n: d5BlockLen}, // RGBpx LED effect block
 		{at: offEffect, n: d5BlockLen},      // pump ring effect block
-	}
-	lsOwned = append([]span{
+	}, d5DisplayOwned)
+	lsLightOwned = []span{
 		{at: lsOffMaster, n: 1},                           // brightness
 		{at: lsOffStrips, n: 1, mask: lsStripsOffB},       // Strips switch (one bit)
 		{at: lsOffEffect, n: lsOffBlockEnd - lsOffEffect}, // effect block
-	}, lsAlarmOwned...)
+	}
+	lsOwned = slices.Concat(lsLightOwned, lsDisplayOwned, lsAlarmOwned)
 	fwOwned = []span{{at: 1, n: fwOffCRC - 1}} // all of it: the Farbwerk is all lighting
 )
 
@@ -188,14 +193,21 @@ func (l *Leakshield) backupConfig() ([]byte, error) {
 	defer l.mu.Unlock()
 	return l.readConfig()
 }
-func (l *Leakshield) restoreConfig(saved []byte) error {
+func (l *Leakshield) restoreConfig(saved []byte) error { return l.restoreOwned(saved, lsOwned) }
+
+// restoreNoAlarms is restoreConfig without the alarm settings.
+func (l *Leakshield) restoreNoAlarms(saved []byte) error {
+	return l.restoreOwned(saved, slices.Concat(lsLightOwned, lsDisplayOwned))
+}
+
+func (l *Leakshield) restoreOwned(saved []byte, owned []span) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	cfg, err := l.readConfig()
 	if err != nil {
 		return err
 	}
-	copyOwned(cfg, saved, lsOwned)
+	copyOwned(cfg, saved, owned)
 	return l.writeConfig(cfg)
 }
 
@@ -293,7 +305,15 @@ func TakeBackup(devs BackupDevices, reason, version string) (*Backup, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", d.dev.backupType(), err))
 			continue
 		}
-		b.Devices = append(b.Devices, BackupDevice{Type: d.dev.backupType(), Serial: d.serial, Config: hex.EncodeToString(cfg)})
+		saved := BackupDevice{Type: d.dev.backupType(), Serial: d.serial, Config: hex.EncodeToString(cfg)}
+		if ls, ok := d.dev.(*Leakshield); ok {
+			if texts, err := ls.Texts(); err == nil {
+				saved.Texts = hex.EncodeToString(texts)
+			} else {
+				log.Printf("backup: without the LEAKSHIELD's display texts and icons: %v", err)
+			}
+		}
+		b.Devices = append(b.Devices, saved)
 	}
 	for name, path := range backupFiles() {
 		raw, err := os.ReadFile(path)
@@ -346,6 +366,7 @@ func (b *Backup) ContentKey() string {
 		}
 		fmt.Fprintf(h, "dev %s %s\n", d.Type, d.Serial)
 		h.Write(ownedBytes(cfg, ownedSpans(d.Type)))
+		h.Write([]byte(d.Texts))
 	}
 	names := make([]string, 0, len(b.Files))
 	for n := range b.Files {
@@ -477,7 +498,42 @@ type RestoreResult struct {
 // that isn't connected is skipped and reported; one whose saved config doesn't fit its type is
 // refused; a different serial (a replaced device) is a warning. The caller takes a
 // pre-restore backup first, so the restore can be undone.
-func (b *Backup) Restore(devs BackupDevices) (RestoreResult, error) {
+func (b *Backup) Restore(devs BackupDevices) (RestoreResult, error) { return b.restore(devs, false) }
+
+// RestoreKeepingAlarms is Restore, but the LEAKSHIELD's alarm settings stay as they are.
+func (b *Backup) RestoreKeepingAlarms(devs BackupDevices) (RestoreResult, error) {
+	return b.restore(devs, true)
+}
+
+// AlarmChanges describes what Restore would change in the LEAKSHIELD's alarm settings (nothing if
+// the backup has none, or it isn't connected).
+func (b *Backup) AlarmChanges(devs BackupDevices) ([]string, error) {
+	if devs.Leakshield == nil {
+		return nil, nil
+	}
+	return b.alarmChanges(devs.Leakshield.Config)
+}
+
+func (b *Backup) alarmChanges(now func() ([]byte, error)) ([]string, error) {
+	var out []string
+	for _, saved := range b.Devices { // all of them: Restore writes each in turn
+		if saved.Type != "leakshield" {
+			continue
+		}
+		cfg, err := hex.DecodeString(saved.Config)
+		if err != nil || len(cfg) != lsLen {
+			continue // Restore refuses it
+		}
+		cur, err := now()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, lsAlarmDiff(cur, cfg)...)
+	}
+	return out, nil
+}
+
+func (b *Backup) restore(devs BackupDevices, keepAlarms bool) (RestoreResult, error) {
 	var res RestoreResult
 	var errs []error
 	files := backupFiles()
@@ -532,7 +588,22 @@ func (b *Backup) Restore(devs BackupDevices) (RestoreResult, error) {
 		if saved.Serial != "" && d.serial != "" && saved.Serial != d.serial {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: serial %s in the backup, %s connected (a replaced device?); restored anyway", saved.Type, saved.Serial, d.serial))
 		}
-		if err := d.dev.restoreConfig(cfg); err != nil {
+		ls, isLS := d.dev.(*Leakshield)
+		if isLS && keepAlarms {
+			err = ls.restoreNoAlarms(cfg)
+		} else {
+			err = d.dev.restoreConfig(cfg)
+		}
+		if err == nil && isLS && saved.Texts != "" {
+			var texts []byte
+			if texts, err = hex.DecodeString(saved.Texts); err == nil {
+				err = ls.restoreTexts(texts)
+			}
+			if err != nil {
+				err = fmt.Errorf("the display's texts and icons: %w", err)
+			}
+		}
+		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", saved.Type, err))
 			continue
 		}

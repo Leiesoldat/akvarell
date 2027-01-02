@@ -1,11 +1,14 @@
 //! Akvarell Settings: the settings window, a tab per device and the backups. It talks to the
 //! plugin over its settings socket (plugin.rs).
+mod alarms;
 mod backups;
 mod canvases;
 mod color;
 mod desktop;
+mod display;
 mod farbwerk;
 mod parts;
+mod pictures;
 mod plugin;
 mod preview;
 mod rgbpx;
@@ -21,11 +24,13 @@ use iced::widget::{
 use iced::{
     Center, Color, Element, Event, Fill, Size, Subscription, Task, Theme, event, mouse, window,
 };
+use serde_json::json;
 use softsensors::Device;
 use std::time::{Duration, Instant};
 
 const LIST: &str = "list";
 const WIDTH: f32 = 1052.0; // the Qt window's
+const PICTURE_PAUSE: Duration = Duration::from_millis(1300);
 const MIN: Size = Size::new(960.0, 320.0);
 /// Like aquasuite, changes apply on their own shortly after the last one.
 const APPLY_DELAY: Duration = Duration::from_secs(2);
@@ -73,7 +78,20 @@ const TABS: [(Tab, &str); 4] = [
     (Tab::Farbwerk, "Farbwerk"),
     (Tab::Backups, "Backups"),
 ];
-const D5_TABS: [(usize, &str); 3] = [(0, "Pump ring"), (1, "RGBpx LED"), (2, "Software sensors")];
+const D5_TABS: [(usize, &str); 4] = [
+    (0, "Pump ring"),
+    (1, "RGBpx LED"),
+    (D5_DISPLAY, "Display"),
+    (2, "Software sensors"),
+];
+const D5_DISPLAY: usize = 3;
+const LS_TABS: [(usize, &str); 3] = [
+    (0, "Lighting"),
+    (LS_DISPLAY, "Display"),
+    (LS_ALARMS, "Alarms"),
+];
+const LS_ALARMS: usize = 1;
+const LS_DISPLAY: usize = 2;
 const FW_TABS: [(usize, &str); 5] = [
     (0, "RGB Output 1"),
     (1, "RGB Output 2"),
@@ -109,10 +127,14 @@ struct App {
     rgbpx: Option<rgbpx::Outputs>,
     farbwerk: Option<farbwerk::Outputs>,
     backups: backups::Backups,
+    alarms: alarms::Alarms,
+    /// The D5 Next's and the LEAKSHIELD's.
+    displays: [display::Display; 2],
     start: Instant,
     now: Instant,
     tab: Tab,
     d5_tab: usize,
+    ls_tab: usize,
     fw_tab: usize,
     theme: themes::Choice,
     status: Status,
@@ -149,6 +171,7 @@ enum Msg {
     Settle,
     Show(Tab),
     ShowD5(usize),
+    ShowLs(usize),
     ShowFw(usize),
     Theme(themes::Choice),
     Reload,
@@ -158,6 +181,8 @@ enum Msg {
     Pick(Device, usize, String),
     Light(Output, parts::Msg),
     Backups(backups::Msg),
+    Alarms(alarms::Msg),
+    Screen(usize, display::Msg),
     /// Of the device output n is on.
     Strips(usize, bool),
     /// None: not set here.
@@ -187,10 +212,13 @@ impl App {
             rgbpx: None,
             farbwerk: None,
             backups: backups::Backups::default(),
+            alarms: alarms::Alarms::default(),
+            displays: [false, true].map(display::Display::new),
             start: Instant::now(),
             now: Instant::now(),
             tab: Tab::D5Next,
             d5_tab: 0,
+            ls_tab: 0,
             fw_tab: 0,
             theme: themes::saved(),
             status: Status::default(),
@@ -270,6 +298,112 @@ impl App {
         }
     }
 
+    fn alarms(&mut self, m: alarms::Msg) -> Task<Msg> {
+        match self.alarms.update(m) {
+            alarms::Then::Nothing => Task::none(),
+            alarms::Then::Read => Task::perform(plugin::alarms(vec![]), |r| {
+                Msg::Alarms(alarms::Msg::Read(r))
+            }),
+            alarms::Then::Apply(changes) => Task::perform(plugin::alarms(changes), |r| {
+                Msg::Alarms(alarms::Msg::Applied(r))
+            }),
+        }
+    }
+
+    /// display does what a display's tab asks for: 0 the D5 Next's, 1 the LEAKSHIELD's.
+    fn display_do(&mut self, i: usize, all: Vec<display::Do>) -> Task<Msg> {
+        use display::{Do, Msg as M};
+        let device = self.displays[i].device();
+        let ask = |extra: serde_json::Value| {
+            let mut req = json!({"op": "display", "device": device});
+            if let (Some(r), serde_json::Value::Object(e)) = (req.as_object_mut(), extra) {
+                r.extend(e);
+            }
+            req
+        };
+        let mut then = vec![];
+        for d in all {
+            then.push(match d {
+                Do::Say(s) => {
+                    self.say(s);
+                    continue;
+                }
+                Do::Fail(s) => {
+                    self.fail(s);
+                    continue;
+                }
+                Do::Read => Task::perform(plugin::display(ask(json!({})), "display"), move |r| {
+                    Msg::Screen(i, M::Read(r))
+                }),
+                Do::Wait(turn) => Task::perform(tokio::time::sleep(APPLY_DELAY), move |_| {
+                    Msg::Screen(i, M::Due(turn))
+                }),
+                Do::Send(page, changes) => {
+                    let req = ask(json!({"page": page, "changes": changes}));
+                    Task::perform(plugin::display(req, "display"), move |r| {
+                        Msg::Screen(i, M::Sent(r))
+                    })
+                }
+                Do::Look(page) => {
+                    let req = ask(json!({"op": "display_screen", "page": page}));
+                    Task::perform(plugin::display(req, "screen"), move |r| {
+                        Msg::Screen(i, M::Screen(r))
+                    })
+                }
+                // aquasuite leaves as long between two pictures.
+                Do::Pause => Task::perform(tokio::time::sleep(PICTURE_PAUSE), move |_| {
+                    Msg::Screen(i, M::NextPicture)
+                }),
+                Do::Name(name, text) => {
+                    let req = ask(json!({"op": "display_text", "name": name, "text": text}));
+                    Task::perform(plugin::display(req, "display"), move |r| {
+                        Msg::Screen(i, M::Renamed(r))
+                    })
+                }
+                Do::Choose(name) => Task::perform(plugin::image(device, name), move |r| {
+                    Msg::Screen(i, M::Draw(pictures::Msg::Chosen(r)))
+                }),
+                Do::Picture(name, pixels) => {
+                    let req = ask(json!({"op": "display_picture", "name": name, "pixels": pixels}));
+                    Task::perform(plugin::display(req, "display"), move |r| {
+                        Msg::Screen(i, M::Drawn(r))
+                    })
+                }
+            });
+        }
+        Task::batch(then)
+    }
+
+    /// display_shown is the display whose tab is open.
+    fn display_shown(&self) -> Option<usize> {
+        match self.tab {
+            Tab::D5Next if self.d5_tab == D5_DISPLAY => Some(0),
+            Tab::Leakshield if self.ls_tab == LS_DISPLAY => Some(1),
+            _ => None,
+        }
+    }
+
+    /// read_device reads what isn't in the refreshed state again, for the tab that's open.
+    fn read_device(&mut self, discard: bool) -> Task<Msg> {
+        if let Some(i) = self.display_shown() {
+            let ask = self.displays[i].open(discard);
+            return self.display_do(i, ask);
+        }
+        self.read_alarms()
+    }
+
+    fn alarms_shown(&self) -> bool {
+        self.tab == Tab::Leakshield && self.ls_tab == LS_ALARMS
+    }
+
+    /// read_alarms reads them again if their tab is open: they aren't in what's refreshed.
+    fn read_alarms(&mut self) -> Task<Msg> {
+        if self.alarms_shown() {
+            return self.alarms(alarms::Msg::Refresh);
+        }
+        Task::none()
+    }
+
     /// check_focus asks whether the box being typed in still has the focus.
     fn check_focus(&self) -> Task<Msg> {
         let px = self.rgbpx.as_ref().and_then(rgbpx::Outputs::typing);
@@ -294,7 +428,7 @@ impl App {
     fn shown(&self) -> Option<Output> {
         match self.tab {
             Tab::D5Next if self.d5_tab < 2 => Some(Output::Rgbpx(self.d5_tab)),
-            Tab::Leakshield => Some(Output::Rgbpx(rgbpx::LEAKSHIELD)),
+            Tab::Leakshield if self.ls_tab == 0 => Some(Output::Rgbpx(rgbpx::LEAKSHIELD)),
             Tab::Farbwerk if self.fw_tab < 4 => Some(Output::Farbwerk(self.fw_tab)),
             _ => None,
         }
@@ -343,6 +477,9 @@ impl App {
         };
         if self.content <= 0.0 || self.viewport <= 0.0 {
             return Task::none();
+        }
+        if self.alarms_shown() && self.alarms.has_bar() {
+            return Task::none(); // the bar takes its room from the tab, so Apply stays on the screen
         }
         if self.state.is_none() && !self.status.error {
             return Task::none(); // the first answer is about to fill the tab
@@ -419,12 +556,33 @@ impl App {
                     let ask = self.backups.refresh();
                     then = self.backup(ask);
                 }
-                return Task::batch([self.edit(edits), then]);
+                return Task::batch([self.edit(edits), then, self.read_device(false)]);
+            }
+            Msg::ShowLs(i) => {
+                let edits = self.typed();
+                self.ls_tab = i;
+                return Task::batch([self.edit(edits), self.read_device(false)]);
+            }
+            Msg::Alarms(m) => return self.alarms(m),
+            Msg::Screen(i, m) => {
+                let sent = matches!(m, display::Msg::Sent(_));
+                let ask = self.displays[i].update(m);
+                let failed = ask.iter().any(|d| matches!(d, display::Do::Fail(_)));
+                let then = self.display_do(i, ask);
+                if self.closing && sent {
+                    if failed {
+                        self.closing = false;
+                        self.dialog = Some(Dialog::CloseAnyway);
+                    } else {
+                        return Task::batch([then, Task::done(Msg::CloseRequested)]);
+                    }
+                }
+                return then;
             }
             Msg::ShowD5(i) => {
                 let edits = self.typed();
                 self.d5_tab = i;
-                return self.edit(edits);
+                return Task::batch([self.edit(edits), self.read_device(false)]);
             }
             Msg::ShowFw(i) => {
                 let edits = self.typed();
@@ -447,7 +605,8 @@ impl App {
                     let ask = self.backups.refresh();
                     then = self.backup(ask);
                 }
-                return Task::batch([self.load(), then]);
+                let _ = self.alarms.update(alarms::Msg::Discard);
+                return Task::batch([self.load(), then, self.read_device(true)]);
             }
             Msg::Loaded(turn, r) => {
                 if turn != self.turn {
@@ -462,10 +621,17 @@ impl App {
                 }
             }
             Msg::Refresh => {
+                let mut then = Task::none();
+                if let Some(i) = self.display_shown() {
+                    let ask = self.displays[i].look(0);
+                    then = self.display_do(i, ask);
+                }
                 if !self.refreshing {
                     self.refreshing = true;
-                    return Task::perform(plugin::get(), Msg::Refreshed);
+                    let get = Task::perform(plugin::get(), Msg::Refreshed);
+                    return Task::batch([then, get]);
                 }
+                return then;
             }
             Msg::Refreshed(r) => {
                 self.refreshing = false;
@@ -622,6 +788,12 @@ impl App {
                 // A change made just before closing is saved first.
                 let edits = self.typed();
                 let _ = self.edit(edits); // saved below, not when its timer is due
+                // The displays' are sent first; each answer comes back here while closing.
+                if let Some(i) = self.displays.iter().position(display::Display::waiting) {
+                    self.closing = true;
+                    let ask = self.displays[i].send();
+                    return self.display_do(i, ask);
+                }
                 if self.edits.is_empty() && self.saving.is_none() {
                     return self.close();
                 }
@@ -648,9 +820,23 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Msg> {
-        let mut page = Column::new().push(tab_bar(&TABS, self.tab, Msg::Show));
+        let now = self.state.as_ref().and_then(|s| s.ls_status.as_ref());
+        let alarm = now.filter(|s| !s.active.is_empty()).map(|s| {
+            let what = s.active.join(", ");
+            container(text(format!(
+                "⚠ LEAKSHIELD: {what} (fill level {:.1} %)",
+                s.fill
+            )))
+            .width(Fill)
+            .padding([8, 16])
+            .style(container::danger)
+        });
+        let mut page = Column::new()
+            .push(alarm)
+            .push(tab_bar(&TABS, self.tab, Msg::Show));
         match self.tab {
             Tab::D5Next => page = page.push(tab_bar(&D5_TABS, self.d5_tab, Msg::ShowD5)),
+            Tab::Leakshield => page = page.push(tab_bar(&LS_TABS, self.ls_tab, Msg::ShowLs)),
             Tab::Farbwerk => page = page.push(tab_bar(&FW_TABS, self.fw_tab, Msg::ShowFw)),
             _ => {}
         }
@@ -661,6 +847,10 @@ impl App {
         ];
         page = page
             .push(sensor(scrollable(tab).width(Fill).height(Fill)).on_resize(Msg::ViewportSize));
+        if self.alarms_shown() {
+            let bar = self.alarms.bar(now);
+            page = page.push(bar.map(|b| container(b.map(Msg::Alarms)).padding([8, 16])));
+        }
         let page = page.push(rule::horizontal(1)).push(self.bottom_bar());
         let page = sensor(page).on_resize(Msg::PageSize);
         match &self.dialog {
@@ -690,6 +880,15 @@ impl App {
         match self.tab {
             Tab::D5Next if self.d5_tab == 2 => soft(Device::D5Next),
             Tab::Farbwerk if self.fw_tab == 4 => soft(Device::Farbwerk),
+            Tab::Leakshield if self.ls_tab == LS_ALARMS => {
+                self.alarms.view(st.ls_status.as_ref()).map(Msg::Alarms)
+            }
+            _ if self.display_shown().is_some() => {
+                let i = self.display_shown().unwrap_or_default();
+                self.displays[i]
+                    .view(&st.readings)
+                    .map(move |m| Msg::Screen(i, m))
+            }
             _ if self.shown().is_some() => self.light_view(st),
             Tab::Backups => self.backups.view().map(Msg::Backups),
             _ => space().into(),
@@ -820,7 +1019,8 @@ impl App {
                     "The plugin takes a backup of how things are now first, so this can be undone. \
                      Akvarell's settings and the devices' lighting, effects, ranges, brightness \
                      and Strips go back to the backup. The D5 Next's pump and fan settings stay as \
-                     they are."
+                     they are. If the LEAKSHIELD's alarms are different in the backup, your desktop \
+                     asks for your password; without it they stay as they are."
                 ),
                 row![
                     button("Restore").on_press(Msg::Backups(backups::Msg::Restore)),

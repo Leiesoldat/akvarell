@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -39,11 +40,17 @@ const UISocketPath = "/run/akvarell-ui.sock"
 type uiRequest struct {
 	Op       string         `json:"op"`
 	Settings *aqua.Settings `json:"settings,omitempty"`
-	Device   string         `json:"device,omitempty"`  // "usb_reset": an aqua.USBDevices key
+	Device   string         `json:"device,omitempty"`  // "usb_reset", "display...": an aqua.USBDevices key
 	Backup   *aqua.BackupOp `json:"backup,omitempty"`  // "backup"
-	Changes  []string       `json:"changes,omitempty"` // "alarms_set" (the page only)
+	Changes  []string       `json:"changes,omitempty"` // "alarms_set", "display"
+	Page     int            `json:"page,omitempty"`    // "display": 0 is the whole display; "display_screen": 0 leaves it on its page
+	Name     string         `json:"name,omitempty"`    // "display_text", "display_image", "display_picture"
+	Text     string         `json:"text,omitempty"`    // "display_text"
+	Image    []byte         `json:"image,omitempty"`   // "display_image": an image file (base64)
+	Pixels   string         `json:"pixels,omitempty"`  // "display_picture": as in uiPicture
 
-	by string // who sent it, for the plugin log: "page", or "" for a settings window
+	by   string  // who sent it, for the plugin log: "page", or "" for a settings window
+	peer *uiPeer // the program that sent it over the settings socket
 }
 
 // uiDevice is a device the settings window's "Reset USB" menu lists.
@@ -101,9 +108,14 @@ type uiResponse struct {
 	Log    []string           `json:"log,omitempty"`
 	Host   *uiHost            `json:"host,omitempty"`
 	Window *aqua.WindowResult `json:"window,omitempty"`
-	// Alarms answers the page's "alarms" and "alarms_set"; LSStatus comes with "readings".
+	// Alarms answers "alarms" and "alarms_set"; LSStatus comes with "get" and "readings".
 	Alarms   []pageAlarm `json:"alarms,omitempty"`
 	LSStatus *pageStatus `json:"ls_status,omitempty"`
+	// Display answers "display", "display_text" and "display_picture", Screen "display_screen",
+	// Gray "display_image".
+	Display *uiDisplay `json:"display,omitempty"`
+	Screen  *uiScreen  `json:"screen,omitempty"`
+	Gray    *uiPicture `json:"gray,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the
@@ -150,9 +162,10 @@ func (s *Server) serveUIConn(c net.Conn, settingsPath string) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	enc := json.NewEncoder(c)
+	peer := peerOf(c)
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 1<<20 {
+		line, err := readLine(r, uiMaxRequest)
+		if errors.Is(err, errTooLarge) {
 			_ = enc.Encode(uiResponse{Error: "request too large"})
 			return
 		}
@@ -164,8 +177,46 @@ func (s *Server) serveUIConn(c net.Conn, settingsPath string) {
 			_ = enc.Encode(uiResponse{Error: "bad request: " + err.Error()})
 			continue
 		}
+		req.peer = peer
 		_ = enc.Encode(s.handleUI(req, settingsPath))
 	}
+}
+
+// uiMaxRequest has room for an image file of 8 MB.
+const uiMaxRequest = 12 << 20
+
+var errTooLarge = errors.New("request too large")
+
+// readLine reads up to the next line break, but no more than most bytes.
+func readLine(r *bufio.Reader, most int) ([]byte, error) {
+	var line []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		if len(line)+len(part) > most {
+			return nil, errTooLarge
+		}
+		line = append(line, part...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
+	}
+}
+
+// approver is who approves the request's changes to the LEAKSHIELD's alarms: nobody has to for
+// the page's, the user with a password for the socket's.
+func (r uiRequest) approver() approver {
+	if r.by == "page" {
+		return nil
+	}
+	return func(changes []string) error { return approveAlarms(r.peer, changes) }
+}
+
+func (s *Server) alarms(req uiRequest, approve approver) uiResponse {
+	ls := s.getLS()
+	if ls == nil {
+		return uiResponse{Error: "The LEAKSHIELD isn't connected, or wasn't when the plugin started."}
+	}
+	return alarmsReply(ls, req, approve)
 }
 
 func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
@@ -177,7 +228,7 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		}
 		resp := uiResponse{OK: true, Settings: &st, Readings: uiReadings(), Blend: s.activeBlends(), Outputs: aqua.Outputs(),
 			Devices: uiDevices(), CoolerControl: s.ccLightingSettings(), SoftSources: aqua.SoftSensorSources(),
-			SoftFed: uiSoftFed(), FarbwerkLoads: aqua.FarbwerkLoadSensors()}
+			SoftFed: uiSoftFed(), FarbwerkLoads: aqua.FarbwerkLoadSensors(), LSStatus: leakshieldStatus()}
 		if b := s.cachedBrightness(); b >= 0 {
 			resp.D5BrightnessNow = &b
 		}
@@ -192,8 +243,10 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		if req.Backup != nil {
 			op = *req.Backup
 		}
-		rep := s.backupDo(op)
+		rep := s.backupDo(op, req.approver())
 		return uiResponse{OK: true, Backup: &rep}
+	case "alarms", "alarms_set": // the page's come with their own approval (handlePage)
+		return s.alarms(req, req.approver())
 	case "usb_reset":
 		if err := s.resetUSB(req.Device); err != nil {
 			return uiResponse{Error: err.Error()}
@@ -235,6 +288,8 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		}
 		s.wakeSettings() // apply it now, not at the next poll
 		return uiResponse{OK: true}
+	case "display", "display_text", "display_screen", "display_image", "display_picture":
+		return s.display(req)
 	default:
 		return uiResponse{Error: fmt.Sprintf("unknown op %q", req.Op)}
 	}
@@ -335,6 +390,14 @@ func uiReadings() map[string]uiReading {
 			continue
 		}
 		r := uiReading{Unit: src.Unit, Label: src.Label, From: float64(src.From), To: float64(src.To)}
+		if v := src.Read(); !math.IsNaN(v) {
+			v = math.Round(v*10) / 10
+			r.Value = &v
+		}
+		out[src.Name] = r
+	}
+	for _, src := range aqua.D5Electrical { // for the pictures of the D5 Next's pages
+		r := uiReading{Unit: src.Unit, Label: src.Label}
 		if v := src.Read(); !math.IsNaN(v) {
 			v = math.Round(v*10) / 10
 			r.Value = &v

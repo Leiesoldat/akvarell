@@ -46,8 +46,10 @@ func (s *Server) RunBackups(stop <-chan struct{}) {
 }
 
 // backupDo carries out a backup action from the settings window or the plugin page and
-// answers with the status, the options and the list.
-func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
+// answers with the status, the options and the list. A restore that would change the LEAKSHIELD's
+// alarms asks approve first (nil: they're approved already, by CoolerControl's sign-in), and
+// leaves them as they are without it.
+func (s *Server) backupDo(op aqua.BackupOp, approve approver) aqua.BackupReply {
 	r := s.backupRunner()
 	rep := aqua.BackupReply{At: op.At, OK: true}
 	fail := func(err error) {
@@ -86,6 +88,16 @@ func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
 			break
 		}
 		devs := s.backupDevices()
+		restore, keptAlarms := b.Restore, ""
+		if approve != nil {
+			changes, err := b.AlarmChanges(devs)
+			if err == nil && len(changes) > 0 {
+				err = approve(changes)
+			}
+			if err != nil {
+				restore, keptAlarms = b.RestoreKeepingAlarms, err.Error()
+			}
+		}
 		pre, err := aqua.TakeBackup(devs, aqua.BackupPreRestore, pluginVersion)
 		if err != nil {
 			log.Printf("backup: %v", err)
@@ -94,7 +106,11 @@ func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
 			fail(fmt.Errorf("couldn't take the backup before restoring, so nothing was restored: %w", err))
 			break
 		}
-		res, err := b.Restore(devs)
+		res, err := restore(devs)
+		if keptAlarms != "" {
+			res.Warnings = append(res.Warnings, "the LEAKSHIELD's alarms weren't restored and stay as they are: "+keptAlarms)
+			log.Printf("backup: the LEAKSHIELD's alarms weren't restored: %s", keptAlarms)
+		}
 		rep.Restore = &res
 		if err != nil {
 			fail(err)
@@ -107,7 +123,7 @@ func (s *Server) backupDo(op aqua.BackupOp) aqua.BackupReply {
 			// Windows from before 2.0.1 still offer a location: say why it isn't taken.
 			if p := aqua.BackupPathSet(op.Options); p != "" && p != aqua.BackupPathSet(st.Backup) {
 				return fmt.Errorf("nothing was saved: the backup location can only be changed with sudo, " +
-					"since the plugin writes there as root: sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell")
+					"since the plugin writes there as root: sudo /usr/local/bin/akvarell backup set path=/var/backups/akvarell")
 			}
 			raw := aqua.KeepSudoOptions(st.Backup, op.Options) // the location and the scripts
 			if _, err := aqua.ParseBackupOptions(raw); err != nil {

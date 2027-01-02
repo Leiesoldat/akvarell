@@ -14,7 +14,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Host OS: Bazzite (immutable Fedora). GPU is AMD.
 - Local clone: `~/opt/aquafarbwerk`.
 - Builds and compiles happen in a **Fedora distrobox**, not on the host.
-- The `akvarell` CLI is installed to `~/.local/bin`.
+- The `akvarell` CLI is installed to `/usr/local/bin`, where only root can change it (`~/.local/bin` up to 2.2).
 - Running aquasuite means a full reboot into Windows, so prefer `akvarell` CLI commands over changing settings in aquasuite.
 - The aquaero is currently disabled in CoolerControl after a kernel change to the d5next driver.
 - My D5 Next has only the RGBpx header, USB and power connected (nothing on its fan header).
@@ -28,12 +28,12 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2026-12-29)
+## Status (as of 2027-01-01)
 
 - **v2.1.0 released** on 2026-12-28 (PR #19): the plugin page as a full settings screen, the LEAKSHIELD's alarms on it, and the Alarm Status sensor.
 - **v2.0.1 released** on 2026-12-27 (PR #18): security fix, the backup location is only set with sudo and must be a folder only root can change (`internal/aqua/backupdir.go`). v2.0.0 on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
 - **v2.2.0 released** on 2026-12-29 (PR #20): the settings window in iced (`ui-iced/`), one AppImage for Wayland and X11.
-- **Work branches: `test/release-2.3`** (the README and wiki cleanup first, then the LEAKSHIELD's alarms and other improvements) and **`test/release-3.0`**, both from `main` at v2.2.0. The full list is in `claude/todo.md` (in the claude.ai project, not in this repo).
+- **Work branches: `test/release-2.3`** (everything planned for 2.3 is built and tested on my hardware; the release candidate v2.3.0-rc1 is next) and **`test/release-3.0`**, both from `main` at v2.2.0. The full list is in `claude/todo.md` (in the claude.ai project, not in this repo).
 - **The README is short on purpose**: what it is, install, build. Everything else (CLI commands, devices, backups, alarms, troubleshooting) is in the GitHub wiki, which is its own Git repo; update the page there when something changes.
 - **The plugin page is a full settings screen since 2.1**, for remote and headless systems too. The settings window stays as well: I find it valuable next to the page (2026-12-28). The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
@@ -50,11 +50,17 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - The settings window stays Qt6.
 
 ### Release 2.1 (released 2026-12-28)
-- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; on the page only, `internal/service/pagealarms.go`, not on the settings socket, which any program of the user's can use).
+- The plugin page as a full settings screen: direct line to the plugin (done), a tab per device in the window's layout with changes applied on their own (D5 Next, LEAKSHIELD and Farbwerk done), and the LEAKSHIELD alarms (done; `internal/service/pagealarms.go`; on the page only until 2.3).
 - Active LEAKSHIELD alarms in CoolerControl (done): the read-only "Alarm Status" sensor (0 no data, 1 no alarm, 5 warning, 10 alarm), which the user makes one CoolerControl alert on.
 
 ### Release 2.2 (released 2026-12-29)
 - Settings window rewrite from Qt6 to iced (Rust), in `ui-iced/`. Done and passed on my system; the Qt window's code (`ui-qt/`) was removed on 2026-12-29 and stays in the Git history (last in 5124ce0).
+
+### Release 2.3
+- The LEAKSHIELD's alarms in the settings window (`ui-iced/src/alarms.rs`). The settings socket can be used by any program of the user's, so the plugin asks polkit for a password for each set of changes, restores included (`internal/service/approve.go`, `polkit/`).
+- The displays of the LEAKSHIELD and the D5 Next (done): Display tabs in the window (`ui-iced/src/display.rs`, `pictures.rs`) and on the page, `akvarell ls display` and `akvarell d5 display`; decoded in `re/PROTOCOL.md`, in `internal/aqua/leakshield_display.go`, `leakshield_texts.go`, `leakshield_pictures.go`, `d5next_display.go`. Aqua Computer's pictures aren't shipped. **Keep aquasuite's pace with the LEAKSHIELD** (0.6 s before a save, 2 s after it): without it, it stopped answering until a USB reset (2026-12-31).
+- It's meant to lead to the High Flow Next's display; I'm buying one.
+- The CLI moved to `/usr/local/bin` (done).
 
 ### Release 3.0 (idea)
 - Go backend to Rust, after the iced window has proved out.

@@ -1,5 +1,6 @@
 //! The settings socket (/run/akvarell-ui.sock; see internal/service/uisock.go): one JSON object
 //! per line each way.
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -38,9 +39,22 @@ pub struct State {
     pub ls_strips_now: Option<bool>,
     #[serde(default)]
     pub ls_brightness_now: Option<i64>,
+    /// What the LEAKSHIELD reports now (absent if it isn't known).
+    #[serde(default)]
+    pub ls_status: Option<LsStatus>,
 }
 
 /// A lighting output and the modes it has.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LsStatus {
+    /// The fill level in %.
+    #[serde(default)]
+    pub fill: f64,
+    /// The active alarms' names.
+    #[serde(default)]
+    pub active: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Output {
     pub key: String,
@@ -326,11 +340,78 @@ pub async fn usb_reset(key: String) -> Result<(), String> {
     .await
 }
 
+/// A little longer than the plugin leaves the password dialog open (approvalTime).
+const PASSWORD: Duration = Duration::from_secs(150);
+
+/// alarms reads the LEAKSHIELD's alarm settings, or changes some ("name=value") and reads them
+/// back. A change waits for the password.
+pub async fn alarms(changes: Vec<String>) -> Result<Vec<crate::alarms::Item>, String> {
+    background(move || {
+        let (req, wait) = if changes.is_empty() {
+            (json!({"op": "alarms"}), Duration::from_secs(10))
+        } else {
+            (json!({"op": "alarms_set", "changes": changes}), PASSWORD)
+        };
+        let mut v = call(&socket_path(), &req, wait)?;
+        serde_json::from_value(v["alarms"].take())
+            .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
+    })
+    .await
+}
+
+/// display sends one of the Display tabs' requests; `part` is what's wanted of the answer.
+pub async fn display<T: serde::de::DeserializeOwned + Send + 'static>(
+    req: Value,
+    part: &'static str,
+) -> Result<T, String> {
+    background(move || {
+        let mut v = call(&socket_path(), &req, Duration::from_secs(10))?;
+        serde_json::from_value(v[part].take())
+            .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
+    })
+    .await
+}
+
+/// The plugin takes a little more than this, in base64.
+const IMAGE_MAX: u64 = 8_000_000;
+
+/// image asks for an image file and has the plugin fit it to this icon or logo: its brightness,
+/// pixel by pixel. None: no file was chosen.
+pub async fn image(
+    device: &'static str,
+    name: String,
+) -> Result<Option<crate::canvases::Picture>, String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title("Choose an image")
+        .add_filter("Images", &["png", "jpg", "jpeg", "gif"])
+        .pick_file()
+        .await;
+    let Some(file) = file else { return Ok(None) };
+    let path = file.path().to_path_buf();
+    let req = background(move || {
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() > IMAGE_MAX {
+            return Err("it's larger than 8 MB".into());
+        }
+        let image = base64::engine::general_purpose::STANDARD
+            .encode(std::fs::read(&path).map_err(|e| e.to_string())?);
+        Ok(json!({"op": "display_image", "device": device, "name": name, "image": image}))
+    })
+    .await?;
+    display(req, "gray").await.map(Some)
+}
+
 /// backup sends one of the Backups tab's requests. The devices are read and written for it.
 pub async fn backup(op: Value) -> Result<Box<crate::backups::Reply>, String> {
     background(move || {
+        // A restore that changes the LEAKSHIELD's alarms asks for the password.
+        let wait = if op["action"] == "restore" {
+            PASSWORD + Duration::from_secs(30)
+        } else {
+            Duration::from_secs(30)
+        };
         let req = json!({"op": "backup", "backup": op});
-        let mut v = call(&socket_path(), &req, Duration::from_secs(30))?;
+        let mut v = call(&socket_path(), &req, wait)?;
         serde_json::from_value(v["backup"].take())
             .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
     })

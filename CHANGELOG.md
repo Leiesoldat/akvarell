@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.3.0
+
+### New
+- **The LEAKSHIELD's alarms in the settings window:** its tab now has Lighting and Alarms, with the
+  same settings as the plugin page. Apply lists the changes, and your desktop asks for a password
+  before they're made. An active alarm shows at the top of every tab.
+- **The displays of the LEAKSHIELD and the D5 Next**, in the settings window and on the plugin page: a
+  Display tab for each.
+  - LEAKSHIELD: brightness, time per page, rotation and inversion, and its ten pages with their
+    templates, texts, icons and data sources. The tab shows the picture that's on the display, and
+    texts can be renamed.
+  - **Your own icons and logo on the LEAKSHIELD:** draw them in the Display tab, or choose an image,
+    which is fitted to the size. The original pictures are kept and can be put back.
+  - D5 Next: the same settings, units, the four charts and which pages are shown, drawn with live
+    readings, power, voltage and current included.
+  - In the CLI: `akvarell ls display` and `akvarell d5 display`.
+
+### Changed
+- Restoring a backup also puts back the display settings of the D5 Next and the LEAKSHIELD, with the
+  LEAKSHIELD's texts, logo and icons.
+- The plugin log says when the LEAKSHIELD's alarms are watched again after it was off the USB bus.
+
+### Security
+- **The `akvarell` command is installed to `/usr/local/bin`**, where only root can change it, and the
+  installer removes the old copy from `~/.local/bin`. It's run with `sudo`, so any program of yours
+  that replaced the old copy would have become root. If a script or shortcut of yours uses the old
+  path, change it.
+- **Changes to the LEAKSHIELD's alarms from outside CoolerControl need a password.** Any program you
+  run can use the settings window's connection to the plugin, so the plugin asks polkit, and each
+  password covers only the changes named in the dialog.
+- **Restoring a backup from the settings window could change the alarms without a password.** If the
+  alarms in the backup are different, it now asks too; without the password the rest is restored
+  and the alarms stay as they are. The backups themselves can only be written by the plugin, so a
+  program could only bring back alarm settings you had before.
+
 ## 2.2.0
 
 ### New

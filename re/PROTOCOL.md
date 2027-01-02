@@ -159,6 +159,69 @@ has 0x01 while the fill level warning is active and 0x02 for the alarm; 772 chan
 it. The leak bits (0x04, 0x08) are assumed from 536. The fill level is at 71-72 (1/100 %). An
 alarm only ends some way past its trigger: at 21.3 % it was still on with the trigger at 20.48 %.
 
+## LEAKSHIELD display (decoded 2026-12-30)
+
+Four aquasuite captures, one setting at a time (152 config writes, and 14 more on 2026-12-31, every CRC valid,
+`internal/aqua/testdata/leakshield_display.txt`), checked against screenshots of the pages. In the
+config report 0x03, numbers big-endian:
+
+| Offset | Field |
+|---|---|
+| 63-64 | time per page, 1/10 s, 3 to 29 s. **30 s is "Disable automatic page change"**: aquasuite stores no switch for it, and 29 s when it's turned back on (captured 2026-12-31 on both devices) |
+| 65 | brightness: 0 maximum, 1 medium, 2 low |
+| 66 | brightness when idle: the same, 3 off |
+| 67-69 | `09 60 05`, never changed: unknown |
+| 72 | switches: 0x01 rotate, 0x08 automatic inversion **off**, 0x04 invert (counts with 0x08 only, kept without it), 0x02 "Switch off display after 10 minutes in standby" **off** |
+| 73-532 | ten pages of 46 bytes |
+
+Rotate is confirmed on hardware (2026-12-30). 0x04 and 0x08 follow from the order of the steps:
+aquasuite grays out Invert while the automatic is on, and here and on the D5 Next 0x04 was switched on
+after 0x08 and off before it (or 0x08 was set again first to do so). 0x02 was captured
+alone on 2026-12-31.
+
+A page:
+
+| | Field |
+|---|---|
+| +0 | template: 0 Logo, 1 Chart, 2 One value, 3 Two values, 4 Four values, 5 / 6 Three values 1 / 2, 7 Date + time, 8 Two bars, 9 / 10 Four bars 1 / 2, 11 Value + bar, 12 Value + time, 13 LEAKSHIELD state |
+| +1 | 0x01 shown in standby, 0x02 shown in normal operation; 0 = never shown |
+| +2..5 | icons 1-4 (0-15, in report 0x08's order), 0xff none |
+| +6..9 | texts 1-4 (0-39, report 0x08), 0xff none |
+| +10..13 | 0xff, unknown |
+| +14..17 | data sources 1-4, index times 4, 0xff none: Pressure, Fill level, Volume change, Pressure change, Pump speed, Flow, Sensor, Sensor, Sensor 1-12 |
+| +18..21 | 0xff (0 on some pages), unknown |
+| +22..25 | decimal places 1-4. aquasuite sets 0 with Volume change and Pump speed |
+| +26..29 | 0, unknown |
+| +30..45 | minimum and maximum 1-4 (u16 each), for the bars, in the unit shown: 10 to 50 % is 10 and 50, 100 to 3000 rpm 100 and 3000. Kept when the source changes. Below zero not captured |
+
+Changing the template changes only +0; what it doesn't show is kept. Which values a template shows:
+`LSTemplates` in `internal/aqua/leakshield_display.go`.
+
+**Show a page** (output report 0x02, nothing saved): `02 00 00 00 04 00 <page from 0> <u16 time,
+1/10 s> <CRC>`; aquasuite uses 30 s and sends it after every change, then the save report.
+
+**The picture on the display** (GET feature report 0x05, 1028 bytes): the page (from 0) at 1, then
+1024 bytes, 128x64 pixels in eight rows of 128 bytes, each byte a column of 8 pixels, lowest bit on
+top; `00 01` at the end. Brightness, and most likely rotation, aren't in it.
+
+**Texts, logo and icons** (SET feature report 0x08, 3091 bytes, CRC over [1:3089] at 3089): 40 texts
+of 24 bytes from 1 (zero-padded), the logo at 961 (128x64: 128 columns of 8 bytes, lowest bit on
+top), 16 icons at 1985 (23x23: 23 columns of 3 bytes, the same way). aquasuite always writes all of
+it. GET returns the same report with a valid CRC (hardware, 2026-12-30). The pictures in
+it are Aqua Computer's: don't ship them.
+An icon's 24th row, the highest bit of each column's third byte, is 0. Akvarell changes a single icon
+or the logo by reading the report and writing it back whole (`leakshield_pictures.go`).
+
+**Pace:** after a config write aquasuite shows the page (+0.06 s), reads the picture (+0.3 s), saves
+(+0.6 s at the earliest, often 1 to 4 s) and then sends no request for at least 2 s. Akvarell saved at
+once, and after a page's change sent the show page command right behind the save. The LEAKSHIELD then
+stopped answering until a USB reset, twice (2026-12-31, both after a page's change; it stayed on the
+bus). Changes of the whole display, followed only by a GET of the picture, didn't do that. Akvarell
+keeps aquasuite's pace since (`lsSettle`, `lsQuiet`).
+
+aquasuite also sends the output report 0x04 (51 bytes, interrupt, once a second): 1-2 and 3-4 hold
+two readings, 5-32 `7f ff` (none); not decoded further.
+
 ## LEAKSHIELD effects (decoded 2026-11-26)
 
 **Effect settings (decoded 2026-12-04)**: an aquasuite capture of Rotating rainbow on the
@@ -247,6 +310,22 @@ a **USBDEVFS_RESET + ~25s settle** cleared it. Akvarell serializes whole read-mo
 behind a per-device mutex, and the plugin runs a single status loop for all its devices. The
 mutex only covers one process: the CLI and the plugin don't coordinate, so avoid running CLI
 commands that write to a device in rapid succession while the plugin is also writing to it.
+
+## D5 Next display (decoded 2026-12-30)
+
+Two aquasuite captures, one setting at a time (71 config writes, and 9 more on 2026-12-31, every CRC valid,
+`internal/aqua/testdata/d5_display.txt`), in the config report 0x03. No page or picture commands were
+sent, so unlike the LEAKSHIELD's display there's no known way to read back what it shows.
+
+| Offset | Field |
+|---|---|
+| 6 | temperature unit: 0 degrees C, 1 degrees F |
+| 7 | flow unit: 0 liters, 4 UK gallons, 2 US gallons |
+| 8-9 | time per page, seconds (u16 BE; the LEAKSHIELD has 1/10 s), 30 = no automatic page change |
+| 10-13 | pages shown, u32 BE: bits 0-14 the first 15 pages in aquasuite's order, 30 Fan summary, 31 Pump summary |
+| 18 / 19 | brightness / when idle: 0 maximum, 1 medium, 2 low, 3 off (idle only) |
+| 24 | switches as on the LEAKSHIELD (0x01, 0x04, 0x08); 0x10 device keys off, 0x02 "Use touch interface" (both captured alone 2026-12-31). Rotate is confirmed on hardware (2026-12-30). |
+| 26-40 | charts 1-4, 4 bytes apart (26, 30, 34, 38; the byte between them is 0): +0 source (0-15, in aquasuite's order: 0 water temperature, 1 flow, 6 fan speed, 12 pump speed), +1..2 interval u16 BE in 1/10 s (aquasuite's "0.5 seconds" is stored as 1) |
 
 ## D5 Next effects (decoded 2026-11-27)
 

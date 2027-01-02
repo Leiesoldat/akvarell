@@ -48,7 +48,7 @@ func takeBackup(devs aqua.BackupDevices, reason string) string {
 	path, err := aqua.WriteBackup(aqua.BackupDir(), b)
 	if err != nil {
 		if os.IsPermission(err) {
-			fatal(fmt.Errorf("%w (the backups are in the plugin's folder: run it with sudo, e.g. sudo ~/.local/bin/akvarell %s)", err, strings.Join(os.Args[1:], " ")))
+			fatal(fmt.Errorf("%w (the backups are in the plugin's folder: run it with sudo, e.g. sudo /usr/local/bin/akvarell %s)", err, strings.Join(os.Args[1:], " ")))
 		}
 		fatal(err)
 	}

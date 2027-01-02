@@ -270,7 +270,7 @@ func UpdateSettings(path string, change func(*Settings) error) error {
 	b, _ := json.MarshalIndent(s, "", "  ")
 	if err := saveFile(path, b); err != nil {
 		if os.IsPermission(err) {
-			return fmt.Errorf("%w (the settings file is in the plugin directory: run with sudo, e.g. sudo ~/.local/bin/akvarell ...)", err)
+			return fmt.Errorf("%w (the settings file is in the plugin directory: run with sudo, e.g. sudo /usr/local/bin/akvarell ...)", err)
 		}
 		return err
 	}

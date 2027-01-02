@@ -66,6 +66,8 @@ type Leakshield struct {
 	// mu serializes read-modify-write cycles — see D5Next.mu (concurrent feature reports on
 	// one hidapi handle EPIPE and wedge the device); also with other programs (devLock).
 	mu devLock
+	// saved is when the last save report went out (see quiet).
+	saved time.Time
 }
 
 // lsConfig is the LEAKSHIELD's config report.
@@ -109,7 +111,11 @@ type ProbeResult struct {
 func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	buf := make([]byte, lsProbeLen)
+	size := lsProbeLen
+	if rid == lsScreenReport || rid == lsTextReport {
+		size = lsBigReport // as aquasuite
+	}
+	buf := make([]byte, size)
 	buf[0] = rid
 	n, err := l.dev.GetFeatureReport(buf)
 	if err != nil && rid == lsReport {
@@ -177,11 +183,28 @@ func (l *Leakshield) writeConfigSave(cfg []byte, save bool) error {
 	if !save {
 		return nil
 	}
+	return l.save()
+}
+
+// The LEAKSHIELD's pace, from aquasuite's captures of its display settings: it saves a change 0.6 s
+// after writing it at the earliest, and asks the LEAKSHIELD for nothing in the 2 s after that.
+// Saving at once and turning the display to the changed page right behind it, the LEAKSHIELD
+// stopped answering until a USB reset (2026-12-31).
+var (
+	lsSettle = 600 * time.Millisecond
+	lsQuiet  = 2 * time.Second
+)
+
+func (l *Leakshield) save() error {
+	l.saved = time.Now()
 	if _, err := l.dev.Write(saveReport); err != nil {
 		return fmt.Errorf("save report 0x02 (output): %w", err)
 	}
 	return nil
 }
+
+// quiet waits until the last save is long enough ago.
+func (l *Leakshield) quiet() { time.Sleep(time.Until(l.saved.Add(lsQuiet))) }
 
 // SetColor sets a single static color from 8-bit RGB (hue, saturation and brightness). It
 // also selects the static effect, so it overrides any running onboard effect.

@@ -286,7 +286,7 @@ func (l *Leakshield) Config() ([]byte, error) {
 
 // SetAlarms changes alarm settings ("name=value") and returns the config as written.
 func (l *Leakshield) SetAlarms(changes []string) ([]byte, error) {
-	return l.editAlarms(func(cfg []byte) error { return lsSetAlarms(cfg, changes) })
+	return l.editConfig(func(cfg []byte) error { return lsSetAlarms(cfg, changes) })
 }
 
 // RestoreAlarms puts back only the alarm settings of saved, a whole config report from a backup.
@@ -294,15 +294,16 @@ func (l *Leakshield) RestoreAlarms(saved []byte) ([]byte, error) {
 	if len(saved) != lsLen {
 		return nil, fmt.Errorf("the saved config is %d bytes, not %d", len(saved), lsLen)
 	}
-	return l.editAlarms(func(cfg []byte) error {
+	return l.editConfig(func(cfg []byte) error {
 		copyOwned(cfg, saved, lsAlarmOwned)
 		return nil
 	})
 }
 
-func (l *Leakshield) editAlarms(edit func(cfg []byte) error) ([]byte, error) {
+func (l *Leakshield) editConfig(edit func(cfg []byte) error) ([]byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.quiet()
 	cfg, err := l.readConfig()
 	if err != nil {
 		return nil, err
@@ -314,7 +315,11 @@ func (l *Leakshield) editAlarms(edit func(cfg []byte) error) ([]byte, error) {
 	if slices.Equal(before, cfg) {
 		return cfg, nil
 	}
-	return cfg, l.writeConfig(cfg)
+	if err := l.writeConfigSave(cfg, false); err != nil {
+		return nil, err
+	}
+	time.Sleep(lsSettle)
+	return cfg, l.save()
 }
 
 // The status report.
@@ -465,6 +470,14 @@ func LastLSStatus() (LSStatus, bool) {
 	return lsLast.s, !lsLast.at.IsZero() && time.Since(lsLast.at) < 2*lsStatusWait
 }
 
+// lsActiveText names the active alarms for the log.
+func lsActiveText(s LSStatus) string {
+	if a := s.Active(); len(a) > 0 {
+		return "active: " + strings.Join(a, ", ")
+	}
+	return "none is active"
+}
+
 // WatchLSAlarms logs each alarm of the LEAKSHIELD when it starts and ends, until stop is closed.
 func WatchLSAlarms(stop <-chan struct{}) {
 	watchLSAlarms(stop, func() (lsStatusSource, error) { return openLSStatus() }, 5*time.Second)
@@ -492,7 +505,10 @@ func watchLSAlarms(stop <-chan struct{}, open func() (lsStatusSource, error), re
 				if s, err = r.next(); err != nil {
 					break
 				}
-				failed = false
+				if failed {
+					log.Printf("LEAKSHIELD: watching its alarms again (%s)", lsActiveText(s))
+					failed = false
+				}
 				lsLast.Lock()
 				lsLast.s, lsLast.at = s, time.Now()
 				lsLast.Unlock()
@@ -525,3 +541,53 @@ func watchLSAlarms(stop <-chan struct{}, open func() (lsStatusSource, error), re
 
 // CheckLeakshieldConfig checks the length and CRC of a saved config report.
 func CheckLeakshieldConfig(cfg []byte) error { return lsConfig.check(cfg, len(cfg), "") }
+
+// Title is the setting's name in a sentence, with the alarm it belongs to: the labels with a
+// space in front belong to the one before them without.
+func (a LSAlarmSetting) Title() string {
+	of := ""
+	for _, s := range LSAlarmSettings {
+		if !strings.HasPrefix(s.Label, " ") {
+			of = s.Label
+		}
+		if s.Name == a.Name {
+			break
+		}
+	}
+	if of == a.Label {
+		return a.Label
+	}
+	return of + ", " + strings.TrimSpace(a.Label)
+}
+
+// lsAlarmDiff describes how the alarm settings in b differ from those in a, a line per setting.
+func lsAlarmDiff(a, b []byte) []string {
+	var out []string
+	for _, s := range LSAlarmSettings {
+		if was, is := s.Get(a), s.Get(b); was != is {
+			out = append(out, fmt.Sprintf("%s: %s → %s", s.Title(), was, is))
+		}
+	}
+	if len(out) == 0 && !slices.Equal(ownedBytes(a, lsAlarmOwned), ownedBytes(b, lsAlarmOwned)) {
+		out = []string{"details that aren't shown (such as the shortcut kept for an action that's off)"}
+	}
+	return out
+}
+
+// AlarmChanges describes what SetAlarms(changes) would change on the device now, or why it
+// can't. Nothing is written.
+func (l *Leakshield) AlarmChanges(changes []string) ([]string, error) {
+	cfg, err := l.Config()
+	if err != nil {
+		return nil, err
+	}
+	return lsAlarmChanges(cfg, changes)
+}
+
+func lsAlarmChanges(cfg []byte, changes []string) ([]string, error) {
+	to := slices.Clone(cfg)
+	if err := lsSetAlarms(to, changes); err != nil {
+		return nil, err
+	}
+	return lsAlarmDiff(cfg, to), nil
+}
