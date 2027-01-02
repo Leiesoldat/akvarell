@@ -28,12 +28,13 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Keep the to-do list in `claude/todo.md` and update it whenever the list changes.
 - I delete branches on the GitHub website, and I've published releases there because `gh` hasn't been signed in. Ask before pushing, tagging or releasing.
 
-## Status (as of 2027-01-01)
+## Status (as of 2027-01-02)
 
 - **v2.1.0 released** on 2026-12-28 (PR #19): the plugin page as a full settings screen, the LEAKSHIELD's alarms on it, and the Alarm Status sensor.
 - **v2.0.1 released** on 2026-12-27 (PR #18): security fix, the backup location is only set with sudo and must be a folder only root can change (`internal/aqua/backupdir.go`). v2.0.0 on 2026-12-24 (PR #17; v1.2.0 on 2026-12-22, PR #16; v1.1.0, PR #15; v1.0.0, PR #9). The repo is no longer a fork on GitHub.
 - **v2.2.0 released** on 2026-12-29 (PR #20): the settings window in iced (`ui-iced/`), one AppImage for Wayland and X11.
-- **Work branches: `test/release-2.3`** (everything planned for 2.3 is built and tested on my hardware; the release candidate v2.3.0-rc1 is next) and **`test/release-3.0`**, both from `main` at v2.2.0. The full list is in `claude/todo.md` (in the claude.ai project, not in this repo).
+- **v2.3.0 released** on 2027-01-02 (PR #22): the displays of the LEAKSHIELD and the D5 Next, the LEAKSHIELD's alarms in the window, and the CLI in `/usr/local/bin`.
+- **Work branches: `test/release-2.4`** (from `main` at v2.3.0; the High Flow Next, which I have on order, 2027-01-02) and **`test/release-3.0`** (from `main` at v2.2.0). The full list is in `claude/todo.md` (in the claude.ai project, not in this repo).
 - **The README is short on purpose**: what it is, install, build. Everything else (CLI commands, devices, backups, alarms, troubleshooting) is in the GitHub wiki, which is its own Git repo; update the page there when something changes.
 - **The plugin page is a full settings screen since 2.1**, for remote and headless systems too. The settings window stays as well: I find it valuable next to the page (2026-12-28). The page talks to the plugin through CoolerControl's plugin data proxy (`internal/service/pageapi.go`).
 - **The rename and the 1.x upgrade are in place** (`install.sh`, `internal/aqua/migrate.go`), and my own system was upgraded with it on 2026-12-22. "aquapx" stays only where 1.x is meant (the upgrade, old backups' names, script variables, the window's old theme setting and desktop entries).
@@ -56,11 +57,13 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 ### Release 2.2 (released 2026-12-29)
 - Settings window rewrite from Qt6 to iced (Rust), in `ui-iced/`. Done and passed on my system; the Qt window's code (`ui-qt/`) was removed on 2026-12-29 and stays in the Git history (last in 5124ce0).
 
-### Release 2.3
+### Release 2.3 (released 2027-01-02)
 - The LEAKSHIELD's alarms in the settings window (`ui-iced/src/alarms.rs`). The settings socket can be used by any program of the user's, so the plugin asks polkit for a password for each set of changes, restores included (`internal/service/approve.go`, `polkit/`).
 - The displays of the LEAKSHIELD and the D5 Next (done): Display tabs in the window (`ui-iced/src/display.rs`, `pictures.rs`) and on the page, `akvarell ls display` and `akvarell d5 display`; decoded in `re/PROTOCOL.md`, in `internal/aqua/leakshield_display.go`, `leakshield_texts.go`, `leakshield_pictures.go`, `d5next_display.go`. Aqua Computer's pictures aren't shipped. **Keep aquasuite's pace with the LEAKSHIELD** (0.6 s before a save, 2 s after it): without it, it stopped answering until a USB reset (2026-12-31).
-- It's meant to lead to the High Flow Next's display; I'm buying one.
 - The CLI moved to `/usr/local/bin` (done).
+
+### Release 2.4
+- The High Flow Next, once mine is in the loop: its lighting effects, its display, a tab in the window and on the page, and the fix for #14 tested on hardware. First `akvarell hfn probe`, before aquasuite or Akvarell changes anything on it; then the captures (`claude/high-flow-next-checklist.md` in the claude.ai project).
 
 ### Release 3.0 (idea)
 - Go backend to Rust, after the iced window has proved out.
@@ -71,7 +74,6 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Test with the next CoolerControl release: its new plugin device UIDs. Until then don't change the plugin ID, `uid_info` or the device names.
 
 ### Backlog / later
-- High Flow Next support (I don't own one yet).
 - Cooling Delta (not blocking): soft sensor 1 in my aquasuite = Cooling Delta, ambient vs water. Needs the aquaero back in CoolerControl; watch for a kernel fix to the d5next driver.
 - Webview settings window (`test/popout-webview`): undecided whether it stays, since the settings window is working well. Keep it in step with UI changes in case I test it.
 - Sound effects and AMBIENTpx are disabled: their audio goes through a display device (VISION, or an aquaero with a display), and VISION isn't part of the plugin.

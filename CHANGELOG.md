@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.0 (in progress)
+
+### New
+- `akvarell hfn probe` saves the High Flow Next's settings as they are, without changing anything.
+
 ## 2.3.0
 
 ### New

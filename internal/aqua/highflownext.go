@@ -77,6 +77,13 @@ func (f *HighFlowNext) readConfig() ([]byte, error) {
 	return buf, nil
 }
 
+// Probe reads feature report rid as it is, whatever its length and CRC. Read-only.
+func (f *HighFlowNext) Probe(rid byte) (*ProbeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return probeReport(f.dev, rid, lsBigReport, hfnConfig)
+}
+
 // writeConfig recomputes the CRC, writes the config back and commits it (save report).
 func (f *HighFlowNext) writeConfig(cfg []byte) error { return f.writeConfigSave(cfg, true) }
 

@@ -277,6 +277,29 @@ func runHFN(args []string) {
 			fatal(err)
 		}
 		fmt.Printf("High Flow Next: %d color records (hue,sat,val)=%v\n", len(hs), hs)
+	case "probe":
+		rid := uint64(0x03)
+		if len(args) > 1 {
+			if rid, err = strconv.ParseUint(strings.TrimPrefix(strings.ToLower(args[1]), "0x"), 16, 8); err != nil {
+				fatal(fmt.Errorf("bad report id %q", args[1]))
+			}
+		}
+		out := fmt.Sprintf("high-flow-next_report%02x.bin", rid)
+		if len(args) > 2 {
+			out = args[2]
+		}
+		p, err := f.Probe(byte(rid))
+		if err != nil {
+			fatal(err)
+		}
+		if err := os.WriteFile(out, p.Data, 0o644); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("report 0x%02x: %d bytes saved -> %s (checksum %s)\n", rid, p.N, out,
+			map[bool]string{true: "OK", false: "doesn't match"}[p.CRCOK])
+		if rid == 0x03 && !p.LenOK {
+			fmt.Println("Akvarell expects 682 bytes, so it won't change anything on this High Flow Next")
+		}
 	default:
 		usage()
 	}
@@ -884,6 +907,7 @@ usage:
   akvarell d5  probe [file]              READ-ONLY: save the config report
   akvarell hfn color <RRGGBB|name>       recolor the flow indicator
   akvarell hfn dump                      show the color records (hue, sat, val)
+  akvarell hfn probe [rid] [file]        READ-ONLY: save a feature report (default 0x03, the config)
   akvarell ls  color <RRGGBB|name>       LEAKSHIELD color (hue/sat/brightness)
   akvarell ls  effect <name> [color]     LEAKSHIELD onboard effect (base color default red)
   akvarell ls  effects                   list LEAKSHIELD effects and sensor modes

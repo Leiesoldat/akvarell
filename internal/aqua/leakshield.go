@@ -98,16 +98,14 @@ func (l *Leakshield) Close() error { return closeHID(l.dev) }
 type ProbeResult struct {
 	Data     []byte // bytes actually returned (len == N)
 	N        int    // byte count hidapi reported
-	LenOK    bool   // N == lsLen
+	LenOK    bool   // N is the config report's length
 	CRCOK    bool   // CRC-16/USB over [1:N-2] matches the last two bytes (big-endian)
 	CRCCalc  uint16
 	CRCStore uint16
 }
 
 // Probe reads feature report rid and reports length + CRC status WITHOUT refusing on mismatch.
-// Read-only: it never writes to the device. It first asks with an oversized buffer (so a longer
-// report is visible); some firmware stalls a GET_REPORT whose wLength exceeds the report size,
-// so on error it retries with the exact captured length (750 for report 0x03).
+// Read-only: it never writes to the device.
 func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -115,16 +113,22 @@ func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 	if rid == lsScreenReport || rid == lsTextReport {
 		size = lsBigReport // as aquasuite
 	}
+	return probeReport(l.dev, rid, size, configReport{lsReport, lsLen, lsLen - 2})
+}
+
+// probeReport asks for report rid with an oversized buffer first (so a longer report is visible);
+// some firmware stalls a GET_REPORT whose wLength exceeds the report size, so if the config report
+// fails it's asked for again with its exact length.
+func probeReport(dev hidDev, rid byte, size int, config configReport) (*ProbeResult, error) {
 	buf := make([]byte, size)
 	buf[0] = rid
-	n, err := l.dev.GetFeatureReport(buf)
-	if err != nil && rid == lsReport {
+	n, err := dev.GetFeatureReport(buf)
+	if want := len(config.newBuf()); err != nil && rid == config.newBuf()[0] {
 		first := err
-		buf = make([]byte, lsLen)
-		buf[0] = rid
-		n, err = l.dev.GetFeatureReport(buf)
+		buf = config.newBuf()
+		n, err = dev.GetFeatureReport(buf)
 		if err != nil {
-			return nil, fmt.Errorf("get report 0x%02x: %v (with %d-byte buffer), %w (with %d-byte buffer)", rid, first, lsProbeLen, err, lsLen)
+			return nil, fmt.Errorf("get report 0x%02x: %v (with %d-byte buffer), %w (with %d-byte buffer)", rid, first, size, err, want)
 		}
 	}
 	if err != nil {
@@ -133,7 +137,7 @@ func (l *Leakshield) Probe(rid byte) (*ProbeResult, error) {
 	if n < 0 || n > len(buf) {
 		return nil, fmt.Errorf("get report 0x%02x: bad length %d", rid, n)
 	}
-	p := &ProbeResult{Data: append([]byte(nil), buf[:n]...), N: n, LenOK: n == lsLen}
+	p := &ProbeResult{Data: append([]byte(nil), buf[:n]...), N: n, LenOK: n == len(config.newBuf())}
 	if n >= 4 {
 		p.CRCCalc, p.CRCStore = configReport{rid, n, n - 2}.crc(buf)
 		p.CRCOK = p.CRCCalc == p.CRCStore
