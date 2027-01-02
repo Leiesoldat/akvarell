@@ -123,7 +123,7 @@ func (s *Server) backupDo(op aqua.BackupOp, approve approver) aqua.BackupReply {
 			// Windows from before 2.0.1 still offer a location: say why it isn't taken.
 			if p := aqua.BackupPathSet(op.Options); p != "" && p != aqua.BackupPathSet(st.Backup) {
 				return fmt.Errorf("nothing was saved: the backup location can only be changed with sudo, " +
-					"since the plugin writes there as root: sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell")
+					"since the plugin writes there as root: sudo /usr/local/bin/akvarell backup set path=/var/backups/akvarell")
 			}
 			raw := aqua.KeepSudoOptions(st.Backup, op.Options) // the location and the scripts
 			if _, err := aqua.ParseBackupOptions(raw); err != nil {

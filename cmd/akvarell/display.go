@@ -84,12 +84,16 @@ func runLSDisplay(l *aqua.Leakshield, args []string) {
 				fmt.Printf("%-18s %s\n", name, aqua.LSText(texts, i))
 			}
 		}
+	case cmd == "picture" && len(args) > 1:
+		if err := runLSPicture(l, args[1], args[2:]); err != nil {
+			fatal(err)
+		}
 	case cmd == "restore" && len(args) == 2:
 		if cfg, err = l.RestoreDisplay(lsSavedConfig(args[1])); err != nil {
 			fatal(err)
 		}
 		showLSDisplay(cfg)
-	case len(args) == 1 && cmd != "set" && cmd != "page" && cmd != "text" && cmd != "restore" && cmd != "help":
+	case len(args) == 1 && cmd != "set" && cmd != "page" && cmd != "text" && cmd != "picture" && cmd != "restore" && cmd != "help":
 		showLSDisplay(lsSavedConfig(cmd))
 	default:
 		fmt.Println("settings of the whole display:")
@@ -103,8 +107,72 @@ func runLSDisplay(l *aqua.Leakshield, args []string) {
 		fmt.Println("  and the same for 2 to 4, as far as the template has them")
 		fmt.Printf("sources: %s\nicons:   %s\ntexts:   %s\n", strings.Join(aqua.LSSources, " "),
 			strings.Join(aqua.LSIcons, " "), strings.Join(aqua.LSTexts, " "))
-		fatal(fmt.Errorf("usage: akvarell ls display [<backup> | set <name>=<value> ... | page <1-10> [<name>=<value> ...] | screen [1-10] [file.png] | text [<name> <text>] | restore <backup>]"))
+		fatal(fmt.Errorf("usage: akvarell ls display [<backup> | set <name>=<value> ... | page <1-10> [<name>=<value> ...] | screen [1-10] [file.png] | text [<name> <text>] | " +
+			"picture <icon or logo> [<image file> [from=<1-100>] [invert] | original | save <file.png>] | restore <backup>]"))
 	}
+}
+
+// runLSPicture shows, saves or changes an icon or the logo.
+func runLSPicture(l *aqua.Leakshield, name string, args []string) error {
+	w, h, err := aqua.LSPictureSize(name)
+	if err != nil {
+		return fmt.Errorf("%w; there are: %s", err, strings.Join(aqua.LSPictures(), " "))
+	}
+	save := len(args) == 2 && args[0] == "save"
+	if len(args) > 0 && !save {
+		var im *image.Gray
+		if args[0] == "original" && len(args) == 1 {
+			im, err = aqua.LSOriginal(name)
+		} else {
+			im, err = pictureFile(args, w, h)
+		}
+		if err == nil {
+			err = l.SetPicture(name, im)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	rep, err := l.Texts()
+	if err != nil {
+		return err
+	}
+	im, err := aqua.LSPicture(rep, name)
+	if err != nil {
+		return err
+	}
+	if save {
+		return writePNG(args[1], im)
+	}
+	printScreen(im)
+	return nil
+}
+
+// pictureFile is an image file in w x h black and white pixels: <file> [from=<percent>] [invert].
+func pictureFile(args []string, w, h int) (*image.Gray, error) {
+	from, invert := 50, false
+	for _, a := range args[1:] {
+		v, ok := strings.CutPrefix(a, "from=")
+		n, err := strconv.Atoi(v)
+		switch {
+		case ok && err == nil && n >= 1 && n <= 100:
+			from = n
+		case a == "invert":
+			invert = true
+		default:
+			return nil, fmt.Errorf("%q: want from=<1-100> or invert", a)
+		}
+	}
+	f, err := os.Open(args[0])
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	im, err := aqua.ReadPicture(f, w, h)
+	if err != nil {
+		return nil, err
+	}
+	return aqua.Lit(im, from, invert), nil
 }
 
 func showLSDisplay(cfg []byte) {
@@ -171,9 +239,9 @@ func runD5Display(d *aqua.D5Next, args []string) {
 
 // printScreen draws the picture with half blocks, two rows of pixels a line.
 func printScreen(im *image.Gray) {
-	for y := 0; y < aqua.LSScreenH; y += 2 {
+	for y := 0; y < im.Bounds().Dy(); y += 2 {
 		var b strings.Builder
-		for x := range aqua.LSScreenW {
+		for x := range im.Bounds().Dx() {
 			i := 0
 			if im.GrayAt(x, y).Y > 0 {
 				i = 1

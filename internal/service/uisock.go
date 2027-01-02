@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -43,8 +44,10 @@ type uiRequest struct {
 	Backup   *aqua.BackupOp `json:"backup,omitempty"`  // "backup"
 	Changes  []string       `json:"changes,omitempty"` // "alarms_set", "display"
 	Page     int            `json:"page,omitempty"`    // "display": 0 is the whole display; "display_screen": 0 leaves it on its page
-	Name     string         `json:"name,omitempty"`    // "display_text"
+	Name     string         `json:"name,omitempty"`    // "display_text", "display_image", "display_picture"
 	Text     string         `json:"text,omitempty"`    // "display_text"
+	Image    []byte         `json:"image,omitempty"`   // "display_image": an image file (base64)
+	Pixels   string         `json:"pixels,omitempty"`  // "display_picture": as in uiPicture
 
 	by   string  // who sent it, for the plugin log: "page", or "" for a settings window
 	peer *uiPeer // the program that sent it over the settings socket
@@ -108,9 +111,11 @@ type uiResponse struct {
 	// Alarms answers "alarms" and "alarms_set"; LSStatus comes with "get" and "readings".
 	Alarms   []pageAlarm `json:"alarms,omitempty"`
 	LSStatus *pageStatus `json:"ls_status,omitempty"`
-	// Display answers "display" and "display_text", Screen "display_screen".
+	// Display answers "display", "display_text" and "display_picture", Screen "display_screen",
+	// Gray "display_image".
 	Display *uiDisplay `json:"display,omitempty"`
 	Screen  *uiScreen  `json:"screen,omitempty"`
+	Gray    *uiPicture `json:"gray,omitempty"`
 }
 
 // ServeUI listens on path until the listener fails. owner is the uid allowed to connect: the
@@ -159,8 +164,8 @@ func (s *Server) serveUIConn(c net.Conn, settingsPath string) {
 	enc := json.NewEncoder(c)
 	peer := peerOf(c)
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 1<<20 {
+		line, err := readLine(r, uiMaxRequest)
+		if errors.Is(err, errTooLarge) {
 			_ = enc.Encode(uiResponse{Error: "request too large"})
 			return
 		}
@@ -174,6 +179,26 @@ func (s *Server) serveUIConn(c net.Conn, settingsPath string) {
 		}
 		req.peer = peer
 		_ = enc.Encode(s.handleUI(req, settingsPath))
+	}
+}
+
+// uiMaxRequest has room for an image file of 8 MB.
+const uiMaxRequest = 12 << 20
+
+var errTooLarge = errors.New("request too large")
+
+// readLine reads up to the next line break, but no more than most bytes.
+func readLine(r *bufio.Reader, most int) ([]byte, error) {
+	var line []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		if len(line)+len(part) > most {
+			return nil, errTooLarge
+		}
+		line = append(line, part...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
 	}
 }
 
@@ -263,7 +288,7 @@ func (s *Server) handleUI(req uiRequest, settingsPath string) uiResponse {
 		}
 		s.wakeSettings() // apply it now, not at the next poll
 		return uiResponse{OK: true}
-	case "display", "display_text", "display_screen":
+	case "display", "display_text", "display_screen", "display_image", "display_picture":
 		return s.display(req)
 	default:
 		return uiResponse{Error: fmt.Sprintf("unknown op %q", req.Op)}
@@ -365,6 +390,14 @@ func uiReadings() map[string]uiReading {
 			continue
 		}
 		r := uiReading{Unit: src.Unit, Label: src.Label, From: float64(src.From), To: float64(src.To)}
+		if v := src.Read(); !math.IsNaN(v) {
+			v = math.Round(v*10) / 10
+			r.Value = &v
+		}
+		out[src.Name] = r
+	}
+	for _, src := range aqua.D5Electrical { // for the pictures of the D5 Next's pages
+		r := uiReading{Unit: src.Unit, Label: src.Label}
 		if v := src.Read(); !math.IsNaN(v) {
 			v = math.Round(v*10) / 10
 			r.Value = &v

@@ -8,6 +8,7 @@ mod desktop;
 mod display;
 mod farbwerk;
 mod parts;
+mod pictures;
 mod plugin;
 mod preview;
 mod rgbpx;
@@ -357,6 +358,15 @@ impl App {
                     let req = ask(json!({"op": "display_text", "name": name, "text": text}));
                     Task::perform(plugin::display(req, "display"), move |r| {
                         Msg::Screen(i, M::Renamed(r))
+                    })
+                }
+                Do::Choose(name) => Task::perform(plugin::image(device, name), move |r| {
+                    Msg::Screen(i, M::Draw(pictures::Msg::Chosen(r)))
+                }),
+                Do::Picture(name, pixels) => {
+                    let req = ask(json!({"op": "display_picture", "name": name, "pixels": pixels}));
+                    Task::perform(plugin::display(req, "display"), move |r| {
+                        Msg::Screen(i, M::Drawn(r))
                     })
                 }
             });

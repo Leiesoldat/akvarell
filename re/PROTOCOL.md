@@ -209,6 +209,8 @@ of 24 bytes from 1 (zero-padded), the logo at 961 (128x64: 128 columns of 8 byte
 top), 16 icons at 1985 (23x23: 23 columns of 3 bytes, the same way). aquasuite always writes all of
 it. GET returns the same report with a valid CRC (hardware, 2026-12-30). The pictures in
 it are Aqua Computer's: don't ship them.
+An icon's 24th row, the highest bit of each column's third byte, is 0. Akvarell changes a single icon
+or the logo by reading the report and writing it back whole (`leakshield_pictures.go`).
 
 **Pace:** after a config write aquasuite shows the page (+0.06 s), reads the picture (+0.3 s), saves
 (+0.6 s at the earliest, often 1 to 4 s) and then sends no request for at least 2 s. Akvarell saved at

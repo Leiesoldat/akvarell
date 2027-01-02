@@ -558,7 +558,7 @@ impl Backups {
                 "The plugin writes there as root, so the location is set only with sudo, to a \
                  folder only root can change. The backups move along."
             ),
-            command("sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell"),
+            command("sudo /usr/local/bin/akvarell backup set path=/var/backups/akvarell"),
             row![
                 text("Preset").width(70),
                 pick_list(
@@ -715,7 +715,7 @@ impl Backups {
                  plugin folder's backup-scripts/."
             )
             .style(text::warning),
-            command("sudo ~/.local/bin/akvarell backup set post_snapshot_script=NAME"),
+            command("sudo /usr/local/bin/akvarell backup set post_snapshot_script=NAME"),
         ]
         .spacing(10)
         .width(Fill);

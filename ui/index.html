@@ -251,6 +251,13 @@
   .dp-tiles .dp-tile[aria-pressed=false] canvas { opacity: .35; }
   .dp-pic { display: block; width: 100%; aspect-ratio: 2; background: #000; }
   .dp-big { image-rendering: pixelated; }
+  .dp-owns { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  .dp-own { display: block; image-rendering: pixelated; background: #000; height: 32px; }
+  .dp-editor { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin-top: .8rem; padding-top: .8rem; border-top: 1px solid rgb(var(--border)); }
+  .dp-draw { display: block; width: 100%; height: auto; flex: 0 1 auto; align-self: flex-start; cursor: crosshair; touch-action: none; image-rendering: pixelated; }
+  .dp-tools { display: grid; gap: .6rem; align-content: start; flex: 1 1 16rem; min-width: 0; }
+  .dp-tools p { margin: 0; }
+  .dp-tools [hidden] { display: none; }
   .dp-page { display: grid; grid-template-columns: 256px minmax(0, 1fr); gap: 1rem 1.5rem; margin-top: .8rem; padding-top: .8rem;
              border-top: 1px solid rgb(var(--border)); }
   .dp-left { display: grid; gap: .6rem; align-content: start; }
@@ -447,7 +454,7 @@
       <label><input type="checkbox" data-bk="autoprune"> Remove old scheduled backups (beyond each level's count)</label>
       <label><input type="checkbox" data-bk="skip_unchanged"> Skip a scheduled backup when nothing changed since that level's last one</label>
       <p class="note">The plugin writes there as root, so the location is set only with sudo, to a folder only root
-        can change (the backups move along): <code>sudo ~/.local/bin/akvarell backup set path=/var/backups/akvarell</code></p>
+        can change (the backups move along): <code>sudo /usr/local/bin/akvarell backup set path=/var/backups/akvarell</code></p>
       <table id="bk-sched"><thead><tr><th>Level</th><th>Keep (0 = off)</th><th>When</th></tr></thead><tbody></tbody></table>
       <details class="sub">
         <summary>Advanced: pruning, scripts and monitoring</summary>
@@ -2375,16 +2382,17 @@ const DP_LOOK = 3500, DP_LOOK_FAILED = 30000, DP_PAUSE = 1300; // ms: how often 
 
 // The D5 Next's pages, as aquasuite calls them, and what's on them: [what it's of, reading, unit].
 const DP_PUMP = ['Pump', 'pumpspeed', 'rpm'], DP_DUTY = ['Pump', 'pumpduty', '%'], DP_FAN = ['Fan', 'fanspeed', 'rpm'], DP_FANDUTY = ['Fan', 'fanduty', '%'];
+const DP_WATTS = ['', 'pumpwatts', 'W'], DP_FANWATTS = ['', 'fanwatts', 'W'];
 const DP_WATER = ['Water', 'water', '°C'], DP_FLOW = ['Flow', 'flow', 'l/h'];
 const DP_PAGES = [
-  ['info', 'Device info', null], ['pump-speed-flow', 'Pump speed / flow', [DP_PUMP, DP_FLOW]], ['pump-power', 'Pump power', [DP_DUTY, ['', '', 'W']]],
+  ['info', 'Device info', null], ['pump-speed-flow', 'Pump speed / flow', [DP_PUMP, DP_FLOW]], ['pump-power', 'Pump power', [DP_DUTY, DP_WATTS]],
   ['pump-speed-water-temp', 'Pump speed / water temp.', [DP_PUMP, DP_WATER]], ['fan-power-speed', 'Fan power / speed', [DP_FANDUTY, ['', 'fanspeed', 'rpm']]],
-  ['fan-voltage-power', 'Fan voltage / power', [['Fan', '', 'V'], ['', '', 'W']]], ['fan-speed-water-temp', 'Fan speed / water temp.', [DP_FAN, DP_WATER]],
-  ['pump-fan-speed', 'Pump speed / fan speed', [DP_PUMP, DP_FAN]], ['pump-fan-power', 'Pump power / fan power', [['Pump', '', 'W'], ['Fan', '', 'W']]],
+  ['fan-voltage-power', 'Fan voltage / power', [['Fan', 'fanvolts', 'V'], DP_FANWATTS]], ['fan-speed-water-temp', 'Fan speed / water temp.', [DP_FAN, DP_WATER]],
+  ['pump-fan-speed', 'Pump speed / fan speed', [DP_PUMP, DP_FAN]], ['pump-fan-power', 'Pump power / fan power', [['Pump', 'pumpwatts', 'W'], ['Fan', 'fanwatts', 'W']]],
   ['pump-fan-output', 'Pump output / fan output', [DP_DUTY, DP_FANDUTY]], ['water-temp-flow', 'Water temp. / flow', [DP_WATER, DP_FLOW]],
   ['chart1', 'Chart 1', 'chart'], ['chart2', 'Chart 2', 'chart'], ['chart3', 'Chart 3', 'chart'], ['chart4', 'Chart 4', 'chart'],
-  ['fan-summary', 'Fan summary', [DP_FANDUTY, ['Voltage', '', 'V'], ['Current', '', 'mA'], ['Power', '', 'W'], ['Speed', 'fanspeed', 'rpm']]],
-  ['pump-summary', 'Pump summary', [DP_DUTY, ['Current', '', 'mA'], ['Speed', 'pumpspeed', 'rpm'], ['Power', '', 'W'], DP_FLOW]],
+  ['fan-summary', 'Fan summary', [DP_FANDUTY, ['Voltage', 'fanvolts', 'V'], ['Current', 'fanamps', 'mA'], ['Power', 'fanwatts', 'W'], ['Speed', 'fanspeed', 'rpm']]],
+  ['pump-summary', 'Pump summary', [DP_DUTY, ['Current', 'pumpamps', 'mA'], ['Speed', 'pumpspeed', 'rpm'], ['Power', 'pumpwatts', 'W'], DP_FLOW]],
 ];
 
 // dpTyped is a typed number as the plugin takes it (null: it doesn't); every other value as it is.
@@ -2407,10 +2415,38 @@ function dpDraw(cv, p, color = [255, 255, 255]) {
   ctx.putImageData(img, 0, 0);
 }
 
+// dpLit says for each pixel, row by row, whether it's lit; dpPixels is the way back.
+function dpLit(p) {
+  const row = Math.ceil(p.w / 8) * 2;
+  return Array.from({ length: p.w * p.h }, (_, i) => { const x = i % p.w, y = Math.floor(i / p.w); return !!(parseInt(p.pixels[y * row + (x >> 2)] || '0', 16) & (8 >> (x % 4))); });
+}
+function dpPixels(lit, w) {
+  let out = '';
+  for (let y = 0; y < lit.length; y += w) for (let x = 0; x < w; x += 8) {
+    let b = 0;
+    for (let i = 0; i < 8; i++) b = b * 2 + (x + i < w && lit[y + x + i] ? 1 : 0);
+    out += b.toString(16).padStart(2, '0');
+  }
+  return out;
+}
+// dpShrink is an image file as a PNG in base64, no larger than the plugin needs: CoolerControl
+// passes on 1 MB at most.
+async function dpShrink(file) {
+  let im;
+  try { im = await createImageBitmap(file); } catch { throw new Error("this browser can't read it as an image"); }
+  const most = 384, f = Math.min(1, most / Math.max(im.width, im.height)), cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(im.width * f));
+  cv.height = Math.max(1, Math.round(im.height * f));
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(im, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/png').split(',')[1];
+}
+
 class DisplayTab {
   constructor(device, name, root) {
     Object.assign(this, { device, name, root: document.getElementById(root), ls: device === 'leakshield', data: null, error: '', edits: new Map(), sending: null,
-      timer: null, page: 1, pictures: {}, screen: null, queue: [], looking: false, looked: 0, renaming: null, late: false, draws: [] });
+      timer: null, page: 1, pictures: {}, screen: null, queue: [], looking: false, looked: 0, renaming: null, late: false, draws: [], editor: null });
     // A field that's being typed in isn't taken away: what came in meanwhile is shown after it.
     this.root.addEventListener('focusout', () => setTimeout(() => { if (this.late && !this.typing()) this.build(); }));
   }
@@ -2423,6 +2459,7 @@ class DisplayTab {
     clearTimeout(this.timer);
     this.edits.clear();
     this.renaming = null;
+    this.editor = null;
     this.error = '';
     if (!live) {
       this.data = null;
@@ -2441,7 +2478,7 @@ class DisplayTab {
     this.look(0);
   }
   take(d) { // the answer to a change comes without the texts and icons
-    if (this.data && !d.texts) Object.assign(d, { texts: this.data.texts, icons: this.data.icons });
+    if (this.data && !d.texts) Object.assign(d, { texts: this.data.texts, icons: this.data.icons, logo: this.data.logo, originals: this.data.originals });
     this.data = d;
   }
   onDevice(page, name) {
@@ -2627,7 +2664,7 @@ class DisplayTab {
       now.textContent = this.queue.length ? 'Turning the display to each page…' : this.screen ? `The display shows page ${this.screen.page} now.` : "What the display shows isn't known right now.";
       all.textContent = this.queue.length ? 'Stop' : 'Refresh pictures';
     });
-    return [h('div', { class: 'ak-box' }, h('div', { class: 'dp-head' }, h('h3', { class: 'ak-h' }, 'Pages'), now, all), h('div', { class: 'dp-strip' }, ...tiles), this.onePage()), this.settings()];
+    return [h('div', { class: 'ak-box' }, h('div', { class: 'dp-head' }, h('h3', { class: 'ak-h' }, 'Pages'), now, all), h('div', { class: 'dp-strip' }, ...tiles), this.onePage()), this.ownPictures(), this.settings()];
   }
   onePage() {
     const n = this.page, t = this.template(n);
@@ -2680,6 +2717,114 @@ class DisplayTab {
     return h('div', { class: 'dp-with' }, this.choose(page, key, 'Text', [...texts.map(t => [t.name, label(t)]), none]), button);
   }
 
+  // --- The LEAKSHIELD's icons and logo: drawn here, or taken from an image file, which the plugin
+  // fits to the size. What's lit is decided here (ui-iced/src/pictures.rs does the same).
+
+  ownPictures() {
+    const { icons = [], logo } = this.data;
+    if (!logo) return '';
+    const label = p => p.name === 'logo' ? 'Logo' : `Icon: ${dpSpoken(p.name).toLowerCase()}`;
+    const tile = p => {
+      const cv = h('canvas', { class: 'dp-own', 'aria-hidden': 'true' }), open = this.editor?.name === p.name;
+      dpDraw(cv, p);
+      return h('button', { class: 'dp-tile', 'aria-pressed': String(open), 'aria-label': label(p), title: label(p), data: { key: `own-${p.name}` },
+        onclick: () => { this.editor = open ? null : this.edit(p); this.build(); } }, cv);
+    };
+    const now = [logo, ...icons].find(p => p.name === this.editor?.name);
+    return h('div', { class: 'ak-box' }, h('div', { class: 'dp-head' }, h('h3', { class: 'ak-h' }, 'Icons and logo'),
+      h('span', { class: 'ak-note' }, 'Click one to change it, on every page that shows it.')),
+    h('div', { class: 'dp-owns' }, ...icons.map(tile), tile(logo)), now ? this.editorBox(label(now)) : null);
+  }
+  edit(p) {
+    const lit = dpLit(p), original = (this.data.originals || []).find(o => o.name === p.name);
+    return { name: p.name, w: p.w, h: p.h, lit, was: [...lit], original: original ? dpLit(original) : null, image: null, from: 50, invert: false, busy: false };
+  }
+  editorBox(label) {
+    const e = this.editor, scale = e.name === 'logo' ? 4 : 11, cv = h('canvas', { class: 'dp-draw', width: e.w * scale, height: e.h * scale, role: 'img', 'aria-label': `${label}, to draw on` });
+    cv.style.maxWidth = `${e.w * scale}px`;
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true }), from = h('input', { type: 'range', min: 1, max: 100, 'aria-label': 'Lit from' }), much = h('span', {});
+    const fromRow = h('div', {}, inLine('Lit from', from, much), h('p', { class: 'ak-note' }, 'How bright a pixel of the image has to be. Moving this starts again from the image.'));
+    const original = h('button', { class: 'small', onclick: () => draw([...e.original]) }, 'Original picture'), save = h('button', { class: 'primary small' }), choose = h('button', { class: 'small', onclick: () => file.click() }, 'Choose image…');
+    const same = (a, b) => a.every((v, i) => v === b[i]);
+    const show = () => {
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = '#fff';
+      e.lit.forEach((on, i) => { if (on) ctx.fillRect(i % e.w * scale, Math.floor(i / e.w) * scale, scale, scale); });
+      ctx.fillStyle = 'rgb(96 96 96 / .6)';
+      for (let x = 1; x < e.w; x++) ctx.fillRect(x * scale, 0, 1, cv.height);
+      for (let y = 1; y < e.h; y++) ctx.fillRect(0, y * scale, cv.width, 1);
+      fromRow.hidden = !e.image;
+      from.value = e.from;
+      much.textContent = `${e.from} %`;
+      original.hidden = !e.original;
+      original.disabled = !!e.original && same(e.original, e.lit);
+      choose.disabled = e.busy;
+      save.disabled = e.busy || same(e.was, e.lit);
+      save.textContent = e.busy === 'save' ? 'Saving…' : 'Save';
+    };
+    const draw = lit => { Object.assign(e, { lit, image: null, invert: false }); show(); };
+    const fromImage = () => { if (e.image) e.lit = e.image.map(v => (v * 100 >= e.from * 255) !== e.invert); show(); };
+    from.addEventListener('input', () => { e.from = Number(from.value); fromImage(); });
+    file.addEventListener('change', async () => {
+      if (!file.files[0]) return;
+      e.busy = 'file';
+      show();
+      try {
+        const g = (await callPlugin({ op: 'display_image', device: this.device, name: e.name, image: await dpShrink(file.files[0]) })).gray;
+        e.image = g.pixels.match(/../g).map(x => parseInt(x, 16));
+        e.invert = false;
+      } catch (err) {
+        status(`The image can't be used: ${err.message || err}`, 'err');
+      }
+      e.busy = false;
+      file.value = '';
+      fromImage();
+    });
+    save.addEventListener('click', async () => {
+      e.busy = 'save';
+      this.queue = [];
+      show();
+      try {
+        this.take((await callPlugin({ op: 'display_picture', device: this.device, name: e.name, pixels: dpPixels(e.lit, e.w) })).display);
+        if (this.editor === e) this.editor = null;
+        status('Picture saved.', 'ok');
+        this.build();
+        this.look(this.page);
+      } catch (err) {
+        status(`Picture not saved: ${err.message || err}`, 'err');
+      }
+      e.busy = false;
+      show();
+    });
+    // Drawing: the first pixel's other state, along the way the pointer takes.
+    let stroke = null;
+    const at = ev => { const r = cv.getBoundingClientRect(); return [Math.floor((ev.clientX - r.left) / r.width * e.w), Math.floor((ev.clientY - r.top) / r.height * e.h)]; };
+    const put = (x, y) => { if (x >= 0 && x < e.w && y >= 0 && y < e.h) e.lit[y * e.w + x] = stroke.on; };
+    cv.addEventListener('pointerdown', ev => {
+      if (ev.button) return;
+      const [x, y] = at(ev);
+      stroke = { x, y, on: !e.lit[y * e.w + x] };
+      cv.setPointerCapture(ev.pointerId);
+      put(x, y);
+      show();
+    });
+    cv.addEventListener('pointermove', ev => {
+      if (!stroke) return;
+      const [x, y] = at(ev), n = Math.max(Math.abs(x - stroke.x), Math.abs(y - stroke.y), 1);
+      for (let i = 0; i <= n; i++) put(Math.round(stroke.x + (x - stroke.x) * i / n), Math.round(stroke.y + (y - stroke.y) * i / n));
+      Object.assign(stroke, { x, y });
+      show();
+    });
+    for (const end of ['pointerup', 'pointercancel']) cv.addEventListener(end, () => { stroke = null; });
+    show();
+    return h('div', { class: 'dp-editor' }, cv, h('div', { class: 'dp-tools' }, h('strong', {}, label),
+      h('div', { class: 'ak-line' }, choose, h('button', { class: 'small', onclick: () => { e.invert = !e.invert; e.lit = e.lit.map(v => !v); show(); } }, 'Invert'), h('button', { class: 'small', onclick: () => draw(e.lit.map(() => false)) }, 'Clear')), file, fromRow,
+      h('p', { class: 'ak-note' }, `Draw on it, or choose an image. One of exactly ${e.w} × ${e.h} pixels is taken over pixel for pixel; any other is fitted in.`),
+      h('div', {}, original), h('div', { class: 'ak-line' }, save, h('button', { class: 'small', onclick: () => { this.editor = null; this.build(); } }, 'Close'))));
+  }
+
   // --- The D5 Next. It doesn't send its pictures, so its pages are drawn here, with the readings
   // there are.
 
@@ -2696,11 +2841,11 @@ class DisplayTab {
   }
   // reading is a live value in the units the display is set to, or the unit alone if it isn't known.
   reading(name, unit) {
-    const v = name ? readingOf(name) : null, flow = this.value(0, 'flow-unit');
+    const v = readingOf(name), flow = this.value(0, 'flow-unit');
     if (v === null) return `– ${unit}`;
     if (name === 'water') return this.value(0, 'temperature-unit') === 'f' ? `${(v * 1.8 + 32).toFixed(1)} °F` : `${v.toFixed(1)} °C`;
     if (name === 'flow' && flow !== 'liters') return `${(v / (flow === 'gallons-us' ? 3.785 : 4.546)).toFixed(1)} gal/h`;
-    return `${Math.round(v)} ${unit}`;
+    return `${unit === 'W' || unit === 'V' ? v.toFixed(1) : Math.round(v)} ${unit}`;
   }
   sketch(name, what, label) {
     const cv = h('canvas', { class: 'dp-pic', width: 256, height: 128, 'aria-hidden': 'true' });
@@ -3385,7 +3530,7 @@ function bkShow(rep) {
   const scripts = ['pre_snapshot_script', 'post_snapshot_script', 'pre_pruning_script', 'pruning_script']
     .map(k => `${k}: ${esc(bkOptions[k] || 'none')}`).join('<br>');
   document.getElementById('bk-scripts').innerHTML = `Scripts (run as root, so set only with sudo: ` +
-    `<code>sudo ~/.local/bin/akvarell backup set post_snapshot_script=NAME</code>, from files root put in the plugin ` +
+    `<code>sudo /usr/local/bin/akvarell backup set post_snapshot_script=NAME</code>, from files root put in the plugin ` +
     `folder's backup-scripts/):<br>${scripts}`;
 }
 async function bkRequest(op) {

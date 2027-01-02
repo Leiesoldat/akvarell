@@ -18,6 +18,12 @@ var sensorReads = func() map[string]func() float64 {
 		"pumpduty":  func() float64 { return hwmonPercent("d5next", "pwm1") },
 		"fanspeed":  func() float64 { return hwmonLabeled("d5next", "fan", "fan", 1) },
 		"fanduty":   func() float64 { return hwmonPercent("d5next", "pwm2") },
+		// What its pages and the charts show (D5Electrical): the driver has microwatts, mV and mA.
+		"pumpwatts": func() float64 { return hwmonLabeled("d5next", "power", "pump", 1e6) },
+		"fanwatts":  func() float64 { return hwmonLabeled("d5next", "power", "fan", 1e6) },
+		"fanvolts":  func() float64 { return hwmonLabeled("d5next", "in", "fan", 1000) },
+		"pumpamps":  func() float64 { return hwmonLabeled("d5next", "curr", "pump", 1) },
+		"fanamps":   func() float64 { return hwmonLabeled("d5next", "curr", "fan", 1) },
 		// The LEAKSHIELD driver reports pressure in thousandths of a mbar (raw 9500 = 9.5
 		// mbar, checked against the user's loop).
 		"pressure": func() float64 { return hwmonLabeled("leakshield", "", "pressure", 1000) },
@@ -39,4 +45,19 @@ func sensorRead(name string) func() float64 {
 		panic("aqua: no sensor reading " + name)
 	}
 	return r
+}
+
+// Reading is a reading that's only shown, not a source for the lighting.
+type Reading struct {
+	Name, Label, Unit string
+	Read              func() float64
+}
+
+// D5Electrical are the readings on the D5 Next's pages that no lighting follows.
+var D5Electrical = []Reading{
+	{"pumpwatts", "Pump power", "W", sensorRead("pumpwatts")},
+	{"pumpamps", "Pump current", "mA", sensorRead("pumpamps")},
+	{"fanwatts", "Fan power", "W", sensorRead("fanwatts")},
+	{"fanvolts", "Fan voltage", "V", sensorRead("fanvolts")},
+	{"fanamps", "Fan current", "mA", sensorRead("fanamps")},
 }

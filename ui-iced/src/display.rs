@@ -3,6 +3,7 @@
 //! shortly after the last one.
 use crate::canvases::{self, Picture, Sketch};
 use crate::parts::{self, boxed, note};
+use crate::pictures::{self, Editor, Then};
 use iced::widget::{
     Column, Row, button, column, container, pick_list, row, rule, space, text, text_input, toggler,
 };
@@ -32,7 +33,12 @@ pub struct Data {
     #[serde(default)]
     texts: Vec<Label>,
     #[serde(default)]
-    icons: Vec<Icon>,
+    icons: Vec<Picture>,
+    #[serde(default)]
+    logo: Option<Picture>,
+    /// The logo and icons from before the first change, empty until then.
+    #[serde(default)]
+    originals: Vec<Picture>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -58,13 +64,6 @@ struct Template {
 struct Label {
     name: String,
     text: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct Icon {
-    name: String,
-    #[serde(flatten)]
-    picture: Picture,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -103,6 +102,9 @@ pub enum Msg {
     Typed(String),
     SaveName,
     Renamed(Result<Data, String>),
+    /// Changing an icon or the logo, and its answer.
+    Draw(pictures::Msg),
+    Drawn(Result<Data, String>),
 }
 
 /// What the window does after a message.
@@ -117,6 +119,10 @@ pub enum Do {
     /// Msg::NextPicture after a pause.
     Pause,
     Name(String, String),
+    /// Asks for an image file for this picture, and has the plugin fit it in.
+    Choose(String),
+    /// Changes a picture to these pixels.
+    Picture(String, String),
     Say(String),
     Fail(String),
 }
@@ -143,6 +149,7 @@ pub struct Display {
     /// The pages whose pictures are still to be read, the next one last.
     queue: Vec<usize>,
     renaming: Option<(String, String)>,
+    editor: Option<Editor>,
 }
 
 const LABELS: [(&str, &str); 11] = [
@@ -246,6 +253,7 @@ impl Display {
             pictures: BTreeMap::new(),
             queue: vec![],
             renaming: None,
+            editor: None,
         }
     }
 
@@ -262,6 +270,7 @@ impl Display {
         if discard {
             self.edits.clear();
             self.renaming = None;
+            self.editor = None;
         }
         if self.reading {
             return vec![];
@@ -361,6 +370,8 @@ impl Display {
         {
             d.texts = old.texts;
             d.icons = old.icons;
+            d.logo = old.logo;
+            d.originals = old.originals;
         }
         self.data = Some(d);
         self.failed = None;
@@ -480,8 +491,50 @@ impl Display {
                 }
                 Err(e) => return vec![Do::Fail(format!("Text not renamed: {e}"))],
             },
+            Msg::Draw(pictures::Msg::Open(name)) => {
+                self.editor = name.and_then(|n| self.edit(&n));
+            }
+            Msg::Draw(m) => {
+                let Some(e) = &mut self.editor else {
+                    return vec![];
+                };
+                return match e.update(m) {
+                    Then::Nothing => vec![],
+                    Then::Choose(name) => vec![Do::Choose(name)],
+                    Then::Save(name, pixels) => {
+                        self.queue.clear();
+                        vec![Do::Picture(name, pixels)]
+                    }
+                    Then::Fail(e) => vec![Do::Fail(e)],
+                };
+            }
+            Msg::Drawn(r) => match r {
+                Ok(d) => {
+                    self.took(d);
+                    // Another one may have been opened meanwhile.
+                    if self.editor.as_ref().is_some_and(|e| e.saving) {
+                        self.editor = None;
+                    }
+                    let mut out = vec![Do::Say("Picture saved.".into())];
+                    out.extend(self.look(self.page));
+                    return out;
+                }
+                Err(e) => {
+                    if let Some(ed) = &mut self.editor {
+                        ed.saving = false;
+                    }
+                    return vec![Do::Fail(format!("Picture not saved: {e}"))];
+                }
+            },
         }
         vec![]
+    }
+
+    fn edit(&self, name: &str) -> Option<Editor> {
+        let d = self.data.as_ref()?;
+        let now = d.logo.iter().chain(&d.icons).find(|p| p.name == name)?;
+        let original = d.originals.iter().find(|p| p.name == name);
+        Some(Editor::new(now, name, original))
     }
 
     fn text_of(&self, name: &str) -> String {
@@ -695,8 +748,8 @@ impl Display {
             .into()
     }
 
-    /// reading is a live value in the units the display is set to. Without a name, or a reading,
-    /// it's the unit alone: the page shows it, but it isn't known here.
+    /// reading is a live value in the units the display is set to. Without one it's
+    /// the unit alone.
     fn reading(&self, readings: &Readings, name: &str, unit: &str) -> String {
         let Some(v) = readings.get(name).and_then(|r| r.value) else {
             return format!("– {unit}");
@@ -711,6 +764,7 @@ impl Display {
                 "gallons-uk" => format!("{:.1} gal/h", v / 4.546),
                 _ => format!("{v:.0} l/h"),
             },
+            _ if unit == "W" || unit == "V" => format!("{v:.1} {unit}"),
             _ => format!("{v:.0} {unit}"),
         }
     }
@@ -720,7 +774,9 @@ impl Display {
         let (flow, water) = (value("flow", "l/h"), value("water", "°C"));
         let (rpm, duty) = (value("pumpspeed", "rpm"), value("pumpduty", "%"));
         let (fan_rpm, fan_duty) = (value("fanspeed", "rpm"), value("fanduty", "%"));
-        let (watts, volts) = (value("", "W"), value("", "V"));
+        let (watts, fan_watts) = (value("pumpwatts", "W"), value("fanwatts", "W"));
+        let (amps, fan_amps) = (value("pumpamps", "mA"), value("fanamps", "mA"));
+        let volts = value("fanvolts", "V");
         let two = |a: &str, x: String, b: &str, y: String| {
             Sketch::Values([a.to_string(), b.to_string()], [x, y])
         };
@@ -733,22 +789,22 @@ impl Display {
             "pump-power" => two("Pump", duty, "", watts),
             "pump-speed-water-temp" => two("Pump", rpm, "Water", water),
             "fan-power-speed" => two("Fan", fan_duty, "", fan_rpm),
-            "fan-voltage-power" => two("Fan", volts, "", watts),
+            "fan-voltage-power" => two("Fan", volts, "", fan_watts),
             "fan-speed-water-temp" => two("Fan", fan_rpm, "Water", water),
             "pump-fan-speed" => two("Pump", rpm, "Fan", fan_rpm),
-            "pump-fan-power" => two("Pump", watts.clone(), "Fan", watts),
+            "pump-fan-power" => two("Pump", watts, "Fan", fan_watts),
             "pump-fan-output" => two("Pump", duty, "Fan", fan_duty),
             "water-temp-flow" => two("Water", water, "Flow", flow),
             "fan-summary" => rows([
                 ("Fan", fan_duty),
                 ("Voltage", volts),
-                ("Current", value("", "mA")),
-                ("Power", watts),
+                ("Current", fan_amps),
+                ("Power", fan_watts),
                 ("Speed", fan_rpm),
             ]),
             "pump-summary" => rows([
                 ("Pump", duty),
-                ("Current", value("", "mA")),
+                ("Current", amps),
                 ("Speed", rpm),
                 ("Power", watts),
                 ("Flow", flow),
@@ -794,7 +850,13 @@ impl Display {
             .spacing(32),
         ]
         .spacing(12);
-        column![boxed(pages), boxed(settings)].spacing(12).into()
+        let drawn = d.logo.as_ref().map(|logo| {
+            let icons = d.icons.iter().map(|p| (p.name.as_str(), p)).collect();
+            pictures::view(logo, icons, self.editor.as_ref(), spoken).map(Msg::Draw)
+        });
+        column![boxed(pages), drawn, boxed(settings)]
+            .spacing(12)
+            .into()
     }
 
     fn template<'a>(&self, d: &'a Data, page: usize) -> Option<&'a Template> {
@@ -906,7 +968,7 @@ impl Display {
             let list = self.choose(n, &name, icons.chain([none()]).collect());
             let now = self.value(n, &name);
             let shown: Element<Msg> = match d.icons.iter().find(|c| c.name == now) {
-                Some(c) => canvases::picture(&c.picture, 1.0, false),
+                Some(c) => canvases::picture(c, 1.0, false),
                 None => space().width(23).into(),
             };
             c = c.push(line("Icon", row![list, shown].spacing(10).align_y(Center)));
@@ -1168,6 +1230,39 @@ mod tests {
     }
 
     #[test]
+    fn changes_an_icon() {
+        let mut d = ls();
+        let open = |n: &str| Msg::Draw(pictures::Msg::Open(Some(n.into())));
+        d.update(open("fan"));
+        assert!(d.editor.is_none(), "not there");
+        let with_icon = || {
+            let mut a = answer("off", "10 s");
+            a.icons = vec![Picture {
+                name: "fan".into(),
+                ..Picture::from_lit(2, 1, &[false, false])
+            }];
+            a.texts.push(Label {
+                name: "flow".into(),
+                text: "Flow".into(),
+            });
+            a
+        };
+        d.update(Msg::Read(Ok(with_icon())));
+        d.update(open("fan"));
+        d.update(Msg::Draw(pictures::Msg::Paint(vec![(0, 0)], true)));
+        let save = || Msg::Draw(pictures::Msg::Save);
+        let sent = [Do::Picture("fan".into(), "80".into())];
+        assert_eq!(d.update(save()), sent);
+        d.update(Msg::Drawn(Err("off the bus".into())));
+        assert_eq!(d.update(save()), sent, "can be tried again");
+        d.update(Msg::Drawn(Ok(with_icon())));
+        assert!(d.editor.is_none());
+        // An answer to a change of a page comes without the pictures.
+        d.update(Msg::Sent(Ok(answer("on", "10 s"))));
+        assert_eq!(d.data.as_ref().unwrap().icons.len(), 1);
+    }
+
+    #[test]
     fn a_page_shows_the_readings_in_its_units() {
         let mut d = Display::new(false);
         d.data = Some(data(
@@ -1190,6 +1285,18 @@ mod tests {
             d.sketch("chart2", &readings),
             Sketch::Chart("Water temperature".into())
         );
+        let electrical: Readings = serde_json::from_str(
+            r#"{"pumpwatts":{"value":3.1},"fanwatts":{"value":0},"fanvolts":{"value":12},"pumpamps":{"value":258}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            d.sketch("pump-fan-power", &electrical),
+            Sketch::Values(of("Pump", "Fan"), of("3.1 W", "0.0 W"))
+        );
+        let Sketch::Rows(rows) = d.sketch("pump-summary", &electrical) else {
+            panic!("no table");
+        };
+        assert_eq!(rows[1].1, "258 mA");
         for (page, _) in D5_PAGES {
             let chart = matches!(d.sketch(page, &readings), Sketch::Chart(_));
             assert_eq!(chart, page.starts_with("chart"), "{page}");

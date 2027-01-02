@@ -6,8 +6,6 @@ package aqua
 import (
 	"bytes"
 	"fmt"
-	"image"
-	"image/color"
 	"slices"
 	"time"
 )
@@ -63,20 +61,6 @@ func lsTextField(rep []byte, i int) []byte { return rep[1+i*lsTextLen : 1+(i+1)*
 func LSText(rep []byte, i int) string {
 	t, _, _ := bytes.Cut(lsTextField(rep, i), []byte{0})
 	return string(t)
-}
-
-// LSIcon is icon i (by LSIcons) in the report.
-func LSIcon(rep []byte, i int) *image.Gray {
-	b := rep[lsOffIcons+i*lsIconLen:]
-	im := image.NewGray(image.Rect(0, 0, LSIconSize, LSIconSize))
-	for x := range LSIconSize {
-		for y := range LSIconSize {
-			if b[3*x+y/8]>>(y%8)&1 != 0 {
-				im.SetGray(x, y, color.Gray{Y: 255})
-			}
-		}
-	}
-	return im
 }
 
 func lsPutText(rep []byte, i int, text string) error {

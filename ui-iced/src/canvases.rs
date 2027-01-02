@@ -931,6 +931,8 @@ pub fn curve<'a, M: 'a>(points: [i64; 6], send: fn(usize, i64) -> M) -> Element<
 /// byte, the leftmost pixel in the highest bit.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct Picture {
+    #[serde(default)]
+    pub name: String,
     pub w: usize,
     pub h: usize,
     /// Hex.
@@ -959,6 +961,37 @@ impl Picture {
 }
 
 impl Picture {
+    /// bytes are the pixels' bytes: of an image's brightness, one each.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        let pairs = self.pixels.as_bytes().chunks(2);
+        pairs
+            .map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok())
+            .collect()
+    }
+
+    /// lit says for every pixel, row by row, whether it is.
+    pub fn lit(&self) -> Vec<bool> {
+        let mut out = vec![false; self.w * self.h];
+        for (x, y, n) in self.runs() {
+            out[y * self.w + x..][..n].fill(true);
+        }
+        out
+    }
+
+    pub fn from_lit(w: usize, h: usize, lit: &[bool]) -> Self {
+        let row = |l: &[bool]| -> String {
+            let byte =
+                |c: &[bool]| (0..8).fold(0, |b, i| b << 1 | u8::from(c.get(i) == Some(&true)));
+            l.chunks(8).map(|c| format!("{:02x}", byte(c))).collect()
+        };
+        Picture {
+            name: String::new(),
+            w,
+            h,
+            pixels: lit.chunks(w).map(row).collect(),
+        }
+    }
+
     /// small is the picture scaled down: how much of each pixel's area is lit, row by row.
     fn small(&self, scale: f32) -> (usize, Vec<f32>) {
         let (w, h) = (
@@ -1036,6 +1069,130 @@ pub fn picture<'a, M: 'a>(p: &Picture, scale: f32, screen: bool) -> Element<'a, 
     })
     .width(size.0)
     .height(size.1)
+    .into()
+}
+
+// --- Drawing a picture
+
+struct Painter<M> {
+    w: usize,
+    h: usize,
+    lit: Vec<bool>,
+    scale: f32,
+    /// The pixels the mouse went over, and whether they're lit now.
+    send: fn(Vec<(usize, usize)>, bool) -> M,
+}
+
+impl<M> Painter<M> {
+    fn pixel(&self, p: Point) -> (i32, i32) {
+        (
+            (p.x / self.scale).floor() as i32,
+            (p.y / self.scale).floor() as i32,
+        )
+    }
+}
+
+/// between are the pixels of a line: a quick move skips some.
+fn between(a: (i32, i32), b: (i32, i32)) -> Vec<(usize, usize)> {
+    let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs());
+    (0..=steps)
+        .map(|i| {
+            let on = |a: i32, b: i32| {
+                a + ((b - a) as f32 * i as f32 / steps.max(1) as f32).round() as i32
+            };
+            (on(a.0, b.0), on(a.1, b.1))
+        })
+        .filter(|(x, y)| *x >= 0 && *y >= 0)
+        .map(|(x, y)| (x as usize, y as usize))
+        .collect()
+}
+
+impl<M> Program<M> for Painter<M> {
+    /// The last pixel, and whether this stroke lights them: the first pixel the other way round.
+    type State = Option<((i32, i32), bool)>;
+
+    fn update(
+        &self,
+        stroke: &mut Self::State,
+        ev: &Event,
+        b: Rectangle,
+        cur: Cursor,
+    ) -> Option<Action<M>> {
+        let (from, to, on) = match mouse_event(ev, b, cur)? {
+            Mouse::Down(p) => {
+                let (x, y) = self.pixel(p);
+                let on = !*self.lit.get(y as usize * self.w + x as usize)?;
+                ((x, y), (x, y), on)
+            }
+            Mouse::Move(p) => {
+                let (last, on) = (*stroke)?;
+                (last, self.pixel(p), on)
+            }
+            Mouse::Up => {
+                *stroke = None;
+                return None;
+            }
+        };
+        *stroke = Some((to, on));
+        Some(Action::publish((self.send)(between(from, to), on)).and_capture())
+    }
+
+    fn draw(
+        &self,
+        _: &Self::State,
+        r: &Renderer,
+        _: &Theme,
+        b: Rectangle,
+        _: Cursor,
+    ) -> Vec<Geometry> {
+        let mut f = Frame::new(r, b.size());
+        f.fill_rectangle(Point::ORIGIN, b.size(), Color::BLACK);
+        let s = self.scale;
+        let lit = Picture::from_lit(self.w, self.h, &self.lit);
+        for (x, y, n) in lit.runs() {
+            let size = Size::new(n as f32 * s, s);
+            f.fill_rectangle(Point::new(x as f32 * s, y as f32 * s), size, Color::WHITE);
+        }
+        let grid = Color::from_rgb8(0x60, 0x60, 0x60);
+        for x in 1..self.w {
+            f.fill_rectangle(
+                Point::new(x as f32 * s, 0.0),
+                Size::new(0.5, b.height),
+                grid,
+            );
+        }
+        for y in 1..self.h {
+            f.fill_rectangle(Point::new(0.0, y as f32 * s), Size::new(b.width, 0.5), grid);
+        }
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _: &Self::State, b: Rectangle, cur: Cursor) -> mouse::Interaction {
+        if cur.is_over(b) {
+            mouse::Interaction::Crosshair
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+}
+
+/// painter shows a picture to draw on with the mouse.
+pub fn painter<'a, M: 'a>(
+    w: usize,
+    h: usize,
+    lit: Vec<bool>,
+    scale: f32,
+    send: fn(Vec<(usize, usize)>, bool) -> M,
+) -> Element<'a, M> {
+    Canvas::new(Painter {
+        w,
+        h,
+        lit,
+        scale,
+        send,
+    })
+    .width(w as f32 * scale)
+    .height(h as f32 * scale)
     .into()
 }
 
@@ -1162,14 +1319,34 @@ mod picture_tests {
     use super::*;
 
     #[test]
+    fn a_line_of_pixels() {
+        assert_eq!(between((1, 1), (1, 1)), [(1, 1)]);
+        assert_eq!(between((0, 0), (3, 1)), [(0, 0), (1, 0), (2, 1), (3, 1)]);
+        assert_eq!(between((1, 0), (-1, 0)), [(1, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn pixels_there_and_back() {
+        let mut lit = vec![false; 23 * 23];
+        for i in [0, 7, 8, 22, 23, 300, 528] {
+            lit[i] = true;
+        }
+        let p = Picture::from_lit(23, 23, &lit);
+        assert_eq!(p.pixels.len(), 23 * 6);
+        assert_eq!(p.lit(), lit);
+    }
+
+    #[test]
     fn runs_of_lit_pixels() {
         let p = Picture {
+            name: String::new(),
             w: 10,
             h: 2,
             pixels: "01c08040".into(),
         };
         assert_eq!(p.runs(), [(7, 0, 3), (0, 1, 1), (9, 1, 1)]);
         let short = Picture {
+            name: String::new(),
             w: 128,
             h: 64,
             pixels: "f".into(),

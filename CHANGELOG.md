@@ -11,7 +11,10 @@
   - LEAKSHIELD: brightness, time per page, rotation and inversion, and its ten pages with their
     templates, texts, icons and data sources. The tab shows the picture that's on the display, and
     texts can be renamed.
-  - D5 Next: the same settings, units, the four charts and which pages are shown.
+  - **Your own icons and logo on the LEAKSHIELD:** draw them in the Display tab, or choose an image,
+    which is fitted to the size. The original pictures are kept and can be put back.
+  - D5 Next: the same settings, units, the four charts and which pages are shown, drawn with live
+    readings, power, voltage and current included.
   - In the CLI: `akvarell ls display` and `akvarell d5 display`.
 
 ### Changed
@@ -20,6 +23,10 @@
 - The plugin log says when the LEAKSHIELD's alarms are watched again after it was off the USB bus.
 
 ### Security
+- **The `akvarell` command is installed to `/usr/local/bin`**, where only root can change it, and the
+  installer removes the old copy from `~/.local/bin`. It's run with `sudo`, so any program of yours
+  that replaced the old copy would have become root. If a script or shortcut of yours uses the old
+  path, change it.
 - **Changes to the LEAKSHIELD's alarms from outside CoolerControl need a password.** Any program you
   run can use the settings window's connection to the plugin, so the plugin asks polkit, and each
   password covers only the changes named in the dialog.

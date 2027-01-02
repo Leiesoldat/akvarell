@@ -14,7 +14,7 @@ Context for Claude Code. This project was started in the Claude app (Cowork) and
 - Host OS: Bazzite (immutable Fedora). GPU is AMD.
 - Local clone: `~/opt/aquafarbwerk`.
 - Builds and compiles happen in a **Fedora distrobox**, not on the host.
-- The `akvarell` CLI is installed to `~/.local/bin`.
+- The `akvarell` CLI is installed to `/usr/local/bin`, where only root can change it (`~/.local/bin` up to 2.2).
 - Running aquasuite means a full reboot into Windows, so prefer `akvarell` CLI commands over changing settings in aquasuite.
 - The aquaero is currently disabled in CoolerControl after a kernel change to the d5next driver.
 - My D5 Next has only the RGBpx header, USB and power connected (nothing on its fan header).

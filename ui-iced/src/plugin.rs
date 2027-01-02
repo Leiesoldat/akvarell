@@ -1,5 +1,6 @@
 //! The settings socket (/run/akvarell-ui.sock; see internal/service/uisock.go): one JSON object
 //! per line each way.
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -369,6 +370,35 @@ pub async fn display<T: serde::de::DeserializeOwned + Send + 'static>(
             .map_err(|e| format!("Bad answer from the Akvarell plugin ({e})"))
     })
     .await
+}
+
+/// The plugin takes a little more than this, in base64.
+const IMAGE_MAX: u64 = 8_000_000;
+
+/// image asks for an image file and has the plugin fit it to this icon or logo: its brightness,
+/// pixel by pixel. None: no file was chosen.
+pub async fn image(
+    device: &'static str,
+    name: String,
+) -> Result<Option<crate::canvases::Picture>, String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title("Choose an image")
+        .add_filter("Images", &["png", "jpg", "jpeg", "gif"])
+        .pick_file()
+        .await;
+    let Some(file) = file else { return Ok(None) };
+    let path = file.path().to_path_buf();
+    let req = background(move || {
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() > IMAGE_MAX {
+            return Err("it's larger than 8 MB".into());
+        }
+        let image = base64::engine::general_purpose::STANDARD
+            .encode(std::fs::read(&path).map_err(|e| e.to_string())?);
+        Ok(json!({"op": "display_image", "device": device, "name": name, "image": image}))
+    })
+    .await?;
+    display(req, "gray").await.map(Some)
 }
 
 /// backup sends one of the Backups tab's requests. The devices are read and written for it.

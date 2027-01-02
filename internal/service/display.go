@@ -2,15 +2,18 @@ package service
 
 // The devices' displays in the settings window and on the plugin page: "display" reads or changes
 // one, "display_text" renames one of the LEAKSHIELD's texts, "display_screen" is what the
-// LEAKSHIELD's display shows now. The settings are read from the device each time and written to it
+// LEAKSHIELD's display shows now. "display_image" fits an image file to an icon or the logo without
+// changing anything, "display_picture" changes one. The settings are read from the device each time and written to it
 // at once; none are in config.json.
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"image"
 	"log"
 	"strings"
+	"sync"
 
 	"akvarell/internal/aqua"
 )
@@ -27,6 +30,9 @@ type uiDisplay struct {
 	// empty if the LEAKSHIELD doesn't return them.
 	Texts []uiDisplayText `json:"texts,omitempty"`
 	Icons []uiPicture     `json:"icons,omitempty"`
+	Logo  *uiPicture      `json:"logo,omitempty"`
+	// Originals are the icons and the logo from before the first change, empty until then.
+	Originals []uiPicture `json:"originals,omitempty"`
 }
 
 type uiDisplaySetting struct {
@@ -49,6 +55,22 @@ type uiTemplate struct {
 type uiDisplayText struct {
 	Name string `json:"name"`
 	Text string `json:"text"`
+}
+
+// picturePixels is the other way round: uiPicture's pixels for a picture of this size.
+func picturePixels(pixels string, w, h int) (*image.Gray, error) {
+	row := (w + 7) / 8
+	bits, err := hex.DecodeString(pixels)
+	if err != nil || len(bits) != row*h {
+		return nil, fmt.Errorf("these aren't the pixels of a picture of %dx%d", w, h)
+	}
+	im := image.NewGray(image.Rect(0, 0, w, h))
+	for i := range im.Pix {
+		if x, y := i%w, i/w; bits[y*row+x/8]&(0x80>>(x%8)) != 0 {
+			im.Pix[i] = 255
+		}
+	}
+	return im, nil
 }
 
 // uiPicture is black and white: rows from the top, each starting on a new byte, the leftmost
@@ -111,11 +133,41 @@ func lsDisplayReply(cfg, texts []byte) *uiDisplay {
 		for i, name := range aqua.LSTexts {
 			d.Texts = append(d.Texts, uiDisplayText{name, aqua.LSText(texts, i)})
 		}
-		for i, name := range aqua.LSIcons {
-			d.Icons = append(d.Icons, picture(name, aqua.LSIcon(texts, i)))
+		all := lsPictures(texts)
+		d.Logo, d.Icons = &all[0], all[1:]
+		if originals, err := aqua.LSOriginals(); err == nil {
+			d.Originals = lsPictures(originals)
 		}
 	}
 	return d
+}
+
+// lsPictures are the logo and then the icons in the report.
+func lsPictures(rep []byte) []uiPicture {
+	var out []uiPicture
+	for _, name := range aqua.LSPictures() {
+		if im, err := aqua.LSPicture(rep, name); err == nil {
+			out = append(out, picture(name, im))
+		}
+	}
+	return out
+}
+
+// oneImage: an image takes up to 128 MB while it's read.
+var oneImage sync.Mutex
+
+func fitImage(name string, file []byte) (*uiPicture, error) {
+	w, h, err := aqua.LSPictureSize(name)
+	if err != nil {
+		return nil, err
+	}
+	oneImage.Lock()
+	defer oneImage.Unlock()
+	im, err := aqua.ReadPicture(bytes.NewReader(file), w, h)
+	if err != nil {
+		return nil, err
+	}
+	return &uiPicture{Name: name, W: w, H: h, Pixels: hex.EncodeToString(im.Pix)}, nil
 }
 
 // lsDisplayDevice is the LEAKSHIELD (a fake in tests).
@@ -125,6 +177,7 @@ type lsDisplayDevice interface {
 	SetDisplay(changes []string) ([]byte, error)
 	SetPage(n int, changes []string) ([]byte, error)
 	SetText(name, text string) error
+	SetPicture(name string, im *image.Gray) error
 	Screen(n int) (*image.Gray, int, error)
 }
 
@@ -201,6 +254,25 @@ func lsDisplay(ls lsDisplayDevice, req uiRequest, where string) uiResponse {
 			return fail(err)
 		}
 		return uiResponse{OK: true, Screen: &uiScreen{page, picture("", im)}}
+	case "display_image": // Gray has a byte for each pixel, its brightness
+		gray, err := fitImage(req.Name, req.Image)
+		if err != nil {
+			return fail(err)
+		}
+		return uiResponse{OK: true, Gray: gray}
+	case "display_picture":
+		w, h, err := aqua.LSPictureSize(req.Name)
+		if err != nil {
+			return fail(err)
+		}
+		im, err := picturePixels(req.Pixels, w, h)
+		if err != nil {
+			return fail(err)
+		}
+		if err := ls.SetPicture(req.Name, im); err != nil {
+			return fail(err)
+		}
+		log.Printf("LEAKSHIELD: display picture %s changed %s", req.Name, where)
 	case "display_text":
 		if err := ls.SetText(req.Name, req.Text); err != nil {
 			return fail(err)

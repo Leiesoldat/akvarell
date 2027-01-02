@@ -107,7 +107,7 @@ func approvalError(err error, out string) error {
 	if err == nil {
 		return nil
 	}
-	const other = "Change the alarms on the plugin page in CoolerControl, or with sudo ~/.local/bin/akvarell ls alarms set"
+	const other = "Change the alarms on the plugin page in CoolerControl, or with sudo /usr/local/bin/akvarell ls alarms set"
 	var exit *exec.ExitError
 	switch {
 	case !errors.As(err, &exit):

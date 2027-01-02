@@ -1,10 +1,13 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"log"
 	"os"
 	"slices"
@@ -41,6 +44,10 @@ func (f *fakeDisplay) SetPage(n int, c []string) ([]byte, error) {
 	return cfg, nil
 }
 func (f *fakeDisplay) SetText(name, text string) error { f.did(name + "=" + text); return nil }
+func (f *fakeDisplay) SetPicture(name string, im *image.Gray) error {
+	f.did(fmt.Sprintf("%s %dx%d %d", name, im.Bounds().Dx(), im.Bounds().Dy(), im.GrayAt(1, 1).Y))
+	return nil
+}
 func (f *fakeDisplay) Screen(n int) (*image.Gray, int, error) {
 	im := image.NewGray(image.Rect(0, 0, 128, 64))
 	im.SetGray(0, 0, color.Gray{Y: 255})
@@ -82,6 +89,52 @@ func TestLeakshieldDisplayRequests(t *testing.T) {
 	f.texts = nil // a LEAKSHIELD that doesn't return them
 	if r := lsDisplay(f, uiRequest{Op: "display"}, ""); !r.OK || r.Display.Texts != nil {
 		t.Errorf("without texts: %+v", r)
+	}
+}
+
+func TestLeakshieldPictureRequests(t *testing.T) {
+	f := &fakeDisplay{texts: make([]byte, 3091)}
+	f.texts[961] = 0x01 // the logo's first pixel
+	r := lsDisplay(f, uiRequest{Op: "display"}, "")
+	if l := r.Display.Logo; l == nil || l.Name != "logo" || l.W != 128 || l.H != 64 || l.Pixels[:4] != "8000" || len(r.Display.Icons) != 16 {
+		t.Fatalf("logo %+v", r.Display.Logo)
+	}
+
+	im := image.NewGray(image.Rect(0, 0, 23, 23))
+	im.SetGray(1, 1, color.Gray{Y: 200})
+	var file bytes.Buffer
+	if err := png.Encode(&file, im); err != nil {
+		t.Fatal(err)
+	}
+	r = lsDisplay(f, uiRequest{Op: "display_image", Name: "fan", Image: file.Bytes()}, "")
+	if g := r.Gray; g == nil || len(g.Pixels) != 2*23*23 || g.Pixels[48:50] != "c8" {
+		t.Errorf("%+v %+v", r, r.Gray)
+	}
+	f.calls = nil
+	pixels := picture("", im).Pixels
+	if r = lsDisplay(f, uiRequest{Op: "display_picture", Name: "fan", Pixels: pixels}, ""); !r.OK || r.Display.Icons == nil || f.calls[0] != "fan 23x23 255" {
+		t.Errorf("%+v, did %q", r, f.calls)
+	}
+	f.calls = nil
+	for _, bad := range []uiRequest{
+		{Op: "display_image", Name: "fan", Image: []byte("text")}, {Op: "display_image", Name: "x", Image: file.Bytes()},
+		{Op: "display_picture", Name: "logo", Pixels: pixels}, {Op: "display_picture", Name: "x", Pixels: pixels}, {Op: "display_picture", Name: "fan"},
+	} {
+		if lsDisplay(f, bad, "").OK || f.calls != nil {
+			t.Errorf("%s %s accepted, did %q", bad.Op, bad.Name, f.calls)
+		}
+	}
+}
+
+func TestReadLine(t *testing.T) {
+	r := bufio.NewReaderSize(strings.NewReader(strings.Repeat("a", 50)+"\nbb\n"+strings.Repeat("c", 100)), 16)
+	for _, want := range []int{51, 3} {
+		if l, err := readLine(r, 60); err != nil || len(l) != want {
+			t.Errorf("%q, %v", l, err)
+		}
+	}
+	if _, err := readLine(r, 60); !errors.Is(err, errTooLarge) {
+		t.Errorf("%v", err)
 	}
 }
 
